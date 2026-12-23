@@ -18,6 +18,7 @@
 		"@braceml/cli": "^0.8.1",
 		"@braceml/svelte": "^0.8.1",
 		"@fontsource-variable/inter": "^5.3.0",
+		"@lucide/svelte": "^1.96.0",
 		"@qa-gard/core": "workspace:*",
 		"@sveltejs/adapter-static": "^4.0.2",
 		"@sveltejs/kit": "^3.2.0",

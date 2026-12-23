@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.js';
+	import InfoTip from '#lib/components/InfoTip.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
@@ -61,7 +62,10 @@
 		p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" 'There is no .qa-gard/config.yml yet, so flows cannot be run.'
 	}
 
-	h2 class="mt-10 text-lg font-semibold" 'Flows'
+	div class="mt-10 flex items-center gap-1.5" {
+		h2 class="text-lg font-semibold" 'Flows'
+		InfoTip topic=flows
+	}
 	if error {
 		p role=alert class="mt-2 text-sm text-destructive" '{error}'
 	}
