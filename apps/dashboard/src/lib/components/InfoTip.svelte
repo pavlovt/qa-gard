@@ -10,9 +10,9 @@
 
 <template lang="braceml">
 	Tooltip {
-		TooltipTrigger aria-label={label} class="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring" {
+		TooltipTrigger aria-label={label()} class="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring" {
 			InfoIcon class="size-4" aria-hidden=true
 		}
-		TooltipContent sideOffset={6} class="block max-w-xs text-pretty leading-relaxed" '{text}'
+		TooltipContent sideOffset={6} class="block max-w-xs text-pretty leading-relaxed" '{text()}'
 	}
 </template>

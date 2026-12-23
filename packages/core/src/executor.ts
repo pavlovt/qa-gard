@@ -1,10 +1,11 @@
 import type { Check, Step } from './flow.js';
+import type { Text } from './message.js';
 
 export type StepResult = {
 	/** False when the action could not be done, so the run cannot go on. */
 	ok: boolean;
 	/** What was done, or why it could not be. */
-	note?: string;
+	note?: Text;
 	/** A file name in the job's artifact folder. */
 	screenshot?: string;
 };
@@ -12,7 +13,7 @@ export type StepResult = {
 export type CheckResult = {
 	passed: boolean;
 	/** What was seen that decides it. Required, so that a verdict always has a reason. */
-	evidence: string;
+	evidence: Text;
 	screenshot?: string;
 };
 

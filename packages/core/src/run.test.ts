@@ -86,7 +86,11 @@ test('an executor that throws ends the run as an error, with the message', async
 	const { result, events } = run(executor);
 
 	expect(await result).toBe('error');
-	expect(events.at(-1)).toEqual({ type: 'status', status: 'error', reason: 'browser crashed' });
+	expect(events.at(-1)).toEqual({
+		type: 'status',
+		status: 'error',
+		reason: { code: 'unexpected', params: { detail: 'browser crashed' } },
+	});
 });
 
 test('a pause holds the run between steps until it is resumed', async () => {

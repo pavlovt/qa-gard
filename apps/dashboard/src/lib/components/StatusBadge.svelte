@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { JobStatus } from '@qa-gard/core';
+	import { status as say } from '#lib/say.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 
 	let { status }: { status: JobStatus } = $props();
@@ -16,5 +17,5 @@
 </script>
 
 <template lang="braceml">
-	Badge variant={variants[status]} '{status}'
+	Badge variant={variants[status]} '{say(status)}'
 </template>

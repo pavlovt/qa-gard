@@ -13,12 +13,13 @@
 		TableHeader,
 		TableRow,
 	} from '#lib/components/ui/table/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { dateTime, explain, say } from '#lib/say.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	let error = $state('');
-	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 	const flowTitle = (id: string | null) => data.files.flows.find((flow) => flow.id === id)?.title ?? id ?? '';
 
 	async function run(flowId: string) {
@@ -27,12 +28,12 @@
 			const job = await api().projects.run(data.project.id, flowId);
 			await goto(resolve('/jobs/[id]', { id: job.id }));
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = explain(e);
 		}
 	}
 
 	async function remove() {
-		if (!confirm(`Remove ${data.project.name} and its run history from qa-gard? The repository is not touched.`)) return;
+		if (!confirm(m.remove_confirm({ name: data.project.name }))) return;
 		await api().projects.remove(data.project.id);
 		await goto(resolve('/'));
 	}
@@ -46,40 +47,40 @@
 			h1 class="text-2xl font-semibold tracking-tight" '{data.project.name}'
 			p class="mt-1 text-sm text-muted-foreground" '{data.project.path}'
 		}
-		Button variant=outline onclick={remove} 'Remove'
+		Button variant=outline onclick={remove} '{m.remove()}'
 	}
 
 	if !data.files.initialized {
-		p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" 'This repository has no .qa-gard folder yet. Scanning a repository to create one is not built yet: add .qa-gard/config.yml and a flow file by hand for now.'
+		p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{m.not_initialized()}'
 	} else if data.files.configError {
-		p role=alert class="mt-6 rounded-md border border-destructive/40 p-4 text-sm text-destructive" '.qa-gard/config.yml: {data.files.configError}'
+		p role=alert class="mt-6 rounded-md border border-destructive/40 p-4 text-sm text-destructive" '{say({ code: "config_invalid", params: { detail: data.files.configError } })}'
 	} else if data.files.config {
 		p class="mt-6 text-sm" {
-			span class="text-muted-foreground" 'Tested at'
+			span class="text-muted-foreground" '{m.tested_at()}'
 			' {data.files.config.baseUrl}'
 		}
 	} else {
-		p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" 'There is no .qa-gard/config.yml yet, so flows cannot be run.'
+		p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{m.no_config()}'
 	}
 
 	div class="mt-10 flex items-center gap-1.5" {
-		h2 class="text-lg font-semibold" 'Flows'
+		h2 class="text-lg font-semibold" '{m.flows()}'
 		InfoTip topic=flows
 	}
 	if error {
 		p role=alert class="mt-2 text-sm text-destructive" '{error}'
 	}
 	if data.files.flows.length == 0 {
-		p class="mt-2 text-muted-foreground" 'No flows yet.'
+		p class="mt-2 text-muted-foreground" '{m.no_flows()}'
 	} else {
 		ul class="mt-3 divide-y rounded-md border" {
 			each data.files.flows as flow (flow.id) {
 				li class="flex items-center justify-between gap-4 px-4 py-3" {
 					div {
 						p class="font-medium" '{flow.title}'
-						p class="text-sm text-muted-foreground" '{flow.goal} · {flow.steps.length} steps, {flow.checks.length} checks'
+						p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
 					}
-					Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} 'Run'
+					Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
 				}
 			}
 		}
@@ -88,23 +89,23 @@
 		p role=alert class="mt-2 text-sm text-destructive" '{bad.file}: {bad.error}'
 	}
 
-	h2 class="mt-10 text-lg font-semibold" 'Latest jobs'
+	h2 class="mt-10 text-lg font-semibold" '{m.latest_jobs()}'
 	if data.jobs.length == 0 {
-		p class="mt-2 text-muted-foreground" 'Nothing has run yet.'
+		p class="mt-2 text-muted-foreground" '{m.no_jobs()}'
 	} else {
 		div class="mt-3 overflow-x-auto rounded-md border" {
 			Table {
 				TableHeader > TableRow {
-					TableHead 'Started'
-					TableHead 'Flow'
-					TableHead 'Executor'
-					TableHead 'Status'
+					TableHead '{m.col_started()}'
+					TableHead '{m.col_flow()}'
+					TableHead '{m.col_executor()}'
+					TableHead '{m.col_status()}'
 				}
 				TableBody {
 					each data.jobs as job (job.id) {
 						TableRow {
 							TableCell class="whitespace-nowrap" {
-								a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateFormat.format(new Date(job.createdAt))}'
+								a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateTime(job.createdAt)}'
 							}
 							TableCell '{flowTitle(job.flowId)}'
 							TableCell class="text-muted-foreground" '{job.executor}'

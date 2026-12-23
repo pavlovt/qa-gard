@@ -5,20 +5,14 @@ import {
 	type JobEvent,
 	type JobEventData,
 	type JobStatus,
+	message,
 	RunControl,
 	runFlow,
 } from '@qa-gard/core';
-import {
-	BadRequestException,
-	ConflictException,
-	Injectable,
-	inject,
-	NotFoundException,
-	type OnApplicationBootstrap,
-	type OnApplicationShutdown,
-} from 'hinojs';
+import { Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
 import { Database } from './db.js';
 import { Executors } from './executors.js';
+import { badRequest, conflict, notFound } from './problems.js';
 import { ProjectService } from './projects.service.js';
 
 type Row = {
@@ -66,7 +60,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			this.record(row.id, (last.seq ?? 0) + 1, {
 				type: 'status',
 				status: 'error',
-				reason: 'The server restarted during this job',
+				reason: message('server_restarted'),
 			});
 		}
 	}
@@ -85,7 +79,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	get(id: string): Job {
 		const row = this.sql.prepare('select * from jobs where id = ?').get(id) as Row | undefined;
-		if (!row) throw new NotFoundException(`No job with id ${id}`);
+		if (!row) throw notFound('job_not_found', `No job with id ${id}`, { id });
 		return fromRow(row);
 	}
 
@@ -101,10 +95,16 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.projects.get(projectId);
 		const files = this.projects.files(project);
 		if (!files.config) {
-			throw new BadRequestException(files.configError ?? `${project.name} has no .qa-gard/config.yml yet`);
+			throw files.configError
+				? badRequest('config_invalid', files.configError, { detail: files.configError })
+				: badRequest('config_missing', `${project.name} has no .qa-gard/config.yml yet`, { project: project.name });
 		}
 		const flow = files.flows.find((f) => f.id === flowId);
-		if (!flow) throw new NotFoundException(`${project.name} has no flow '${flowId}'`);
+		if (!flow)
+			throw notFound('flow_not_found', `${project.name} has no flow '${flowId}'`, {
+				project: project.name,
+				flow: flowId,
+			});
 
 		const id = randomUUID();
 		const control = new RunControl();
@@ -183,7 +183,10 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	private running(id: string): Live {
 		const live = this.live.get(id);
-		if (!live) throw new ConflictException(`Job ${id} is ${this.get(id).status}: it is not running`);
+		if (!live)
+			throw conflict('job_not_running', `Job ${id} is ${this.get(id).status}: it is not running`, {
+				status: this.get(id).status,
+			});
 		return live;
 	}
 

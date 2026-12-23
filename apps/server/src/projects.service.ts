@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { layout, type Project, type ProjectFiles, parseFlow, parseProjectConfig } from '@qa-gard/core';
-import { BadRequestException, ConflictException, Injectable, inject, NotFoundException } from 'hinojs';
+import { Injectable, inject } from 'hinojs';
 import { Database } from './db.js';
+import { badRequest, conflict, notFound } from './problems.js';
 
 type Row = { id: string; name: string; path: string; created_at: string };
 const fromRow = (row: Row): Project => ({ id: row.id, name: row.name, path: row.path, createdAt: row.created_at });
@@ -20,17 +21,17 @@ export class ProjectService {
 
 	get(id: string): Project {
 		const row = this.sql.prepare('select * from projects where id = ?').get(id) as Row | undefined;
-		if (!row) throw new NotFoundException(`No project with id ${id}`);
+		if (!row) throw notFound('project_not_found', `No project with id ${id}`, { id });
 		return fromRow(row);
 	}
 
 	add(path: string): Project {
 		const full = resolve(path);
 		if (!existsSync(full) || !statSync(full).isDirectory()) {
-			throw new BadRequestException(`${full} is not a folder on this machine`);
+			throw badRequest('not_a_folder', `${full} is not a folder on this machine`, { path: full });
 		}
 		if (this.sql.prepare('select 1 from projects where path = ?').get(full)) {
-			throw new ConflictException(`${full} is already a project`);
+			throw conflict('project_exists', `${full} is already a project`, { path: full });
 		}
 		const project: Project = {
 			id: randomUUID(),

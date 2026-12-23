@@ -1,4 +1,5 @@
 import { braceml } from '@braceml/svelte';
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
@@ -18,6 +19,13 @@ export default defineConfig({
 			},
 			// a single-page app: every page is drawn in the browser from /api
 			adapter: adapter({ fallback: 'index.html' }),
+		}),
+		// the reader's language: their own choice, then the browser's, then English
+		paraglideVitePlugin({
+			project: './project.inlang',
+			outdir: './src/lib/paraglide',
+			emitTsDeclarations: true,
+			strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
 		}),
 	],
 });

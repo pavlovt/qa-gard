@@ -7,6 +7,8 @@
 	import Evidence from '#lib/components/Evidence.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { count, explain, say, status as statusName, time } from '#lib/say.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -57,17 +59,25 @@
 		}
 		return [...totals].map(([model, total]) => ({ model, ...total }));
 	});
-	const count = new Intl.NumberFormat();
 
 	const marks = { waiting: '○', started: '…', done: '✓', failed: '✗' } as const;
-	const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
+	const stateNames = { waiting: m.step_waiting, started: m.step_started, done: m.step_done, failed: m.step_failed };
+
+	/** One event as a line of the raw record. Its type and ids are identifiers, so they stay as they are. */
+	function line(event: JobEvent) {
+		if (event.type === 'status') return `status ${statusName(event.status)}`;
+		if (event.type === 'step') return `step ${event.stepId} ${stateNames[event.state]()}`;
+		if (event.type === 'check') return `check ${event.checkId} ${event.passed ? m.check_passed() : m.check_not_passed()}`;
+		if (event.type === 'usage') return m.tokens_line({ model: event.model, input: count(event.inputTokens), output: count(event.outputTokens) });
+		return event.message;
+	}
 
 	async function control(action: 'pause' | 'resume' | 'stop') {
 		error = '';
 		try {
 			await api().jobs[action](data.job.id);
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = explain(e);
 		}
 	}
 </script>
@@ -86,29 +96,29 @@
 		if !isFinal(status) {
 			div class="flex gap-2" {
 				if status == 'paused' {
-					Button onclick={() => control('resume')} 'Resume'
+					Button onclick={() => control('resume')} '{m.resume()}'
 				} else {
-					Button variant=outline onclick={() => control('pause')} 'Pause'
+					Button variant=outline onclick={() => control('pause')} '{m.pause()}'
 				}
-				Button variant=destructive onclick={() => control('stop')} 'Stop'
+				Button variant=destructive onclick={() => control('stop')} '{m.stop()}'
 			}
 		}
 	}
 	if reason {
-		p class="mt-2 text-sm text-muted-foreground" '{reason}'
+		p class="mt-2 text-sm text-muted-foreground" '{say(reason)}'
 	}
 	if error {
 		p role=alert class="mt-2 text-sm text-destructive" '{error}'
 	}
 	if data.job.executor == 'demo' {
-		p class="mt-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground" 'This job uses the demo executor: no browser is opened, the steps only wait, and no check is evaluated. Its result says nothing about the tested app.'
+		p class="mt-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground" '{m.demo_job()}'
 	}
 	if status == 'running' {
-		p class="mt-2 text-xs text-muted-foreground" 'A pause takes effect when the step that is running has finished.'
+		p class="mt-2 text-xs text-muted-foreground" '{m.pause_hint()}'
 	}
 
 	div class="mt-8 flex items-center gap-1" {
-		h2 class="text-lg font-semibold" 'Steps'
+		h2 class="text-lg font-semibold" '{m.steps()}'
 		InfoTip topic=steps
 	}
 	ol class="mt-3 divide-y rounded-md border" {
@@ -118,11 +128,11 @@
 				div {
 					p '{step.do}'
 					p class="text-sm text-muted-foreground" {
-						span class="sr-only" '{step.state}. '
-						'{step.note ?? ""}'
+						span class="sr-only" '{stateNames[step.state]()}. '
+						'{say(step.note)}'
 					}
 					if step.screenshot {
-						Evidence jobId={data.job.id} file={step.screenshot} alt="The page after this step"
+						Evidence jobId={data.job.id} file={step.screenshot} alt={m.shot_after_step()}
 					}
 				}
 			}
@@ -130,7 +140,7 @@
 	}
 
 	div class="mt-8 flex items-center gap-1" {
-		h2 class="text-lg font-semibold" 'Checks'
+		h2 class="text-lg font-semibold" '{m.checks()}'
 		InfoTip topic=checks
 	}
 	ul class="mt-3 divide-y rounded-md border" {
@@ -140,11 +150,11 @@
 				div {
 					p '{check.expect}'
 					p class="text-sm text-muted-foreground" {
-						span class="sr-only" '{check.result ? (check.result.passed ? "Passed. " : "Not passed. ") : "Not evaluated. "}'
-						'{check.result?.evidence ?? ""}'
+						span class="sr-only" '{check.result ? (check.result.passed ? m.check_passed() : m.check_not_passed()) : m.check_not_evaluated()}. '
+						'{say(check.result?.evidence)}'
 					}
 					if check.result?.screenshot {
-						Evidence jobId={data.job.id} file={check.result.screenshot} alt="The page when this check was judged"
+						Evidence jobId={data.job.id} file={check.result.screenshot} alt={m.shot_at_check()}
 					}
 				}
 			}
@@ -152,18 +162,18 @@
 	}
 
 	if usage.length {
-		h2 class="mt-8 text-lg font-semibold" 'Tokens used'
+		h2 class="mt-8 text-lg font-semibold" '{m.tokens_used()}'
 		ul class="mt-3 text-sm text-muted-foreground" {
 			each usage as total (total.model) {
-				li '{total.model}: {count.format(total.input)} in, {count.format(total.output)} out'
+				li '{m.tokens_line({ model: total.model, input: count(total.input), output: count(total.output) })}'
 			}
 		}
 	}
 
-	h2 class="mt-8 text-lg font-semibold" 'Events'
+	h2 class="mt-8 text-lg font-semibold" '{m.events()}'
 	ol class="mt-3 space-y-1 font-mono text-xs text-muted-foreground" {
 		each events as event (event.seq) {
-			li '{timeFormat.format(new Date(event.at))} {event.type} {event.type == "status" ? event.status : event.type == "step" ? event.stepId + " " + event.state : event.type == "check" ? event.checkId + " " + (event.passed ? "passed" : "not passed") : event.type == "usage" ? event.model + " " + event.inputTokens + " in, " + event.outputTokens + " out" : event.message}'
+			li '{time(event.at)} {line(event)}'
 		}
 	}
 </template>

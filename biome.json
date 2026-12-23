@@ -12,6 +12,8 @@
 			"!**/dist",
 			"!**/node_modules",
 			"!**/components/ui",
+			"!**/lib/paraglide",
+			"!**/messages",
 			"!apps/dashboard/src/lib/utils.ts",
 			"!**/*.svelte",
 			"!pnpm-lock.yaml"

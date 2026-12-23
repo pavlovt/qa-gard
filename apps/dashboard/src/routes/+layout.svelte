@@ -1,26 +1,52 @@
 <script lang="ts">
+	import { ModeWatcher, setMode, userPrefersMode } from 'mode-watcher';
 	import { resolve } from '$app/paths';
 	import { TooltipProvider } from '#lib/components/ui/tooltip/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale, type Locale, locales, setLocale } from '#lib/paraglide/runtime.js';
 	import './layout.css';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
+
+	const modes = ['system', 'light', 'dark'] as const;
+	const modeNames = { system: m.theme_system, light: m.theme_light, dark: m.theme_dark };
+	/** A language's own name for itself: "български", not "Bulgarian". */
+	const languageName = (locale: string) => new Intl.DisplayNames(locale, { type: 'language' }).of(locale) ?? locale;
+	const pick = 'h-8 rounded-md border bg-background px-2 text-sm text-foreground';
+
+	$effect(() => {
+		document.documentElement.lang = getLocale();
+	});
 </script>
 
 <template lang="braceml">
+	ModeWatcher
 	TooltipProvider delayDuration={150} {
 		header class="border-b" {
 			div class="mx-auto flex h-14 max-w-5xl items-center gap-6 px-6" {
 				a href={resolve('/')} class="font-semibold tracking-tight" 'qa-gard'
-				nav class="flex gap-4 text-sm text-muted-foreground" {
-					a href={resolve('/')} class="hover:text-foreground" 'Projects'
+				nav class="flex grow gap-4 text-sm text-muted-foreground" {
+					a href={resolve('/')} class="hover:text-foreground" '{m.nav_projects()}'
+				}
+				if locales.length > 1 {
+					select aria-label={m.language()} class={pick} value={getLocale()} onchange={(event) => setLocale(event.currentTarget.value as Locale)} {
+						each locales as locale (locale) {
+							option value={locale} lang={locale} '{languageName(locale)}'
+						}
+					}
+				}
+				select aria-label={m.theme()} class={pick} value={userPrefersMode.current} onchange={(event) => setMode(event.currentTarget.value as (typeof modes)[number])} {
+					each modes as mode (mode) {
+						option value={mode} '{modeNames[mode]()}'
+					}
 				}
 			}
 		}
 		if !data.server {
-			p role=alert class="border-b bg-muted px-6 py-2 text-center text-sm" 'The qa-gard server does not answer. Start it with: pnpm --filter @qa-gard/server dev'
+			p role=alert class="border-b bg-muted px-6 py-2 text-center text-sm" '{m.server_down()}'
 		} else if data.server.executor == 'demo' {
-			p class="border-b bg-muted px-6 py-2 text-center text-sm" 'Demo mode: the server has no Claude API key, so runs open no browser and check nothing. Set ANTHROPIC_API_KEY in apps/server/.env and restart the server.'
+			p class="border-b bg-muted px-6 py-2 text-center text-sm" '{m.demo_mode()}'
 		}
 		main class="mx-auto max-w-5xl px-6 py-8" {
 			@render children()

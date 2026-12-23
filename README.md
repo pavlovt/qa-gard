@@ -62,6 +62,14 @@ pnpm check   # TypeScript everywhere; the dashboard through `braceml check`
 pnpm lint
 ```
 
+The dashboard's words live in `apps/dashboard/messages/en.json`, never in a component, and
+its colours come from the theme tokens, so every screen works in the dark theme. The server
+sends codes (`packages/core/src/message.ts`), and the dashboard says them.
+
+```sh
+pnpm --filter @qa-gard/dashboard messages   # compile the message files after changing them
+```
+
 ## What is not built yet
 
 - Scanning a repository into an app model, and the question list.

@@ -31,6 +31,14 @@ export const ProjectConfig = z.object({
 	/** How to start the tested app, when qa-gard should do that itself. */
 	start: z.object({ command: z.string().min(1), readyUrl: z.url().optional() }).optional(),
 	models: Models.default(() => Models.parse({})),
+	/**
+	 * The language the model writes in for people (notes, evidence, questions), as a tag
+	 * like `en` or `bg`. Flows are never translated: they stay as they were written.
+	 */
+	language: z
+		.string()
+		.regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/)
+		.default('en'),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 

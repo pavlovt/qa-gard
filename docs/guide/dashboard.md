@@ -34,6 +34,15 @@ The page follows the job live.
 If the server restarts during a job, the job ends as an error: its browser is gone. Run
 the flow again.
 
+## Theme and language
+
+The header has a theme switch: system (the default), light or dark. The choice is kept in
+your browser.
+
+The dashboard's own words are in message files, one per language; English is the only one
+so far, and a language switch appears in the header once there is a second. What the model
+writes (notes and evidence) is in the project's [`language`](configuration.md).
+
 ## Demo mode
 
 A bar at the top says so when the server has no Claude API key. Demo runs open no browser,

@@ -259,7 +259,8 @@ these numbers.
 
 1. Scaffold: jobs, events, pause/resume/stop, dashboard, demo executor.
 2. Playwright executor with Claude's browser tool. Done: `packages/browser`, screenshots
-   and token counts in the dashboard, the first guides in `docs/guide`.
+   and token counts in the dashboard, the first guides in `docs/guide`, the theme switch,
+   the message files and the server's codes.
 3. Seeded-bug measurement. Then the site (see [Site and documentation](#site-and-documentation)).
 4. App model: scan, questions, browser verification.
 5. Flow authoring in the dashboard.

@@ -2,7 +2,15 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ClaudeExecutor } from '@qa-gard/browser';
-import type { Check, Executor, ExecutorContext, JobEventData, ProjectConfig, Step } from '@qa-gard/core';
+import {
+	type Check,
+	type Executor,
+	type ExecutorContext,
+	type JobEventData,
+	message,
+	type ProjectConfig,
+	type Step,
+} from '@qa-gard/core';
 import { Injectable, inject } from 'hinojs';
 import { Env } from './env.js';
 
@@ -23,11 +31,11 @@ export class DemoExecutor implements Executor {
 
 	async act(step: Step) {
 		await sleep(this.delay, undefined, { signal: this.#signal });
-		return { ok: true, note: `Demo: waited instead of doing "${step.do}"` };
+		return { ok: true, note: message('demo_step', { step: step.do }) };
 	}
 
 	async check(_check: Check) {
-		return { passed: false, evidence: 'Demo executor: no browser was opened, so nothing was checked.' };
+		return { passed: false, evidence: message('demo_check') };
 	}
 
 	async close() {}
@@ -69,6 +77,7 @@ export class Executors {
 		const dir = this.artifacts.dir(jobId);
 		return new ClaudeExecutor({
 			models: config.models,
+			language: config.language,
 			headed: this.env.QA_GARD_HEADED,
 			onUsage: (usage) => emit({ type: 'usage', ...usage }),
 			...(dir

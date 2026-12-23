@@ -1,3 +1,4 @@
+import type { Text } from './message.js';
 /**
  * A job is anything the dashboard starts and follows: a scan of a repository, an
  * exploration of the running app, or a run of a flow. Only `run` exists so far.
@@ -16,9 +17,9 @@ export const isFinal = (status: JobStatus) => finalStatuses.includes(status);
 
 /** What happens during a job, in order. The dashboard draws a run from these alone. */
 export type JobEventData =
-	| { type: 'status'; status: JobStatus; reason?: string }
-	| { type: 'step'; stepId: string; state: 'started' | 'done' | 'failed'; note?: string; screenshot?: string }
-	| { type: 'check'; checkId: string; passed: boolean; evidence: string; screenshot?: string }
+	| { type: 'status'; status: JobStatus; reason?: Text }
+	| { type: 'step'; stepId: string; state: 'started' | 'done' | 'failed'; note?: Text; screenshot?: string }
+	| { type: 'check'; checkId: string; passed: boolean; evidence: Text; screenshot?: string }
 	| { type: 'log'; message: string }
 	/** What one call to a model used, to add up what a run cost. */
 	| { type: 'usage'; model: string; inputTokens: number; outputTokens: number };

@@ -137,6 +137,9 @@ test('a run can be paused, resumed and followed as a stream of events', async ()
 
 	// it has ended, so there is nothing left to control
 	expect((await api.request(`/api/jobs/${job.id}/stop`, post())).status).toBe(409);
+	// a refusal carries a code for the dashboard beside its English detail
+	const refused = await json(await api.request(`/api/jobs/${job.id}/stop`, post()));
+	expect(refused).toMatchObject({ status: 409, code: 'job_not_running', params: { status: expect.any(String) } });
 	// nothing is kept in this test, and a name that tries to leave the folder is not even looked for
 	expect((await api.request(`/api/jobs/${job.id}/artifacts/01-open.jpg`)).status).toBe(404);
 	expect((await api.request(`/api/jobs/${job.id}/artifacts/..%2Fqa-gard.db`)).status).toBe(400);

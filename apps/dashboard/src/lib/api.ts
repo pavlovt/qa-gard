@@ -1,13 +1,15 @@
 import type { Job, JobEvent, Project, ProjectFiles } from '@qa-gard/core';
 
+import { ApiError } from '#lib/say.js';
+
 type Fetch = typeof fetch;
 
-/** Calls the server. An error answer is thrown with the server's own explanation. */
+/** Calls the server. An error answer is thrown as an `ApiError`, said in the reader's language. */
 async function call<T>(fetcher: Fetch, path: string, init?: RequestInit): Promise<T> {
 	const response = await fetcher(`/api${path}`, init);
 	if (!response.ok) {
 		const problem = await response.json().catch(() => null);
-		throw new Error(problem?.detail ?? problem?.title ?? `The server answered ${response.status}`);
+		throw new ApiError(response.status, problem);
 	}
 	return response.status === 204 ? (undefined as T) : response.json();
 }

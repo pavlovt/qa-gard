@@ -1,0 +1,20 @@
+# qa-gard
+
+> Agentic QA for web apps: a flow (goal, steps in plain words, explicit checks) is run in a
+> real browser by Claude, and the checks alone decide the verdict.
+
+## Guides
+
+- [Getting started](guide/getting-started.md): install, start, run the sample flow
+- [Concepts](guide/concepts.md): flow, step, check, verdict, job, executor
+- [Flows](guide/flows.md): the flow file, field by field, and how to write steps and checks
+- [Configuration](guide/configuration.md): `.qa-gard/config.yml` and the server's environment
+- [The dashboard](guide/dashboard.md): each screen; pause, resume and stop
+- [Secrets](guide/secrets.md): what is never committed
+- [Security](guide/security.md): what a run may do, and what the model sees
+- [Troubleshooting](guide/troubleshooting.md): what each error means
+
+## For changes to this repository
+
+- [README](../README.md): layout and checks
+- [Plan](../PLAN.md): decisions and the order of work

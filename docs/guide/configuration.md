@@ -12,12 +12,16 @@ models:
   draft: claude-sonnet-5-6   # drafts a flow from a goal (not built yet)
   steps: claude-sonnet-5-6   # drives the browser during a run
   checks: claude-sonnet-5-6  # judges the checks, which decide the verdict
+
+# The language the model writes its notes and evidence in. English by default.
+language: en
 ```
 
 | Field | Required | What it is |
 |---|---|---|
 | `baseUrl` | yes | The address of the app. A run starts there, and may only open pages on this host and port. |
 | `models` | no | A Claude model per job. Any model that supports the browser tool works for `steps` and `checks`. |
+| `language` | no | A language tag such as `en` or `bg`. What the model writes for you is in this language. Flows are never translated, and the tested app can be in any language. |
 | `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. Recorded, not acted on yet. |
 
 There are no secrets in this file: it is committed.

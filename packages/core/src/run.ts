@@ -1,4 +1,5 @@
 import type { Executor } from './executor.js';
+import { CodedError, type Message, message } from './message.js';
 import type { Flow } from './flow.js';
 import type { JobEventData, JobStatus } from './job.js';
 
@@ -68,7 +69,7 @@ export type RunOptions = {
  * - Otherwise all checks are evaluated, and the run passes only if every one does.
  */
 export async function runFlow({ flow, executor, baseUrl, control, emit }: RunOptions): Promise<JobStatus> {
-	const end = (status: JobStatus, reason?: string) => {
+	const end = (status: JobStatus, reason?: Message) => {
 		emit({ type: 'status', status, ...(reason ? { reason } : {}) });
 		return status;
 	};
@@ -103,7 +104,7 @@ export async function runFlow({ flow, executor, baseUrl, control, emit }: RunOpt
 			const result = await unlessStopped(executor.act(step));
 			const { ok, ...rest } = result;
 			emit({ type: 'step', stepId: step.id, state: ok ? 'done' : 'failed', ...rest });
-			if (!ok) return end('failed', `Step '${step.id}' could not be done`);
+			if (!ok) return end('failed', message('step_not_done', { step: step.id }));
 		}
 
 		let passed = true;
@@ -116,7 +117,8 @@ export async function runFlow({ flow, executor, baseUrl, control, emit }: RunOpt
 		return end(passed ? 'passed' : 'failed');
 	} catch (error) {
 		if (error instanceof Stopped || control.stopped) return end('stopped');
-		return end('error', error instanceof Error ? error.message : String(error));
+		if (error instanceof CodedError) return end('error', error.asMessage);
+		return end('error', message('unexpected', { detail: error instanceof Error ? error.message : String(error) }));
 	} finally {
 		await executor.close().catch(() => {});
 	}
