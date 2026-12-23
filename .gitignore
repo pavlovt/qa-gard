@@ -13,4 +13,4 @@ Thumbs.db
 .braceml-check
 .data/
 apps/*/src/lib/paraglide/
-project.inlang/cache/
+**/project.inlang/cache/
