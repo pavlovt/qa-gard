@@ -31,6 +31,7 @@ useful at all, and later for customers' projects.
   knowledge/        the app model: routes, roles, data, each fact with its source
   questions.yml     open and answered questions
   flows/            one file per flow, plus its break variants
+  drafts/           generated flows waiting for review, and the rejected ones
 ```
 
 ### Models
@@ -40,7 +41,8 @@ Each job has its own model setting.
 | Job | Model |
 |---|---|
 | Repository scan, app model, question list | `claude-opus-5-6` |
-| Drafting a flow from a goal | `claude-sonnet-5-6` |
+| Choosing which flows to generate | `claude-opus-5-6` |
+| Drafting a flow from a goal, typed or generated | `claude-sonnet-5-6` |
 | Browser steps during a run | `claude-sonnet-5-6`, try `claude-haiku-5-5` once it can be measured |
 | Checks and the final verdict | `claude-sonnet-5-6` |
 
@@ -72,8 +74,49 @@ Three passes, each a job:
    start the app, existing tests. Every fact records where it came from.
 2. **Ask questions:** gaps become a question list in the dashboard; answers are stored as
    facts.
-3. **Verify in the browser:** the agent walks the running app, corrects the model, and
-   proposes a first set of flows to accept or reject.
+3. **Verify in the browser:** the agent walks the running app and corrects the model.
+
+The verified model is what flows are generated from.
+
+## Generated flows
+
+A job proposes flows from the code, through the app model, so that a new project does not
+start from an empty list. It is a second way into [authoring](#flows), not a replacement:
+the model supplies the goals, and from there a draft is edited, tried and saved like a
+typed one.
+
+**The risk is the oracle.** Code shows what the app does, not what it should do. A check
+copied from the implementation passes on the bug it should catch. So:
+
+- **Goals, roles and steps may come from the code.** Steps are still plain words for a
+  user, never selectors or routes, and the runner does not see the code.
+- **Checks come from intent:** documentation, existing tests, texts on screen, validation
+  messages, answered questions. Each check of a draft shows its source.
+- **A check with only the implementation behind it is marked as a guess**, and has to be
+  confirmed or reworded before the flow can be accepted. If the intent is unclear, it
+  becomes a question in `questions.yml` instead.
+
+The job:
+
+1. **List goals** from the app model: what each role can achieve, not one flow per route
+   or form. Goals that an existing flow or a rejected draft covers are dropped.
+2. **Rank and cap.** By the damage if it breaks (money, access, data loss), then by how
+   central it is. Ten drafts at a time by default: a list nobody reviews is worth nothing.
+3. **Draft** goal, `role`, `needs`, steps and checks, with a reason for the proposal and the
+   sources in the code.
+4. **Try**, optionally, against the test environment. A draft that fails is either a wrong
+   draft or a real bug. It is shown as failed with its evidence, and its checks are never
+   reworded automatically to match what the app did.
+
+Drafts live in `.qa-gard/drafts/`, outside the regression suite. Accepting one moves it to
+`flows/`; rejecting one is remembered with its reason, so it is not proposed again.
+
+**When the code changes**, the job can run on the difference since the last scanned commit:
+it proposes flows for new behaviour and lists the accepted flows that may be affected. It
+never edits an accepted flow by itself, because a flow that adapts to every change cannot
+catch a regression.
+
+The dashboard also shows the goals of the app model that no flow covers.
 
 ## Break testing
 
@@ -209,7 +252,7 @@ full explanation once the site exists. The same term has the same wording in all
 
 Help in the dashboard, in the order the screens get built: flows (done), checks, the
 verdict, each job status, the executor of a job, pause against stop, `needs` and `role`,
-the app model and where a fact came from, questions, break strategies and the coverage
+the app model and where a fact came from, questions, drafts and guessed checks, break strategies and the coverage
 matrix, the `never` list.
 
 ### Guides
@@ -225,7 +268,7 @@ matrix, the `never` list.
 | `cost.md` | What a run costs, per model, and how to make it cheaper | 3 |
 | `measuring.md` | Seeded bugs, false passes and false fails, reading the numbers | 3 |
 | `app-model.md` | Scan, questions, browser verification; the knowledge files | 4 |
-| `authoring.md` | Writing a flow in the dashboard: draft, try, reword, save | 5 |
+| `authoring.md` | Writing a flow in the dashboard: draft, try, reword, save; reviewing generated drafts | 5 |
 | `break-testing.md` | `never`, strategies, variants, the coverage matrix; test environments only | 6, 7 |
 | `ci.md` | Running in CI and posting on a PR | 8 |
 | `security.md` | The server has no login and listens locally; what the model sees; destructive runs | 2, kept current |
@@ -269,6 +312,11 @@ fails, cost, time. Confirmed bugs from the `qa-bug-hunt` folders of brace-cms an
 are candidates to re-introduce. Model choices (Haiku for browser steps) are decided on
 these numbers.
 
+Generated flows are measured the same way: how many drafts are accepted, how much they are
+edited first, what a batch costs, and how many seeded bugs they catch next to the
+hand-written flows. The generator must not see the seeded bugs or the hand-written flows
+of the project it is measured on.
+
 ## Order of work
 
 1. Scaffold: jobs, events, pause/resume/stop, dashboard, demo executor.
@@ -277,7 +325,9 @@ these numbers.
    the message files and the server's codes.
 3. Seeded-bug measurement. Then the site (see [Site and documentation](#site-and-documentation)).
 4. App model: scan, questions, browser verification.
-5. Flow authoring in the dashboard.
+5. Flow authoring in the dashboard, then generated flows (see
+   [Generated flows](#generated-flows)): authoring first, because drafts are reviewed in
+   its editor. Proposals from a code difference come last in this step.
 6. Break testing 1–4: `never` invariants and generic oracles, refused steps, the strategy
    catalogue, variant generation, fault injection, the coverage matrix.
 7. Break testing 5: free exploration.
