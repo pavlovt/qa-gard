@@ -1,0 +1,28 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": {
+		"ignoreUnknown": true,
+		"includes": [
+			"apps/*/src/**/*.{ts,js,mjs,json}",
+			"packages/*/src/**/*.{ts,js,mjs}",
+			"*.{ts,js,mjs,json}",
+			"!**/.svelte-kit",
+			"!**/build",
+			"!**/dist",
+			"!**/node_modules",
+			"!**/components/ui",
+			"!apps/dashboard/src/lib/utils.ts",
+			"!**/*.svelte",
+			"!pnpm-lock.yaml"
+		]
+	},
+	"formatter": { "enabled": true, "indentStyle": "tab", "lineWidth": 120, "lineEnding": "lf" },
+	"javascript": { "formatter": { "quoteStyle": "single" } },
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"style": { "noNonNullAssertion": "off" }
+		}
+	}
+}

@@ -1,0 +1,50 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Injectable, inject, type OnApplicationShutdown } from 'hinojs';
+import { Env } from './env.js';
+
+const schema = `
+create table if not exists projects (
+	id text primary key,
+	name text not null,
+	path text not null unique,
+	created_at text not null
+);
+create table if not exists jobs (
+	id text primary key,
+	kind text not null,
+	project_id text not null references projects(id) on delete cascade,
+	flow_id text,
+	status text not null,
+	executor text not null,
+	created_at text not null,
+	finished_at text
+);
+create index if not exists jobs_project on jobs(project_id, created_at);
+create table if not exists job_events (
+	job_id text not null references jobs(id) on delete cascade,
+	seq integer not null,
+	at text not null,
+	data text not null,
+	primary key (job_id, seq)
+);
+`;
+
+/** The run history, in one SQLite file. */
+@Injectable()
+export class Database implements OnApplicationShutdown {
+	readonly sql: DatabaseSync;
+
+	constructor() {
+		const dir = inject(Env).QA_GARD_DATA;
+		if (dir !== ':memory:') mkdirSync(dir, { recursive: true });
+		this.sql = new DatabaseSync(dir === ':memory:' ? dir : join(dir, 'qa-gard.db'));
+		this.sql.exec('pragma foreign_keys = on; pragma journal_mode = wal;');
+		this.sql.exec(schema);
+	}
+
+	onApplicationShutdown() {
+		this.sql.close();
+	}
+}

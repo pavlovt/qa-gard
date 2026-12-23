@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "server", "runtimeExecutable": "pnpm", "runtimeArgs": ["--filter", "@qa-gard/server", "dev"], "port": 4310 },
+    { "name": "dashboard", "runtimeExecutable": "pnpm", "runtimeArgs": ["--filter", "@qa-gard/dashboard", "dev"], "port": 4311 }
+  ]
+}

@@ -1,0 +1,123 @@
+import type { Executor } from './executor.js';
+import type { Flow } from './flow.js';
+import type { JobEventData, JobStatus } from './job.js';
+
+/** Thrown inside a run when it is stopped. */
+class Stopped extends Error {}
+
+/**
+ * Pause, resume and stop for one run. A pause takes effect between steps: the step that is
+ * running finishes first. A stop also aborts `signal`, for the executor to give up at once.
+ */
+export class RunControl {
+	#abort = new AbortController();
+	#paused = false;
+	#waiting: (() => void)[] = [];
+
+	get signal() {
+		return this.#abort.signal;
+	}
+	get paused() {
+		return this.#paused;
+	}
+	get stopped() {
+		return this.#abort.signal.aborted;
+	}
+
+	pause() {
+		if (!this.stopped) this.#paused = true;
+	}
+
+	resume() {
+		this.#paused = false;
+		this.#release();
+	}
+
+	stop() {
+		this.#abort.abort();
+		this.#paused = false;
+		this.#release();
+	}
+
+	/** Resolves when the run may go on; `onPause` is told if it has to wait. */
+	async gate(onPause?: () => void) {
+		if (this.#paused) {
+			onPause?.();
+			await new Promise<void>((resolve) => this.#waiting.push(resolve));
+		}
+	}
+
+	#release() {
+		for (const resolve of this.#waiting.splice(0)) resolve();
+	}
+}
+
+export type RunOptions = {
+	flow: Flow;
+	executor: Executor;
+	baseUrl: string;
+	control: RunControl;
+	emit: (event: JobEventData) => void;
+};
+
+/**
+ * Runs a flow: every step in order, then every check. Returns how it ended, which is also
+ * the last `status` event.
+ *
+ * - A step that cannot be done ends the run as `failed`, and no check is evaluated.
+ * - Otherwise all checks are evaluated, and the run passes only if every one does.
+ */
+export async function runFlow({ flow, executor, baseUrl, control, emit }: RunOptions): Promise<JobStatus> {
+	const end = (status: JobStatus, reason?: string) => {
+		emit({ type: 'status', status, ...(reason ? { reason } : {}) });
+		return status;
+	};
+	/** Waits out a pause, and throws when the run is stopped before or during it. */
+	const pausable = async () => {
+		if (control.stopped) throw new Stopped();
+		let waited = false;
+		await control.gate(() => {
+			waited = true;
+			emit({ type: 'status', status: 'paused' });
+		});
+		if (control.stopped) throw new Stopped();
+		if (waited) emit({ type: 'status', status: 'running' });
+	};
+
+	/** The executor's answer, or `Stopped` as soon as the run is stopped: a stop never waits for the executor. */
+	const unlessStopped = <T>(work: Promise<T>) =>
+		new Promise<T>((resolve, reject) => {
+			const stop = () => reject(new Stopped());
+			if (control.stopped) return stop();
+			control.signal.addEventListener('abort', stop, { once: true });
+			work.then(resolve, reject).finally(() => control.signal.removeEventListener('abort', stop));
+		});
+
+	try {
+		emit({ type: 'status', status: 'running' });
+		await unlessStopped(executor.open({ baseUrl, signal: control.signal, ...(flow.role ? { role: flow.role } : {}) }));
+
+		for (const step of flow.steps) {
+			await pausable();
+			emit({ type: 'step', stepId: step.id, state: 'started' });
+			const result = await unlessStopped(executor.act(step));
+			const { ok, ...rest } = result;
+			emit({ type: 'step', stepId: step.id, state: ok ? 'done' : 'failed', ...rest });
+			if (!ok) return end('failed', `Step '${step.id}' could not be done`);
+		}
+
+		let passed = true;
+		for (const check of flow.checks) {
+			await pausable();
+			const result = await unlessStopped(executor.check(check));
+			emit({ type: 'check', checkId: check.id, ...result });
+			passed &&= result.passed;
+		}
+		return end(passed ? 'passed' : 'failed');
+	} catch (error) {
+		if (error instanceof Stopped || control.stopped) return end('stopped');
+		return end('error', error instanceof Error ? error.message : String(error));
+	} finally {
+		await executor.close().catch(() => {});
+	}
+}

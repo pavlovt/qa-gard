@@ -1,0 +1,14 @@
+node_modules
+dist/
+build/
+.svelte-kit/
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+vite.config.ts.timestamp-*
+.DS_Store
+Thumbs.db
+.braceml-check
+.data/

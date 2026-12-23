@@ -1,0 +1,22 @@
+{
+	"name": "qa-gard-monorepo",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@10.28.0",
+	"scripts": {
+		"dev": "pnpm -r --parallel dev",
+		"build": "pnpm -r build",
+		"test": "pnpm -r test",
+		"check": "pnpm -r check",
+		"lint": "biome lint .",
+		"format": "biome format --write .",
+		"format:check": "biome format ."
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.11"
+	},
+	"engines": {
+		"node": ">=24"
+	}
+}

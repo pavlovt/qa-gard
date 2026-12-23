@@ -1,0 +1,53 @@
+import { parse } from 'yaml';
+import { z } from 'zod';
+import type { Flow } from './flow.js';
+
+/** What qa-gard keeps in a tested repository, beside its code. */
+export const layout = {
+	dir: '.qa-gard',
+	config: '.qa-gard/config.yml',
+	knowledge: '.qa-gard/knowledge',
+	questions: '.qa-gard/questions.yml',
+	flows: '.qa-gard/flows',
+} as const;
+
+/** The model of each job. One setting per job, so that one can be made cheaper without the others. */
+export const Models = z.object({
+	/** Reads the repository, builds the app model and writes the questions. */
+	scan: z.string().default('claude-opus-5-6'),
+	/** Drafts a flow from a goal. */
+	draft: z.string().default('claude-sonnet-5-6'),
+	/** Drives the browser during a run. */
+	steps: z.string().default('claude-sonnet-5-6'),
+	/** Evaluates the checks, which decide the verdict. */
+	checks: z.string().default('claude-sonnet-5-6'),
+});
+export type Models = z.infer<typeof Models>;
+
+/** `.qa-gard/config.yml`. Secrets are never in it: they come from the environment. */
+export const ProjectConfig = z.object({
+	/** Where the tested app answers. */
+	baseUrl: z.url(),
+	/** How to start the tested app, when qa-gard should do that itself. */
+	start: z.object({ command: z.string().min(1), readyUrl: z.url().optional() }).optional(),
+	models: Models.default(() => Models.parse({})),
+});
+export type ProjectConfig = z.infer<typeof ProjectConfig>;
+
+export function parseProjectConfig(text: string): ProjectConfig {
+	return ProjectConfig.parse(parse(text));
+}
+
+/** A repository qa-gard tests, registered by its path on the machine the server runs on. */
+export type Project = { id: string; name: string; path: string; createdAt: string };
+
+/** What the repository's `.qa-gard` folder holds now. */
+export type ProjectFiles = {
+	/** The folder exists. */
+	initialized: boolean;
+	config: ProjectConfig | null;
+	configError: string | null;
+	flows: Flow[];
+	/** Flow files that could not be read, with why. */
+	flowErrors: { file: string; error: string }[];
+};

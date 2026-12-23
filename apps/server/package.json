@@ -1,0 +1,26 @@
+{
+	"name": "@qa-gard/server",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "tsx watch --env-file-if-exists=.env src/main.ts",
+		"start": "tsx --env-file-if-exists=.env src/main.ts",
+		"test": "vitest run",
+		"check": "tsc -p ."
+	},
+	"dependencies": {
+		"@hono/node-server": "^2.1.13",
+		"@qa-gard/core": "workspace:*",
+		"hinojs": "file:../../vendor/hinojs-0.27.0.tgz",
+		"hono": "^5.0.5",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.12",
+		"esbuild": "^0.28.2",
+		"tsx": "^4.23.16",
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.2"
+	}
+}

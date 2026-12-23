@@ -1,0 +1,19 @@
+id: guest-checkout
+title: Guest checkout
+goal: Buy one item without an account
+needs:
+  - a product that is in stock
+steps:
+  - id: open-shop
+    do: Open the shop's front page
+  - id: add-to-cart
+    do: Add the first product to the cart
+  - id: checkout
+    do: Go to the checkout and fill in the delivery form as a guest
+  - id: pay
+    do: Pay with the test card
+checks:
+  - id: order-number
+    expect: The confirmation page shows an order number
+  - id: cart-empty
+    expect: The cart is empty afterwards
