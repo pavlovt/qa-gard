@@ -1,13 +1,19 @@
-import { Controller, Get, HttpCode, type Input, inject, Post, Sse, sse } from 'hinojs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Controller, Get, HttpCode, type Input, inject, NotFoundException, Post, Sse, sse } from 'hinojs';
 import { z } from 'zod';
+import { Artifacts } from './executors.js';
 import { JobService } from './jobs.service.js';
 
 const byId = { params: z.object({ id: z.uuid() }) };
+// a screenshot's name is made by the executor: digits, letters and hyphens, so it cannot leave the job's folder
+const artifact = { params: z.object({ id: z.uuid(), file: z.string().regex(/^[a-z0-9][a-z0-9-]*\.jpg$/) }) };
 const follow = { ...byId, query: z.object({ after: z.coerce.number().int().min(0).default(0) }) };
 
 @Controller('jobs')
 export class JobController {
 	private jobs = inject(JobService);
+	private artifacts = inject(Artifacts);
 
 	@Get(':id', byId)
 	get({ params }: Input<typeof byId>) {
@@ -26,6 +32,18 @@ export class JobController {
 			yield sse({ id: event.seq, data: event });
 		}
 		yield sse({ event: 'end', data: {} });
+	}
+
+	/** A screenshot a job kept as evidence. */
+	@Get(':id/artifacts/:file', artifact)
+	async artifact({ params }: Input<typeof artifact>) {
+		this.jobs.get(params.id);
+		const dir = this.artifacts.dir(params.id);
+		const image = dir && (await readFile(join(dir, params.file)).catch(() => null));
+		if (!image) throw new NotFoundException(`Job ${params.id} has no screenshot ${params.file}`);
+		return new Response(image, {
+			headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=31536000, immutable' },
+		});
 	}
 
 	@Post(':id/pause', byId)

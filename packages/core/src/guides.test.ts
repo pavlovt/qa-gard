@@ -1,0 +1,43 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { parseFlow } from './flow.js';
+import { parseProjectConfig } from './project.js';
+
+// The guides and the sample are read by the real schemas, so they cannot go out of date
+// without a test failing. A block is checked when its fence says what it is:
+// ```yaml flow, or ```yaml config.
+const root = join(import.meta.dirname, '../../..');
+const guides = join(root, 'docs/guide');
+
+const blocks = readdirSync(guides)
+	.filter((file) => file.endsWith('.md'))
+	.flatMap((file) =>
+		[...readFileSync(join(guides, file), 'utf8').matchAll(/```yaml (flow|config)\r?\n([\s\S]*?)```/g)].map(
+			(match, index) => ({ name: `${file} #${index + 1}`, kind: match[1], text: match[2] ?? '' }),
+		),
+	);
+
+test('the guides have examples to check', () => {
+	expect(blocks.filter((block) => block.kind === 'flow').length).toBeGreaterThan(0);
+	expect(blocks.filter((block) => block.kind === 'config').length).toBeGreaterThan(0);
+});
+
+test.each(blocks)('the $kind example in $name is valid', ({ kind, text }) => {
+	if (kind === 'flow') parseFlow(text);
+	else parseProjectConfig(text);
+});
+
+test('the defaults the configuration guide shows are the real ones', () => {
+	const shown = blocks.find((block) => block.kind === 'config' && block.text.includes('models:'));
+	expect(parseProjectConfig(shown?.text ?? '').models).toEqual(parseProjectConfig('baseUrl: http://x.test').models);
+});
+
+test('the sample project is valid', () => {
+	const sample = join(root, 'examples/sample/.qa-gard');
+	parseProjectConfig(readFileSync(join(sample, 'config.yml'), 'utf8'));
+	const flows = readdirSync(join(sample, 'flows')).map((file) =>
+		parseFlow(readFileSync(join(sample, 'flows', file), 'utf8')),
+	);
+	expect(flows.map((flow) => flow.id).sort()).toEqual(['add-item', 'no-duplicates']);
+});

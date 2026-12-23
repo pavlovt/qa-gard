@@ -1,6 +1,6 @@
 {
 	"name": "@qa-gard/server",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -11,6 +11,7 @@
 	},
 	"dependencies": {
 		"@hono/node-server": "^2.1.13",
+		"@qa-gard/browser": "workspace:*",
 		"@qa-gard/core": "workspace:*",
 		"hinojs": "file:../../vendor/hinojs-0.27.0.tgz",
 		"hono": "^5.0.5",

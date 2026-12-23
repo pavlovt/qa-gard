@@ -19,7 +19,9 @@ export type JobEventData =
 	| { type: 'status'; status: JobStatus; reason?: string }
 	| { type: 'step'; stepId: string; state: 'started' | 'done' | 'failed'; note?: string; screenshot?: string }
 	| { type: 'check'; checkId: string; passed: boolean; evidence: string; screenshot?: string }
-	| { type: 'log'; message: string };
+	| { type: 'log'; message: string }
+	/** What one call to a model used, to add up what a run cost. */
+	| { type: 'usage'; model: string; inputTokens: number; outputTokens: number };
 
 export type JobEvent = JobEventData & {
 	/** 1, 2, 3… within the job, so a client can ask for what it has not seen. */

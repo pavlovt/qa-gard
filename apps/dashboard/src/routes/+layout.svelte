@@ -4,7 +4,7 @@
 	import './layout.css';
 	import type { LayoutProps } from './$types';
 
-	let { children }: LayoutProps = $props();
+	let { data, children }: LayoutProps = $props();
 </script>
 
 <template lang="braceml">
@@ -16,6 +16,11 @@
 					a href={resolve('/')} class="hover:text-foreground" 'Projects'
 				}
 			}
+		}
+		if !data.server {
+			p role=alert class="border-b bg-muted px-6 py-2 text-center text-sm" 'The qa-gard server does not answer. Start it with: pnpm --filter @qa-gard/server dev'
+		} else if data.server.executor == 'demo' {
+			p class="border-b bg-muted px-6 py-2 text-center text-sm" 'Demo mode: the server has no Claude API key, so runs open no browser and check nothing. Set ANTHROPIC_API_KEY in apps/server/.env and restart the server.'
 		}
 		main class="mx-auto max-w-5xl px-6 py-8" {
 			@render children()

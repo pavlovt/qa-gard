@@ -4,8 +4,9 @@ An agentic QA tool. You describe a user journey through your app as a *flow* (a 
 in plain words, and explicit checks), and qa-gard runs it in a real browser and reports
 pass or fail with evidence. A dashboard starts, follows, pauses, resumes and stops every job.
 
-> Status: a scaffold. Jobs, events, pause/resume/stop and the dashboard work end to end,
-> but only with a **demo executor** that opens no browser. See [What is not built yet](#what-is-not-built-yet).
+> Status: early. Flows written by hand run in a real browser, driven by Claude, and the
+> dashboard follows them with screenshots. See [What is not built yet](#what-is-not-built-yet)
+> and the [guides](docs/guide/README.md).
 
 ## Layout
 
@@ -37,7 +38,8 @@ before any check; otherwise every check is evaluated, and the run passes only if
 
 ## Running it
 
-Needs Node 24 and pnpm.
+Needs Node 24, pnpm, and a Claude API key in `ANTHROPIC_API_KEY` (in the environment or in
+`apps/server/.env`). Without a key the server runs in demo mode: no browser, nothing checked.
 
 ```sh
 pnpm install
@@ -45,7 +47,9 @@ pnpm --filter @qa-gard/server dev      # http://127.0.0.1:4310/api
 pnpm --filter @qa-gard/dashboard dev   # http://localhost:4311
 ```
 
-Open the dashboard, add `examples/sample` by its full path, and run its flow.
+Start the sample app with `node examples/sample/app.mjs`, open the dashboard, add
+`examples/sample` by its full path, and run one of its flows. [Getting started](docs/guide/getting-started.md)
+has the details.
 `apps/server/.env.example` lists the settings.
 
 The server listens on this machine only. It has no login, so do not expose it.
@@ -53,16 +57,14 @@ The server listens on this machine only. It has no login, so do not expose it.
 ## Checks
 
 ```sh
-pnpm test    # core and server tests
+pnpm test    # core, browser (opens a headless Chromium) and server tests
 pnpm check   # TypeScript everywhere; the dashboard through `braceml check`
 pnpm lint
 ```
 
 ## What is not built yet
 
-- The real executor: Playwright driven by Claude's browser tool. Until then every run uses
-  the demo executor, whose checks are always reported as not passed.
 - Scanning a repository into an app model, and the question list.
 - Creating and editing flows in the dashboard.
-- Screenshots, TOTP and a test inbox, the seeded-bug measurement, and a CI hook.
+- Logging in for a flow by its role, TOTP and a test inbox, the seeded-bug measurement, and a CI hook.
 - Serving the built dashboard from the server, for one process and one port.

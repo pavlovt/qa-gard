@@ -1,3 +1,2 @@
-# Where the tested app answers. Nothing listens here: this folder only shows the file
-# format, and lets you try the dashboard with the demo executor.
-baseUrl: http://localhost:4000
+# The sample app: start it with `node examples/sample/app.mjs`.
+baseUrl: http://localhost:4400

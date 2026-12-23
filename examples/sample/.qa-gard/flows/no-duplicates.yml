@@ -1,0 +1,13 @@
+id: no-duplicates
+title: No duplicates
+goal: The same item cannot be on the list twice
+steps:
+  - id: add-first
+    do: Add "eggs" to the list
+  - id: add-again
+    do: Try to add "eggs" to the list a second time
+checks:
+  - id: refused
+    expect: The page says that eggs is already on the list
+  - id: once
+    expect: '"eggs" is on the list exactly once'

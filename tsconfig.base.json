@@ -3,7 +3,8 @@
 		// Hino uses standard decorators. Keep "target" below ESNext, so that the compiler
 		// compiles them, and leave "experimentalDecorators" and "emitDecoratorMetadata" out.
 		"target": "ES2022",
-		"lib": ["ES2023", "ESNext.Decorators"],
+		// DOM: the browser package has code that runs inside the tested page
+		"lib": ["ES2023", "ESNext.Decorators", "DOM", "DOM.Iterable"],
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
 		"strict": true,

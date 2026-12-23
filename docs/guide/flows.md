@@ -1,0 +1,66 @@
+# Flows
+
+A flow is a YAML file in `.qa-gard/flows`. Its file name is up to you; its `id` is what
+qa-gard calls it.
+
+```yaml flow
+id: no-duplicates
+title: No duplicates
+goal: The same item cannot be on the list twice
+steps:
+  - id: add-first
+    do: Add "eggs" to the list
+  - id: add-again
+    do: Try to add "eggs" to the list a second time
+checks:
+  - id: refused
+    expect: The page says that eggs is already on the list
+  - id: once
+    expect: '"eggs" is on the list exactly once'
+```
+
+## Fields
+
+| Field | Required | What it is |
+|---|---|---|
+| `id` | yes | Lower-case letters, digits and hyphens. Unique in the project. |
+| `title` | yes | The name shown in the dashboard. |
+| `goal` | yes | What the user is trying to do, in one sentence. |
+| `role` | no | Who the user is: `admin`, `editor`. Left out, the user is a visitor who is not logged in. |
+| `needs` | no | Data that must exist before the run, as a list of sentences. |
+| `steps` | yes, at least one | Each has an `id` and a `do`. |
+| `checks` | yes, at least one | Each has an `id` and an `expect`. |
+
+The `id` of a step or a check is unique within its list.
+
+`role` and `needs` are recorded and told to the model, but qa-gard does not act on them
+yet: it does not log in for you or create data. Until it does, make logging in a step.
+
+## Writing steps
+
+A step is done in a conversation of its own. The model is told what the earlier steps did,
+then does this one and nothing beyond it.
+
+- **One action per step.** "Add eggs to the list", not "Add eggs, then remove them and
+  check the count". When a step fails, you want to know which action it was.
+- **Say what, not how.** "Log in as the test admin" survives a redesign; "click the blue
+  button in the top right" does not.
+- **Give the exact data.** Put the text to type in quotes: `Add "oat milk" to the list`.
+- **An attempt is still a step.** "Try to add eggs a second time" is done when the form was
+  submitted, also if the app refused. Whether the refusal is right is for a check.
+
+## Writing checks
+
+A check is judged after all steps, by looking at the page. The model may scroll and open
+pages to look, and is told not to change anything.
+
+- **Check what the user came for**, not what the page happens to show: "The order page
+  shows an order number", not "A green banner appears".
+- **One fact per check.** Two facts in one check fail together, and you cannot tell which.
+- **Make it decidable.** "The count matches the number of items on the list" can be
+  decided. "The page looks right" cannot.
+- **Check the bad outcome too.** After a refused action, check both that the app said so
+  and that nothing changed.
+
+The evidence of a check is the model's own account of what it saw, with exact words and
+numbers from the page. Read it when a result surprises you.

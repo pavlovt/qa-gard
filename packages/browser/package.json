@@ -1,0 +1,23 @@
+{
+	"name": "@qa-gard/browser",
+	"version": "0.2.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"check": "tsc -p ."
+	},
+	"dependencies": {
+		"@anthropic-ai/sdk": "^1.25.0",
+		"@qa-gard/core": "workspace:*",
+		"playwright": "1.65.2"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.12",
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.2"
+	}
+}

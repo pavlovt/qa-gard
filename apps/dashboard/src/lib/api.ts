@@ -22,6 +22,7 @@ export type JobDetails = { job: Job; events: JobEvent[] };
 
 /** `fetcher` is the `fetch` of a load function; elsewhere the default is right. */
 export const api = (fetcher: Fetch = fetch) => ({
+	status: () => call<{ executor: 'claude' | 'demo' }>(fetcher, '/status'),
 	projects: {
 		list: () => call<Project[]>(fetcher, '/projects'),
 		add: (path: string) => call<Project>(fetcher, '/projects', post({ path })),

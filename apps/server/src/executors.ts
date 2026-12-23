@@ -1,10 +1,13 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Check, Executor, ExecutorContext, Step } from '@qa-gard/core';
+import { ClaudeExecutor } from '@qa-gard/browser';
+import type { Check, Executor, ExecutorContext, JobEventData, ProjectConfig, Step } from '@qa-gard/core';
 import { Injectable, inject } from 'hinojs';
 import { Env } from './env.js';
 
 /**
- * A stand-in until the Playwright executor exists. It opens no browser: every step only
+ * A stand-in for when there is no Claude API key. It opens no browser: every step only
  * waits, and every check is reported as NOT passed, so that a demo run can never be read
  * as a real pass. It is here to exercise jobs, events, pause, resume and stop.
  */
@@ -30,12 +33,53 @@ export class DemoExecutor implements Executor {
 	async close() {}
 }
 
+export type ExecutorRequest = {
+	jobId: string;
+	config: ProjectConfig;
+	/** For what the executor has to say besides its results: what each model call used. */
+	emit: (event: JobEventData) => void;
+};
+
+/** Where the screenshots of jobs are kept. */
+@Injectable()
+export class Artifacts {
+	private env = inject(Env);
+
+	/** The folder of a job; null when nothing is kept at all. */
+	dir(jobId: string) {
+		return this.env.QA_GARD_DATA === ':memory:' ? null : join(this.env.QA_GARD_DATA, 'artifacts', jobId);
+	}
+}
+
 /** Makes the executor of a run. A test replaces this provider with its own. */
 @Injectable()
 export class Executors {
 	private env = inject(Env);
+	private artifacts = inject(Artifacts);
 
-	create(): Executor {
-		return new DemoExecutor(this.env.QA_GARD_DEMO_DELAY);
+	/** Which executor runs use: the real one when there is an API key, unless the environment says otherwise. */
+	get kind(): 'claude' | 'demo' {
+		const wanted = this.env.QA_GARD_EXECUTOR;
+		if (wanted !== 'auto') return wanted;
+		return this.env.ANTHROPIC_API_KEY ? 'claude' : 'demo';
+	}
+
+	create({ jobId, config, emit }: ExecutorRequest): Executor {
+		if (this.kind === 'demo') return new DemoExecutor(this.env.QA_GARD_DEMO_DELAY);
+		const dir = this.artifacts.dir(jobId);
+		return new ClaudeExecutor({
+			models: config.models,
+			headed: this.env.QA_GARD_HEADED,
+			onUsage: (usage) => emit({ type: 'usage', ...usage }),
+			...(dir
+				? {
+						saveScreenshot: async (name: string, jpeg: Buffer) => {
+							await mkdir(dir, { recursive: true });
+							await writeFile(join(dir, name), jpeg);
+							return name;
+						},
+					}
+				: {}),
+		});
 	}
 }

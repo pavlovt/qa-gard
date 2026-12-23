@@ -46,7 +46,13 @@ function heldExecutor() {
 }
 
 async function app(executor?: Executor) {
-	const env = { PORT: 0, QA_GARD_DATA: ':memory:', QA_GARD_DEMO_DELAY: 0 };
+	const env = {
+		PORT: 0,
+		QA_GARD_DATA: ':memory:',
+		QA_GARD_DEMO_DELAY: 0,
+		QA_GARD_EXECUTOR: 'demo',
+		QA_GARD_HEADED: false,
+	};
 	return createTestApp({
 		...options,
 		overrides: [
@@ -131,6 +137,9 @@ test('a run can be paused, resumed and followed as a stream of events', async ()
 
 	// it has ended, so there is nothing left to control
 	expect((await api.request(`/api/jobs/${job.id}/stop`, post())).status).toBe(409);
+	// nothing is kept in this test, and a name that tries to leave the folder is not even looked for
+	expect((await api.request(`/api/jobs/${job.id}/artifacts/01-open.jpg`)).status).toBe(404);
+	expect((await api.request(`/api/jobs/${job.id}/artifacts/..%2Fqa-gard.db`)).status).toBe(400);
 	await api.close();
 });
 

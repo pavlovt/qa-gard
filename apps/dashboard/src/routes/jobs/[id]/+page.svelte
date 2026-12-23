@@ -3,6 +3,8 @@
 	import { isFinal } from '@qa-gard/core/job';
 	import { resolve } from '$app/paths';
 	import { api, follow } from '#lib/api.js';
+	import InfoTip from '#lib/components/InfoTip.svelte';
+	import Evidence from '#lib/components/Evidence.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { PageProps } from './$types';
@@ -35,7 +37,7 @@
 	let steps = $derived(
 		(data.flow?.steps ?? []).map((step) => {
 			const last = stepEvents.findLast((event) => event.stepId === step.id);
-			return { ...step, state: last?.state ?? ('waiting' as const), note: last?.note };
+			return { ...step, state: last?.state ?? ('waiting' as const), note: last?.note, screenshot: last?.screenshot };
 		}),
 	);
 	let checks = $derived(
@@ -44,6 +46,18 @@
 			result: checkEvents.find((event) => event.checkId === check.id),
 		})),
 	);
+
+	/** What the models of this job used so far, per model. */
+	let usage = $derived.by(() => {
+		const totals = new Map<string, { input: number; output: number }>();
+		for (const event of events) {
+			if (event.type !== 'usage') continue;
+			const total = totals.get(event.model) ?? { input: 0, output: 0 };
+			totals.set(event.model, { input: total.input + event.inputTokens, output: total.output + event.outputTokens });
+		}
+		return [...totals].map(([model, total]) => ({ model, ...total }));
+	});
+	const count = new Intl.NumberFormat();
 
 	const marks = { waiting: '○', started: '…', done: '✓', failed: '✗' } as const;
 	const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
@@ -93,7 +107,10 @@
 		p class="mt-2 text-xs text-muted-foreground" 'A pause takes effect when the step that is running has finished.'
 	}
 
-	h2 class="mt-8 text-lg font-semibold" 'Steps'
+	div class="mt-8 flex items-center gap-1" {
+		h2 class="text-lg font-semibold" 'Steps'
+		InfoTip topic=steps
+	}
 	ol class="mt-3 divide-y rounded-md border" {
 		each steps as step (step.id) {
 			li class="flex gap-3 px-4 py-3" {
@@ -104,12 +121,18 @@
 						span class="sr-only" '{step.state}. '
 						'{step.note ?? ""}'
 					}
+					if step.screenshot {
+						Evidence jobId={data.job.id} file={step.screenshot} alt="The page after this step"
+					}
 				}
 			}
 		}
 	}
 
-	h2 class="mt-8 text-lg font-semibold" 'Checks'
+	div class="mt-8 flex items-center gap-1" {
+		h2 class="text-lg font-semibold" 'Checks'
+		InfoTip topic=checks
+	}
 	ul class="mt-3 divide-y rounded-md border" {
 		each checks as check (check.id) {
 			li class="flex gap-3 px-4 py-3" {
@@ -120,7 +143,19 @@
 						span class="sr-only" '{check.result ? (check.result.passed ? "Passed. " : "Not passed. ") : "Not evaluated. "}'
 						'{check.result?.evidence ?? ""}'
 					}
+					if check.result?.screenshot {
+						Evidence jobId={data.job.id} file={check.result.screenshot} alt="The page when this check was judged"
+					}
 				}
+			}
+		}
+	}
+
+	if usage.length {
+		h2 class="mt-8 text-lg font-semibold" 'Tokens used'
+		ul class="mt-3 text-sm text-muted-foreground" {
+			each usage as total (total.model) {
+				li '{total.model}: {count.format(total.input)} in, {count.format(total.output)} out'
 			}
 		}
 	}
@@ -128,7 +163,7 @@
 	h2 class="mt-8 text-lg font-semibold" 'Events'
 	ol class="mt-3 space-y-1 font-mono text-xs text-muted-foreground" {
 		each events as event (event.seq) {
-			li '{timeFormat.format(new Date(event.at))} {event.type} {event.type == "status" ? event.status : event.type == "step" ? event.stepId + " " + event.state : event.type == "check" ? event.checkId + " " + (event.passed ? "passed" : "not passed") : event.message}'
+			li '{timeFormat.format(new Date(event.at))} {event.type} {event.type == "status" ? event.status : event.type == "step" ? event.stepId + " " + event.state : event.type == "check" ? event.checkId + " " + (event.passed ? "passed" : "not passed") : event.type == "usage" ? event.model + " " + event.inputTokens + " in, " + event.outputTokens + " out" : event.message}'
 		}
 	}
 </template>

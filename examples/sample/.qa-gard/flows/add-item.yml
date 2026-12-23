@@ -1,0 +1,11 @@
+id: add-item
+title: Add an item
+goal: Put something on the shopping list
+steps:
+  - id: add-oat-milk
+    do: Add "oat milk" to the list
+checks:
+  - id: listed
+    expect: The list shows "oat milk"
+  - id: counted
+    expect: The count under the form matches the number of items on the list

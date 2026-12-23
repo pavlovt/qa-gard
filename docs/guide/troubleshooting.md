@@ -1,0 +1,30 @@
+# Troubleshooting
+
+**The dashboard says "Demo mode".** The server has no `ANTHROPIC_API_KEY`. Set it in the
+environment or in `apps/server/.env` and restart the server.
+
+**A job ends as an error with "The app did not answer at …".** Nothing listens at the
+`baseUrl` of the project's `config.yml`. Start the app, or correct the address.
+
+**A job ends as an error with "Executable doesn't exist".** Chromium for Playwright is not
+installed. Run `pnpm --filter @qa-gard/browser exec playwright install chromium`.
+
+**A job ends as an error with "The server restarted during this job".** The server stopped
+or restarted while the job ran, and its browser is gone. Run the flow again. In
+development, saving a server file restarts it.
+
+**A job ends as an error that mentions authentication or a 401.** The API key is wrong or
+has been revoked.
+
+**A step failed with "The model did not finish the step within its turns".** The model
+used all 25 answers it gets for one step. The step is probably several actions in one:
+split it.
+
+**A check did not pass, and the evidence says the model could not tell.** That is by
+design: doubt is not a pass. Make the check decidable (see [Flows](flows.md#writing-checks)).
+
+**A step says a page was blocked.** The model tried to leave the host of `baseUrl`. If your
+app really spans two hosts, that is not supported yet.
+
+**A flow is missing from the project page.** Its file could not be read; the page lists
+the file with the reason, usually a missing field or an `id` with capitals or spaces.

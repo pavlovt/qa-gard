@@ -1,0 +1,36 @@
+# Configuration
+
+## The project: `.qa-gard/config.yml`
+
+```yaml config
+# Where the tested app answers.
+baseUrl: http://localhost:4400
+
+# The model of each job. Leave this out for the defaults, which are shown here.
+models:
+  scan: claude-opus-5-6      # reads the repository (not built yet)
+  draft: claude-sonnet-5-6   # drafts a flow from a goal (not built yet)
+  steps: claude-sonnet-5-6   # drives the browser during a run
+  checks: claude-sonnet-5-6  # judges the checks, which decide the verdict
+```
+
+| Field | Required | What it is |
+|---|---|---|
+| `baseUrl` | yes | The address of the app. A run starts there, and may only open pages on this host and port. |
+| `models` | no | A Claude model per job. Any model that supports the browser tool works for `steps` and `checks`. |
+| `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. Recorded, not acted on yet. |
+
+There are no secrets in this file: it is committed.
+
+## The server: environment
+
+Set these in the environment, or in `apps/server/.env` (see `.env.example` beside it).
+
+| Variable | Default | What it is |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | none | Your Claude API key. Without it the server is in demo mode. |
+| `QA_GARD_EXECUTOR` | `auto` | `auto` uses Claude when there is a key. `claude` and `demo` force one. |
+| `QA_GARD_HEADED` | `false` | `true` shows the browser window of each run. |
+| `QA_GARD_DATA` | `.qa-gard-data` in your home folder | Where the run history and screenshots are kept. |
+| `PORT` | `4310` | The server's port. The dashboard's development server expects this one. |
+| `QA_GARD_DEMO_DELAY` | `1500` | How long the demo executor waits per step, in milliseconds. |

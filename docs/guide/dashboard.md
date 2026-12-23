@@ -1,0 +1,41 @@
+# The dashboard
+
+## Projects
+
+The list of repositories qa-gard tests. Add one by the full path of its folder on the
+machine the server runs on. Removing a project forgets it and its run history; the
+repository is not touched.
+
+## A project
+
+- **Tested at** is the `baseUrl` of its [`config.yml`](configuration.md).
+- **Flows** are the files in `.qa-gard/flows`, read again each time the page loads. A file
+  that cannot be read is listed with what is wrong in it. **Run** starts a job.
+- **Latest jobs** are the last fifty, newest first, each with the executor that ran it.
+
+## A job
+
+The page follows the job live.
+
+- **Steps** show ○ waiting, … running, ✓ done or ✗ could not be done, with the model's
+  note and a screenshot of the page after the step.
+- **Checks** show ✓ or ✗ with the evidence and a screenshot. Click a screenshot for the
+  full picture.
+- **Tokens used** is what the models have used so far, per model.
+- **Events** is the raw record, in order.
+
+### Pause, resume, stop
+
+- **Pause** takes effect when the step that is running has finished. The browser stays
+  open, and the screenshots show where it is.
+- **Resume** goes on with the next step.
+- **Stop** ends the job at once and closes the browser. A stopped job cannot be resumed.
+
+If the server restarts during a job, the job ends as an error: its browser is gone. Run
+the flow again.
+
+## Demo mode
+
+A bar at the top says so when the server has no Claude API key. Demo runs open no browser,
+only wait on each step, and report every check as not passed, so a demo result can never
+be mistaken for a real one.

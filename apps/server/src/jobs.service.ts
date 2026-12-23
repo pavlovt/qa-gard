@@ -106,9 +106,16 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const flow = files.flows.find((f) => f.id === flowId);
 		if (!flow) throw new NotFoundException(`${project.name} has no flow '${flowId}'`);
 
-		const executor = this.executors.create();
+		const id = randomUUID();
+		const control = new RunControl();
+		const live: Live = { control, seq: 0, listeners: new Set(), done: Promise.resolve() };
+		const emit = (event: JobEventData) => {
+			this.record(id, ++live.seq, event);
+			for (const wake of live.listeners) wake();
+		};
+		const executor = this.executors.create({ jobId: id, config: files.config, emit });
 		const job: Job = {
-			id: randomUUID(),
+			id,
 			kind: 'run',
 			projectId,
 			flowId,
@@ -123,19 +130,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			)
 			.run(job.id, job.kind, job.projectId, job.flowId, job.status, job.executor, job.createdAt);
 
-		const control = new RunControl();
-		const live: Live = { control, seq: 0, listeners: new Set(), done: Promise.resolve() };
 		this.live.set(job.id, live);
-		live.done = runFlow({
-			flow,
-			executor,
-			baseUrl: files.config.baseUrl,
-			control,
-			emit: (event) => {
-				this.record(job.id, ++live.seq, event);
-				for (const wake of live.listeners) wake();
-			},
-		}).finally(() => {
+		live.done = runFlow({ flow, executor, baseUrl: files.config.baseUrl, control, emit }).finally(() => {
 			this.live.delete(job.id);
 			for (const wake of live.listeners) wake();
 		});
