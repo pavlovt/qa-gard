@@ -137,6 +137,47 @@ A variant passes when the app held up. `runFlow` needs two changes:
 An agent with a budget and the goal "reach any `never` state" looks for what the catalogue
 misses. Every finding is frozen into a variant file, so it is reproducible.
 
+## Dark mode and languages
+
+Both apply to the dashboard and to the site, which share one stack and so one solution.
+
+### Dark mode
+
+- Three choices: light, dark, and system (the default). The choice is kept in the browser
+  and applied before the first paint, so a page never flashes the wrong theme.
+- It is the `.dark` class of shadcn-svelte, switched by `mode-watcher`. Colours come only
+  from the theme tokens: no fixed colour in a component, so a new screen is dark for free.
+- Status colours (passed, failed, paused, held, broke) are checked for contrast in both
+  themes, and never carry meaning alone: each has its word or icon.
+- Screenshots of a run are shown as taken, on a neutral frame. The site's own screenshots
+  are made by the script in both themes and shown in the reader's.
+
+### Languages
+
+What is translated, and what is not:
+
+| Text | Language |
+|---|---|
+| Dashboard and site interface, help entries | The reader's choice, English as the fallback |
+| Guides | English first; a translated guide lives in `docs/guide/<lang>/`, and a missing one falls back to English with a note |
+| What the model writes for people: drafted flows, questions, the reason for a verdict | `language` in `.qa-gard/config.yml`, per project |
+| Flows, `never` rules, knowledge files | Whatever language they were written in; never translated |
+| File formats, field names, ids, logs | English |
+
+- **Messages:** Paraglide JS, one message file per language in each app. Help entries
+  move from `help.ts` into these messages, keyed by term. A test fails when a language
+  lacks a key that English has.
+- **The server sends codes, not sentences.** A job status, an event and an error are a
+  code with parameters, and the dashboard turns them into words. Without this the
+  interface is translated and everything a job reports is not.
+- **Choice:** the browser's language on the first visit, then a switch in the header,
+  remembered. On the site the language is in the URL (`/bg/docs/…`), with `hreflang`
+  links and one `sitemap.xml` for all of them.
+- **Formats:** dates, durations, numbers and costs go through `Intl`, never through string
+  building. Plurals are message variants.
+- A tested app can be in any language: steps and checks are plain words for the model,
+  and the project's `language` tells it which language to expect on screen.
+
 ## Site and documentation
 
 Same shape as brace-cms: the guides are markdown in the repository, and a static site
@@ -146,7 +187,7 @@ renders them.
 
 | Place | What it is for | Source |
 |---|---|---|
-| Help in the dashboard | What the thing on screen is, at the moment it is looked at | `apps/dashboard/src/lib/help.ts`: one entry per term, shown by `InfoTip` |
+| Help in the dashboard | What the thing on screen is, at the moment it is looked at | `apps/dashboard/src/lib/help.ts`: one entry per term, shown by `InfoTip` (later the dashboard's messages, see [Languages](#languages)) |
 | Guides | How to do a task, and the file formats | `docs/guide/*.md` |
 | Site | Why to use it, a tour, and the guides rendered | `apps/site` |
 
@@ -196,6 +237,7 @@ rendering `docs/guide` with `marked`.
 - **Tour:** one real flow from goal to verdict, in screenshots.
 - **Docs:** the guides, with a sidebar and search.
 - **Changelog**, `llms.txt`, `sitemap.xml`.
+- A theme switch and a language switch in the header, as in the dashboard.
 
 It is built after step 3. Before that there is no real run to show, and no measured number
 to put behind the word `useful`.
@@ -204,7 +246,7 @@ to put behind the word `useful`.
 
 - Whether the repository is public, and its licence: the site is published to GitHub Pages
   only if it is.
-- One language (English) until there is a reason for more.
+- Which languages come after English, and who keeps the translated guides current.
 
 ## Measuring "useful"
 
@@ -226,6 +268,12 @@ these numbers.
 8. TOTP login, a CI hook that posts results on a PR.
 
 Each step from 2 on includes its guides and its help entries in the dashboard.
+
+Dark mode and the message files (see [Dark mode and languages](#dark-mode-and-languages))
+come with step 2, before more screens exist: the screens of step 1 are moved over once,
+and from then on no step adds a fixed colour or a sentence outside the messages. The
+server's codes come with step 2 as well, since that is where real job errors start. The
+second language is added with the site, after step 3.
 
 The `never` list and the refused-step result (part of 6) touch only `packages/core` and
 can be done before the Playwright executor exists.
