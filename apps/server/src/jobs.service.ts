@@ -13,6 +13,7 @@ import {
 	type JobEvent,
 	type JobEventData,
 	type JobStatus,
+	loginRoles,
 	message,
 	Models,
 	type Project,
@@ -268,6 +269,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			});
 		}
 		this.needModel();
+		const login = this.accounts.login(project, config, flow.role);
 		return this.start('hunt', projectId, { flow }, (_id, emit) => ({
 			executor: config.models.steps,
 			app: appStart(config, project.path),
@@ -277,6 +279,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						{
 							baseUrl: config.baseUrl,
 							flow,
+							login,
 							facts: files.facts,
 							existing: this.projects.breaks(project, flowId)?.variants ?? [],
 							model: config.models.steps,
@@ -462,22 +465,36 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		}));
 	}
 
-	/** Starts an exploration of the running app: it corrects the app model and proposes flows. */
+	/**
+	 * Starts an exploration of the running app: it corrects the app model and proposes flows.
+	 * After the visitor's walk it walks as every role that has a test account. A model that is
+	 * logged in can do real damage, so that part is left out outside a test environment.
+	 */
 	startExplore(projectId: string): Job {
 		const project = this.projects.get(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		this.needModel();
+		const { logins, missing } = this.accounts.logins(project, config);
+		const safe = isTestEnvironment(config);
+		const roles = loginRoles(config);
 		return this.start('explore', projectId, {}, (_id, emit) => ({
 			executor: config.models.steps,
 			app: appStart(config, project.path),
 			work: (control) =>
 				runTask(control, emit, async (task) => {
+					if (roles.length && !safe) {
+						const params = { roles: roles.join(', '), url: config.baseUrl };
+						emit({ type: 'log', message: message('explore_needs_test_environment', params) });
+					} else {
+						for (const role of missing) emit({ type: 'log', message: message('explore_no_account', { role }) });
+					}
 					const found = await this.agents.explore(
 						{
 							baseUrl: config.baseUrl,
 							facts: files.facts,
 							flowIds: [...files.flows, ...files.drafts].map((flow) => flow.id),
+							logins: safe ? logins : [],
 							model: config.models.steps,
 							language: config.language,
 							onUsage: (usage) => emit({ type: 'usage', ...usage }),

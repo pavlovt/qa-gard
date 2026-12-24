@@ -85,5 +85,5 @@ pnpm --filter @qa-gard/dashboard messages   # compile the message files after ch
 
 ## What is not built yet
 
-- A test inbox for codes sent by e-mail, and logging in while scanning or exploring.
+- A test inbox for codes sent by e-mail.
 - Serving the built dashboard from the server, for one process and one port.

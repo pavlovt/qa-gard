@@ -34,6 +34,18 @@ List prices, in US dollars per million tokens, read on 2026-12-24:
 Haiku 5.5 costs five times as much for a prompt over 100,000 tokens. A step or a check
 stays far below that.
 
+## What an exploration costs
+
+[Exploring the running app](app-model.md#exploring-the-running-app) is one long
+conversation per walk, of up to 60 turns: one walk as a visitor, and one for each role that
+has a test account, with up to 20 more turns to log in. The limit is per walk, so the cost
+grows with the number of roles: with two roles, expect about three times the cost of the
+visitor's walk alone. To explore as a visitor only, remove the test accounts, or leave
+`login` out of `config.yml`.
+
+[Free exploration](break-testing.md#free-exploration) around a flow whose role logs in spends
+up to 20 turns on that, beside its budget.
+
 ## What qa-gard already does to keep it low
 
 - **The prompt cache.** The tool definition, the system prompt and the earlier turns of a

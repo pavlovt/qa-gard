@@ -187,6 +187,9 @@ You give it a **budget** of 20, 40 or 80 turns. A turn is one answer of the mode
 one or two actions in the browser. 40 turns cost roughly 30 to 60 cents with the default
 model. When the budget is spent the hunt ends and keeps what it found.
 
+Around a flow whose `role` [logs in](login.md), the hunt is logged in with that role's test
+account first, which is not part of the budget.
+
 Each finding is saved to the same `.breaks.yml` file as a break attempt, with a `found`
 line that says what the model saw:
 

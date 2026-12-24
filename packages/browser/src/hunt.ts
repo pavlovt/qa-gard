@@ -4,6 +4,7 @@ import {
 	type Fact,
 	type Flow,
 	factLines,
+	type Login,
 	message,
 	strategies,
 	strategyBriefs,
@@ -15,11 +16,14 @@ import { chromium } from 'playwright';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { PlaywrightBrowser, VIEWPORT } from './driver.js';
 import { Environment } from './environment.js';
+import { logIn, redactInput } from './login.js';
 
 export type HuntOptions = {
 	baseUrl: string;
 	/** The flow whose ground is searched: its steps say where, its `never` rules say for what. */
 	flow: Flow;
+	/** How to log in first, for a flow whose role does. Logging in is not part of the budget. */
+	login?: Login | null;
 	facts: Fact[];
 	/** The break attempts there are already, so that the hunt looks for what they miss. */
 	existing: Variant[];
@@ -42,6 +46,7 @@ const system = (
 	baseUrl: string,
 	turns: number,
 	language: string,
+	role: string | undefined,
 ) => `You are a tester looking for bugs in a web app at ${baseUrl}, through a browser. This is a test copy with test data, and you are meant to try to break it.
 
 You are given one flow of the app: what a user is meant to be able to do. Around it, look for what a user can do that the app should not let happen. Your first aim is to reach a state one of the flow's "never" rules forbids. Beyond that, anything a user would call broken counts: data lost, doubled or changed wrongly; something shown that this user should not see; an action that reports success and did nothing, or the reverse; a page that errors, goes blank or never finishes.
@@ -58,7 +63,11 @@ Ground rules:
 - The app's data is not reset between runs, so use data of your own (a value nobody else would type) and write checks that hold whatever else is there.
 - "strategy" is the nearest of these, and "step" the id of the flow's step it is closest to:
 ${strategies.map((strategy) => `  ${strategy.id}: ${strategyBriefs[strategy.id]}`).join('\n')}
-- How a thing looks (spacing, colours, wording you would change) is not a finding.${language === 'en' ? '' : `\n- Write titles, steps, checks and what you saw in the language with the tag "${language}".`}
+- How a thing looks (spacing, colours, wording you would change) is not a finding.${
+	role
+		? `\n- You are logged in as the "${role}" test account, and a finding is run again from a browser that is logged in the same way: no step logs in. The account must still work afterwards: do not change its password, email or two-factor settings, and do not delete it. Never write down a password, a one-time code or a key.`
+		: ''
+}${language === 'en' ? '' : `\n- Write titles, steps, checks and what you saw in the language with the tag "${language}".`}
 
 Call finish when your turns are nearly used or you have run out of ideas, with what you tried and what held up.`;
 
@@ -146,12 +155,31 @@ export async function huntFlow(options: HuntOptions, task: TaskContext): Promise
 			});
 		});
 
+		let redact = (text: string) => text;
+		if (options.login) {
+			const { login } = options;
+			redact = await logIn({
+				login,
+				client,
+				browser,
+				model: options.model,
+				baseUrl: options.baseUrl,
+				language: options.language,
+				knowledge: factLines(options.facts).map(login.redact),
+				signal: task.signal,
+				onUsage: options.onUsage,
+				beforeTurn: task.checkpoint,
+			});
+			task.emit({ type: 'log', message: message('login_done', { role: login.role, username: login.username }) });
+		}
+
 		const summary = await converse<string>({
 			client,
 			browser,
 			model: options.model,
-			system: system(options.baseUrl, turns, options.language ?? 'en'),
-			task: `What is known about the app:
+			system: system(options.baseUrl, turns, options.language ?? 'en', options.login?.role),
+			redact,
+			task: redact(`What is known about the app:
 ${options.facts.length ? factLines(options.facts).join('\n') : '(nothing: no scan was made)'}
 
 The flow:
@@ -169,7 +197,7 @@ ${flow.never.map((rule) => `- ${rule.expect}`).join('\n') || '(no rule written: 
 Break attempts already written, not to be repeated:
 ${options.existing.map((variant) => `- ${variant.title} (${variant.strategy})`).join('\n') || '(none)'}
 
-The browser has just opened the app. Look for bugs, report what you find, then call finish.`,
+${options.login ? `The browser is logged in as "${options.login.role}".` : 'The browser has just opened the app.'} Look for bugs, report what you find, then call finish.`),
 			tools,
 			nudge: 'Go on, and call finish when you are done.',
 			maxTurns: turns,
@@ -177,12 +205,15 @@ The browser has just opened the app. Look for bugs, report what you find, then c
 			signal: task.signal,
 			onUsage: options.onUsage,
 			beforeTurn: task.checkpoint,
-			onText: (text) => task.emit({ type: 'log', message: message('model_said', { text: text.slice(0, 500) }) }),
-			onTool: (name, input) => {
+			onText: (text) =>
+				task.emit({ type: 'log', message: message('model_said', { text: redact(text).slice(0, 500) }) }),
+			onTool: (name, raw) => {
+				// a finding is kept, and what the page hid is read to the model: neither may hold a secret
+				const input = redactInput(raw, redact);
 				if (name === 'finish') return { done: String(input.summary ?? '') };
 				if (name === 'page_errors') {
 					const seen = environment.seen();
-					return { content: seen.length ? seen.join('\n') : 'None so far.' };
+					return { content: seen.length ? redact(seen.join('\n')) : 'None so far.' };
 				}
 				if (!steps.has(String(input.step ?? ''))) {
 					return {

@@ -35,6 +35,11 @@ purpose. The server refuses to start one unless the app is on this machine or
 `config.yml` says `environment: test`. See
 [Where break attempts may run](break-testing.md#where-break-attempts-may-run).
 
+Exploring the app **logged in** falls under the same rule: outside a test environment the
+app is explored as a visitor only. The model is told to change only what it created itself
+and to leave the account alone, but nothing enforces that. Give a test account no more
+rights than the tests need.
+
 ## What the browser may open
 
 - A run may open pages only on the host and port of `baseUrl`, over http or https. This
@@ -76,5 +81,7 @@ leave the app, upload a file or run a script.
 
 Your API key and the test accounts of the tested app are never in the repository. Test
 accounts are kept in the server's data folder or the environment; their passwords and
-TOTP secrets are typed into the page for the model and never given to it. See
+TOTP secrets are typed into the page for the model and never given to it as text, and are
+taken out of what it reads and of the facts and flows it writes. A screenshot is a picture
+and is not changed: an app that shows a password in plain sight shows it to the model. See
 [Secrets](secrets.md) and [Logging in](login.md).

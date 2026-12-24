@@ -685,6 +685,66 @@ test('a test account is kept by the server, never given back, and logs a run in'
 	expect((await json(await api.request(accounts)))[0].source).toBe('none');
 });
 
+test('an exploration is given the accounts of the roles that log in, in a test environment only', async () => {
+	// a value that exists only in this test
+	const password = 'only-for-this-test-9Z';
+	const given: string[][] = [];
+	const hunted: (string | undefined)[] = [];
+	const api = await app(undefined, {
+		explore: async (options) => {
+			given.push((options.logins ?? []).map((login) => `${login.role} ${login.username}`));
+			return { facts: [], flows: [], summary: '' };
+		},
+		hunt: async (options) => {
+			hunted.push(options.login?.role);
+			return { findings: [], summary: '' };
+		},
+	});
+	const dir = repository();
+	const config = (text: string) => writeFileSync(join(dir, '.qa-gard', 'config.yml'), text);
+	config('baseUrl: http://localhost:4000\nlogin:\n  roles: [staff, chief]\n');
+	const flow = join(dir, '.qa-gard', 'flows', 'login.yml');
+	writeFileSync(flow, `${readFileSync(flow, 'utf8')}\nrole: staff\n`);
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const url = `/api/projects/${project.id}`;
+	const messages = async () => {
+		const done = await ended_(api, (await json(await api.request(`${url}/explore`, post()))).id);
+		expect(done.job.status).toBe('passed');
+		expect(JSON.stringify(done)).not.toContain(password);
+		return done.events.flatMap((event: JobEvent) => (event.type === 'log' ? [event.message] : []));
+	};
+
+	// a hunt around the flow of a role needs its account, as a run does
+	const hunt = () => api.request(`${url}/flows/login/breaks/hunt`, post({ turns: 10 }));
+	expect((await json(await hunt())).code).toBe('account_missing');
+
+	const saved = await api.request(`${url}/accounts/staff`, {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ username: 'sam', password }),
+	});
+	expect(saved.status).toBe(200);
+	// the role with no account is left out, and the job says so
+	expect(await messages()).toEqual([{ code: 'explore_no_account', params: { role: 'chief' } }]);
+	expect(given).toEqual([['staff sam']]);
+	await ended_(api, (await json(await hunt())).id);
+	expect(hunted).toEqual(['staff']);
+
+	// a model that is logged in could change real data
+	config('baseUrl: https://shop.example.com\nlogin:\n  roles: [staff, chief]\n');
+	expect(await messages()).toEqual([
+		{
+			code: 'explore_needs_test_environment',
+			params: { roles: 'staff, chief', url: 'https://shop.example.com' },
+		},
+	]);
+	expect(given.at(-1)).toEqual([]);
+	config('baseUrl: https://shop.example.com\nenvironment: test\nlogin:\n  roles: [staff]\n');
+	expect(await messages()).toEqual([]);
+	expect(given.at(-1)).toEqual(['staff sam']);
+	await api.close();
+});
+
 // --- signing in to qa-gard itself ---
 
 const ana = { email: 'ana@example.com', password: 'correct horse battery' };

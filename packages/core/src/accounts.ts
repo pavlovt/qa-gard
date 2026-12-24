@@ -71,7 +71,29 @@ export type Login = {
 	hasTotp: boolean;
 	/** The secret to type now. For `totp` it is the code of this moment. */
 	secret: (name: SecretName) => Promise<string>;
+	/** Takes the password and the TOTP secret out of a text, for everything a model reads or writes while logged in. */
+	redact: (text: string) => string;
 };
+
+/** Takes the secrets of an account out of a text, in every spelling an app is likely to show them in. */
+function redactor(account: Account) {
+	const { password } = account;
+	const spellings = [
+		password,
+		// in an address: as a script writes it, and as a form does
+		encodeURIComponent(password),
+		new URLSearchParams({ p: password }).toString().slice(2),
+		// between quotes, as the page is read to the model
+		JSON.stringify(password).slice(1, -1),
+	].sort((a, b) => b.length - a.length);
+	// an app shows the key in groups, and in either case: "jbsw y3dp"
+	const key = account.totp?.replace(/[^a-z2-7]/gi, '');
+	const grouped = key ? new RegExp([...key].join('[\\s-]*'), 'gi') : null;
+	return (text: string) => {
+		const clean = spellings.reduce((rest, spelling) => rest.split(spelling).join('•••'), text);
+		return grouped ? clean.replace(grouped, '•••') : clean;
+	};
+}
 
 /** The roles of the config that a run logs in for. */
 export const loginRoles = (config: ProjectConfig) => config.login?.roles ?? [];
@@ -96,6 +118,7 @@ export function loginFor(config: ProjectConfig, role: string | undefined, accoun
 			if (left < 4000) await new Promise((resolve) => setTimeout(resolve, left + 200));
 			return totp(account.totp);
 		},
+		redact: redactor(account),
 	};
 }
 

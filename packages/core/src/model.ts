@@ -14,7 +14,8 @@ export type Topic = z.infer<typeof Topic>;
 /**
  * One thing known about the tested app. Every fact says where it came from:
  * `file:src/routes.ts` (the scan read it there), `answer:<question id>` (a person said so),
- * or `browser:/admin/login` (it was seen in the running app).
+ * or `browser:/admin/login` (it was seen in the running app by a visitor;
+ * `browser:/admin as staff` when it was seen logged in).
  */
 export const Fact = z.object({
 	id: Id,
@@ -23,6 +24,14 @@ export const Fact = z.object({
 	source: z.string().regex(/^(file|answer|browser):.+/, 'file:<path>, answer:<question id> or browser:<path>'),
 });
 export type Fact = z.infer<typeof Fact>;
+
+/** The source of a fact seen in the running app, by a visitor or by a role that was logged in. */
+export const seenAt = (page: string, role?: string) =>
+	`browser:${page.startsWith('/') ? page : `/${page}`}${role ? ` as ${role}` : ''}`;
+
+/** Who saw a fact in the running app: a role, or `visitor`. Null for a fact that does not come from there. */
+export const seenBy = (fact: Fact) =>
+	fact.source.startsWith('browser:') ? (fact.source.match(/ as ([a-z0-9-]+)$/)?.[1] ?? 'visitor') : null;
 
 /** `.qa-gard/knowledge/app.yml`: the app model. */
 export const AppModel = z.object({
@@ -100,7 +109,7 @@ const header = (lines: string[]) => `${lines.map((line) => `# ${line}`).join('\n
 export const writeAppModel = (model: AppModel) =>
 	header([
 		'What qa-gard knows about this app. Each fact says where it came from:',
-		'file:<path> (the scan), answer:<question id> (a person), browser:<path> (seen in the running app).',
+		'file:<path> (the scan), answer:<question id> (a person), browser:<path> (seen in the running app; with "as <role>", when logged in).',
 		'You can edit this file by hand: a scan keeps facts that came from an answer.',
 	]) + stringify(model, { lineWidth: 100 });
 

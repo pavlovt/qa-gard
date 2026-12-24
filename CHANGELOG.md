@@ -8,6 +8,12 @@
   the same time share it. The command does not get qa-gard's API key or `QA_GARD_*` variables.
   A repository's config can now make the qa-gard machine run a command: see
   [Security](docs/guide/security.md).
+- **Exploring logged in.** After the visitor's walk, an exploration walks the app once more
+  for every role with a test account, logged in, and records what that role sees and flows
+  that run as it. Only against a test environment, and each walk has its own budget, so an
+  exploration costs more with every role. Free exploration around a flow with such a role is
+  now logged in too, and is refused when the account is missing. The password and the TOTP
+  secret are now also taken out of the page's title and address, in runs as well.
 
 ## 0.10.0
 

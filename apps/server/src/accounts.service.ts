@@ -100,4 +100,16 @@ export class AccountService {
 		}
 		return loginFor(config, role, account);
 	}
+
+	/** How to log in as each role of the config, and the roles that have no account to do it with. */
+	logins(project: Project, config: ProjectConfig): { logins: Login[]; missing: string[] } {
+		const logins: Login[] = [];
+		const missing: string[] = [];
+		for (const role of new Set(loginRoles(config))) {
+			const login = loginFor(config, role, this.get(project.id, role));
+			if (login) logins.push(login);
+			else missing.push(role);
+		}
+		return { logins, missing };
+	}
 }

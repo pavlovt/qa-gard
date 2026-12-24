@@ -42,13 +42,22 @@ export type Conversation<T> = {
 	redact?: ((text: string) => string) | undefined;
 };
 
-/** A tool result with its texts passed through `redact`. Pictures are left as they are. */
+/**
+ * A tool result with its texts passed through `redact`: what was read, and the title and
+ * address of the page, where a form sent by GET puts its fields. Pictures are left as they are.
+ */
 function redacted(result: ToolResult, redact: (text: string) => string): ToolResult {
 	if (typeof result.content === 'string') return { ...result, content: redact(result.content) };
 	if (!Array.isArray(result.content)) return result;
 	return {
 		...result,
-		content: result.content.map((part) => (part.type === 'text' ? { ...part, text: redact(part.text) } : part)),
+		content: result.content.map((part) =>
+			part.type === 'text'
+				? { ...part, text: redact(part.text) }
+				: part.type === 'browser_state'
+					? { ...part, tabs: part.tabs.map((tab) => ({ ...tab, title: redact(tab.title), url: redact(tab.url) })) }
+					: part,
+		),
 	};
 }
 

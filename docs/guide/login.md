@@ -86,19 +86,27 @@ before any step: a flow is not failed for a login that did not happen.
 
 A run of a flow that needs an account is refused when there is none, with the role named.
 
+[Free exploration](break-testing.md#free-exploration) around a flow with such a role logs in
+the same way before it starts. [Exploring the running app](app-model.md#behind-the-login)
+walks it once as a visitor and once more for every role that has an account, in a test
+environment only.
+
 ### What the model can and cannot see
 
 - The password is typed only into a password field, which the model sees as dots.
 - Whatever was typed for it is also removed from every page text the model reads for the
-  rest of the run, in case the app shows it back.
+  rest of the run, in case the app shows it back: from the text, the title and the address.
+  The TOTP secret is removed too. While exploring, this holds for the accounts of all the
+  roles, and for the facts, flows and findings the model writes.
+- A password that is an ordinary word, like `admin`, is removed wherever that word stands,
+  which leaves holes in what the model reads. Give test accounts a password of their own.
 - Screenshots are pictures and are not changed. A password field shows dots. A one-time
   code is visible in its field in a screenshot, and is useless thirty seconds later.
 - Neither the password nor the TOTP secret is written to an event, a note or a flow.
 
 ## What it does not do yet
 
-- Scanning, exploring the running app and free exploration do not log in: they see the
-  app as a visitor.
+- A login that ends in the middle of a walk or a run is not renewed.
 - Every run logs in again. A login is not kept between runs.
 - Codes by e-mail or SMS, passkeys and single sign-on with an outside provider are not
   supported. For those, use a test copy of the app with that step switched off.
