@@ -7,6 +7,7 @@
 	"scripts": {
 		"dev": "pnpm -r --parallel dev",
 		"build": "pnpm -r build",
+		"start": "pnpm --filter @qa-gard/dashboard build && pnpm --filter @qa-gard/server start",
 		"test": "pnpm -r test",
 		"check": "pnpm -r check",
 		"lint": "biome lint .",

@@ -23,6 +23,11 @@ export const envSchema = z.object({
 	 * in front changes the `Host` header. Requests from its pages are then not taken for another site's.
 	 */
 	QA_GARD_ORIGIN: z.url().optional(),
+	/**
+	 * The folder of the built dashboard, served on the same port. Unset: `apps/dashboard/build`,
+	 * when it is there. `off`: only the API.
+	 */
+	QA_GARD_DASHBOARD: z.string().optional(),
 	/** How long the demo executor takes for one step, in milliseconds. */
 	QA_GARD_DEMO_DELAY: z.coerce.number().default(1500),
 	/** The Claude API key. The SDK reads it from the environment by itself: here it only decides the executor. */

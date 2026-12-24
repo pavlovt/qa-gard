@@ -52,6 +52,12 @@ Needs Node 24, pnpm, and a Claude API key in `ANTHROPIC_API_KEY` (in the environ
 
 ```sh
 pnpm install
+pnpm start   # builds the dashboard, then serves it and /api on http://127.0.0.1:4310
+```
+
+To work on qa-gard itself, run the two with reload instead:
+
+```sh
 pnpm --filter @qa-gard/server dev      # http://127.0.0.1:4310/api
 pnpm --filter @qa-gard/dashboard dev   # http://localhost:4311
 ```
@@ -86,4 +92,3 @@ pnpm --filter @qa-gard/dashboard messages   # compile the message files after ch
 ## What is not built yet
 
 - A test inbox for codes sent by e-mail.
-- Serving the built dashboard from the server, for one process and one port.

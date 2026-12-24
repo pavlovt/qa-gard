@@ -21,9 +21,12 @@ pnpm --filter @qa-gard/browser exec playwright install chromium
 
 ```sh
 pnpm install
-pnpm --filter @qa-gard/server dev      # the API, on http://127.0.0.1:4310
-pnpm --filter @qa-gard/dashboard dev   # the dashboard, on http://localhost:4311
+pnpm start   # builds the dashboard and starts the server, on http://127.0.0.1:4310
 ```
+
+The last line it prints is the address to open. It is one process: the server answers the API
+under `/api` and serves the dashboard on the same port. To work on qa-gard itself, run
+`pnpm dev` instead, and open the dashboard at http://localhost:4311.
 
 The dashboard first asks you to create the owner account ([Signing in](sign-in.md)). To
 work without a login on your own machine, set `QA_GARD_AUTH=off` in `apps/server/.env`.
@@ -36,7 +39,7 @@ The repository has a small app to try it on, a shopping list.
 node examples/sample/app.mjs           # http://localhost:4400
 ```
 
-1. Open the dashboard at http://localhost:4311.
+1. Open the dashboard at http://127.0.0.1:4310.
 2. Under **Projects**, enter the full path of `examples/sample` and press **Add project**.
 3. Open the project and press **Run** beside "Add an item".
 

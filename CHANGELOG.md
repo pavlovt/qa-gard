@@ -2,6 +2,10 @@
 
 ## 0.11.0
 
+- **One process.** The server also serves the built dashboard, on the same port as `/api`.
+  `pnpm start` builds it and starts the server, and prints the address to open.
+  `QA_GARD_DASHBOARD` points at another build, or `off` serves only the API.
+
 - **Starting the app.** With `start` in `config.yml`, a job that opens the tested app in a
   browser, and `pnpm suite`, run `start.command` when nothing answers at `readyUrl` (by
   default `baseUrl`), wait for it, and end it with everything it started afterwards. Jobs at

@@ -75,7 +75,8 @@ still refused.
    `0.0.0.0`.
 2. Put it behind HTTPS. The cookie is marked `Secure` when the request came over HTTPS,
    also when a proxy says so with `X-Forwarded-Proto: https`.
-3. Serve the dashboard and `/api` from the same address. If your proxy changes the `Host`
+3. Run `pnpm start`: one process serves the dashboard and `/api` on the same port, so the
+   proxy has one address to pass on. If your proxy changes the `Host`
    header, set `QA_GARD_ORIGIN` to the address people open, such as
    `https://qa.example.com`.
 4. Create the owner account right away: until it exists, the first visitor can.

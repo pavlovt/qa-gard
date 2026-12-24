@@ -10,6 +10,10 @@ you would give that to.
 With `QA_GARD_AUTH=off` there is no login: anyone who can reach the server is you. The
 server refuses to start that way on any address but this machine's.
 
+The files of the built dashboard are served to anyone who reaches the server, signed in or
+not: they hold the pages, not your data, which only `/api` gives out. Keep nothing else in
+that folder, and point `QA_GARD_DASHBOARD` only at a build.
+
 A request that changes something is refused when the browser says another site started
 it, with or without sign-in, so a page you visit cannot start a run on your machine.
 

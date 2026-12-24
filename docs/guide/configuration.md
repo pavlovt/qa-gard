@@ -76,6 +76,7 @@ Set these in the environment, or in `apps/server/.env` (see `.env.example` besid
 | `QA_GARD_HEADED` | `false` | `true` shows the browser window of each run. |
 | `QA_GARD_DATA` | `.qa-gard-data` in your home folder | Where the run history and screenshots are kept. |
 | `QA_GARD_AUTH` | `on` | `on`: people sign in. `off`: no login, only on this machine. See [Signing in](sign-in.md). |
+| `QA_GARD_DASHBOARD` | `apps/dashboard/build` | The folder of the built dashboard to serve, as a full path, or `off`. Without a build only the API is served; `pnpm start` builds one. `pnpm dev` leaves it to Vite. |
 | `QA_GARD_HOST` | `127.0.0.1` | The address the server listens on. Another one needs `QA_GARD_AUTH=on`. |
 | `QA_GARD_ORIGIN` | none | The address people open the dashboard at, when a proxy changes the `Host` header. |
 | `PORT` | `4310` | The server's port. The dashboard's development server expects this one. |
