@@ -67,7 +67,7 @@ password is changed.
 | `run_flow` | Run a flow of the suite to a verdict |
 | `run_suite`, `wait_for_suite` | Run every flow of the suite, or the ones named, one after the other, and report each: the verdict, the checks that failed, the step a run could not do |
 | `get_job`, `wait_for_job`, `stop_job`, `get_screenshot` | Follow a job, stop it, and look at a screenshot it kept |
-| `get_breaks`, `write_breaks`, `run_break`, `run_breaks`, `hunt` | [Break testing](break-testing.md), only against a test environment |
+| `get_breaks`, `write_breaks`, `run_break`, `run_breaks`, `hunt` | [Break testing](break-testing.md), only against a test environment. `run_breaks` reports the attempts like a suite, and `wait_for_suite` goes on waiting for them |
 
 A tool that starts a job waits for it, by default 45 seconds, and then answers with what
 there is and `finished: false`; `wait_for_job` goes on waiting, and `wait_for_suite` for a run

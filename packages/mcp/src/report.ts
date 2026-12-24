@@ -113,7 +113,8 @@ export function jobReport(job: Job, events: JobEvent[]): JobReport {
 		} else if (event.type === 'usage') {
 			const { type: _type, seq: _seq, at: _at, ...usage } = event;
 			usages.push(usage);
-		} else {
+		} else if (event.type === 'status') {
+			// the browser actions are for reading on the job's page: they would crowd out the report
 			reason = event.reason ? plain(event.reason) : undefined;
 			waiting =
 				event.status === 'paused' && typeof event.reason === 'object' && event.reason.code === 'step_waiting'
@@ -166,6 +167,8 @@ export type SuiteLine = {
 	job?: string;
 	/** `skipped`: it could not be started. `not run`: the suite ended before it. `waiting`: its turn has not come. */
 	status: Job['status'] | 'skipped' | 'not run' | 'waiting';
+	/** For a break attempt: whether the app held up, broke, or the attempt could not be carried out. */
+	outcome?: AttemptOutcome;
 	/** The checks that did not pass. */
 	failed?: CheckReport[];
 	/** The step a failed run could not do. */
@@ -203,6 +206,7 @@ export function suiteReport(suite: SuiteRun, reports: Map<string, JobReport>): S
 			flow,
 			job: report.job,
 			status: report.status,
+			...(report.outcome ? { outcome: report.outcome } : {}),
 			...(failed.length ? { failed } : {}),
 			...(stuck
 				? {
@@ -219,8 +223,11 @@ export function suiteReport(suite: SuiteRun, reports: Map<string, JobReport>): S
 	const count = (test: (line: SuiteLine) => boolean) => runs.filter(test).length;
 	const counts = {
 		passed: count((line) => line.status === 'passed'),
-		failed: count((line) => line.status === 'failed'),
-		noVerdict: count((line) => ['stopped', 'error', 'skipped', 'not run'].includes(line.status)),
+		// an attempt that could not be carried out says nothing about the app
+		failed: count((line) => line.status === 'failed' && line.outcome !== 'stuck'),
+		noVerdict: count(
+			(line) => line.outcome === 'stuck' || ['stopped', 'error', 'skipped', 'not run'].includes(line.status),
+		),
 		unfinished: count((line) => ['queued', 'running', 'paused', 'waiting'].includes(line.status)),
 	};
 	const costs = [...reports.values()].map((report) => report.cost);

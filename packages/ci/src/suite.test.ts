@@ -96,9 +96,13 @@ test('the suite is the flows, and with --breaks their break attempts too', () =>
 	expect(() => loadSuite(dir, { flows: ['nope'] })).toThrow("no flow 'nope'");
 	// break attempts are not run against what is not a test environment
 	expect(() => loadSuite(dir, { breaks: true, baseUrl: 'https://shop.example.com' })).toThrow('test environment');
-	// a flow that cannot be read stops the suite instead of being left out
+	// a flow that cannot be read is not left out: it is a run without a verdict, beside the others
 	writeFileSync(join(dir, '.qa-gard', 'flows', 'bad.yml'), 'id: bad\n');
-	expect(() => loadSuite(dir)).toThrow('bad.yml');
+	const loaded = loadSuite(dir);
+	expect(loaded.items.map((item) => item.flow.id)).toEqual(['add', 'admin']);
+	expect(loaded.broken).toEqual([{ flow: 'bad', reason: expect.stringContaining('bad.yml cannot be read: title:') }]);
+	expect(loadSuite(dir, { flows: ['bad'] }).items).toEqual([]);
+	expect(loadSuite(dir, { flows: ['add'] }).broken).toEqual([]);
 });
 
 test('a suite where everything holds ends with 0, and logs in where the role has an account', async () => {

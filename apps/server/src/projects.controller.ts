@@ -197,6 +197,12 @@ export class ProjectController {
 		this.projects.deleteVariant(this.projects.get(params.id), params.flowId, params.variantId);
 	}
 
+	/** What the project's calls to a model cost, in all and by day. */
+	@Get(':id/spend', byId)
+	spend({ params }: Input<typeof byId>) {
+		return this.jobs.spend(params.id);
+	}
+
 	/** Runs the suite: every flow, or the ones named, one after the other. */
 	@Post(':id/suites', suite)
 	runSuite({ params, body }: Input<typeof suite>) {

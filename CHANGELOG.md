@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.16.0
+
+What a full test of qa-gard on brace-cms found, fixed (`docs/measurements/brace-cms/full-test`).
+
+- **Security: the server answers only under a name it knows** (`localhost`, an IP address, the
+  machine's name, `QA_GARD_HOST`, `QA_GARD_ORIGIN`), so a domain pointed at your machine
+  cannot start runs. **Breaking:** if people open the dashboard by a name of your own, set
+  `QA_GARD_ORIGIN`; a name that a proxy puts in the `Host` header goes in the new
+  `QA_GARD_ALLOWED_HOSTS`.
+- **Messages that vanish.** What the page announces during the steps (alerts, statuses, live
+  regions, toasts) is recorded and given to the checks.
+- **Flows that test what they say.** A flow a model writes must name a check for each claim
+  of its goal, and proposals include input that tends to go wrong.
+- **One set of runs at a time** works on an app. Stopping a run now ends the break attempts
+  after it, as it ends the suite. Over MCP, `run_breaks` reports the whole set.
+- **Spend.** The project page shows what the calls to a model cost, in all and by day,
+  drafting included (`GET /api/projects/<id>/spend`).
+- **Browser actions** are in the job's record.
+- **Fixed:** a project is added by its full path only; a flow file that cannot be read is
+  named with what is wrong, and no longer stops `pnpm suite` from running the others; break
+  attempts are not written outside a test environment; the writer of attempts is told what
+  the browser cannot do; an outdated message on a new project; the dashboard on a phone.
+
 ## 0.15.0
 
 - **`pnpm measure` logs in.** Its runs now go the way the runs of `pnpm suite` do: a flow

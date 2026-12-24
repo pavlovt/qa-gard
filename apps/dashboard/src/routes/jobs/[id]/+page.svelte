@@ -136,6 +136,7 @@
 		if (event.type === 'step') return `step ${event.stepId} ${stateNames[event.state]()}`;
 		if (event.type === 'check') return `check ${event.checkId} ${event.passed ? m.check_passed() : m.check_not_passed()}`;
 		if (event.type === 'usage') return `${event.model} ${count(event.inputTokens + (event.cacheReadTokens ?? 0) + (event.cacheWriteTokens ?? 0))} + ${count(event.outputTokens)}`;
+		if (event.type === 'action') return event.action;
 		return say(event.message);
 	}
 

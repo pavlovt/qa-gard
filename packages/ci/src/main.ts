@@ -53,7 +53,7 @@ const suite = (() => {
 		return fail(error instanceof Error ? error.message : String(error));
 	}
 })();
-if (suite.items.length === 0) fail(`${root} has no flow to run`);
+if (suite.items.length === 0 && suite.broken.length === 0) fail(`${root} has no flow to run`);
 
 const stopping = new AbortController();
 // `on`, not `once`: a second Ctrl+C must not end this process before the app it started

@@ -11,11 +11,13 @@ const page = `<!doctype html><title>List</title>
 <main>
   <h1>Shopping list</h1>
   <form onsubmit="event.preventDefault(); const f = document.getElementById('item'); if (!f.value) return;
-    const li = document.createElement('li'); li.textContent = f.value; document.getElementById('items').append(li); f.value = '';">
+    const li = document.createElement('li'); li.textContent = f.value; document.getElementById('items').append(li);
+    document.getElementById('said').textContent = 'Added ' + f.value; setTimeout(() => { document.getElementById('said').textContent = '' }, 50); f.value = '';">
     <label for="item">Item</label> <input id="item" name="item">
     <button type="submit">Add</button>
   </form>
   <ul id="items"></ul>
+  <p id="said" role="status"></p>
   <a href="http://elsewhere.invalid/">Elsewhere</a>
 </main>`;
 
@@ -183,3 +185,37 @@ test('only http and https pages on the app hosts are allowed', () => {
 	expect(isAllowedUrl('javascript:alert(1)', hosts)).toBe(false);
 	expect(isAllowedUrl('http://localhost:4000@example.com/', hosts)).toBe(false);
 });
+
+test('a check is told what the app announced during the steps, and each action in the browser is reported', async () => {
+	const actions: string[] = [];
+	let task = '';
+	const { client } = scripted([
+		() => [{ name: 'read_page', input: {} }],
+		(tree) => [
+			{ name: 'form_input', input: { target: { type: 'ref', ref: refOf(tree, /textbox "Item"/) }, value: 'eggs' } },
+			{ name: 'left_click', input: { target: { type: 'ref', ref: refOf(tree, /button "Add"/) } } },
+		],
+		() => [{ name: 'report_step', browser: false, input: { ok: true, note: 'Added eggs.' } }],
+		(_results, params) => {
+			task = String(params.messages[0]?.content);
+			return [{ name: 'report_check', browser: false, input: { passed: true, evidence: 'It said so.' } }];
+		},
+	]);
+	const executor = new ClaudeExecutor({
+		models: { steps: 'steps-model', checks: 'checks-model' },
+		client,
+		onAction: (action) => actions.push(action),
+	});
+	try {
+		await executor.open({ baseUrl, signal: controller().signal });
+		await executor.act({ id: 'add', do: 'Add eggs to the list' });
+		await executor.check({ id: 'said', expect: 'A message says the item was added' });
+	} finally {
+		await executor.close();
+	}
+	// gone from the page before the check, and still known to it
+	expect(task).toContain('during step "add": "Added eggs"');
+	expect(actions.map((action) => action.split(' ')[0])).toEqual(['read_page', 'form_input', 'left_click']);
+	expect(actions[1]).toContain('eggs');
+});
+

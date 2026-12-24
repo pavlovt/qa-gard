@@ -5,6 +5,7 @@ import {
 	accountProblem,
 	type AttemptOutcome,
 	CodedError,
+	errorText,
 	type Executor,
 	type Fact,
 	type Fault,
@@ -32,15 +33,22 @@ import { plain, type SuiteResult } from './report.js';
 export type SuiteItem = { flow: Flow; variant?: string; faults?: Fault[] };
 
 /** `root` is the repository: where `start.command` of its config runs. */
-export type Suite = { root: string; config: ProjectConfig; facts: Fact[]; items: SuiteItem[] };
+export type Suite = {
+	root: string;
+	config: ProjectConfig;
+	facts: Fact[];
+	items: SuiteItem[];
+	/** The files of the suite that cannot be read: each is a run without a verdict. */
+	broken: { flow: string; reason: string }[];
+};
 
 const isYaml = (file: string) => /\.ya?ml$/.test(file);
 const isBreaks = (file: string) => /\.breaks\.ya?ml$/.test(file);
 
 /**
  * Reads what a repository's `.qa-gard` folder gives to run. A file that cannot be read is
- * an error here, not a line in a list: in CI a flow that silently does not run is worse
- * than a red build.
+ * reported as a run without a verdict, beside the others: in CI a flow that silently does
+ * not run would be worse than a red build.
  */
 export function loadSuite(root: string, options: { flows?: string[]; breaks?: boolean; baseUrl?: string } = {}): Suite {
 	const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -55,16 +63,25 @@ export function loadSuite(root: string, options: { flows?: string[]; breaks?: bo
 
 	const dir = join(root, layout.flows);
 	const files = existsSync(dir) ? readdirSync(dir).filter(isYaml).sort() : [];
-	const parsed = <T>(file: string, parse: (text: string) => T): T => {
+	const broken: Suite['broken'] = [];
+	/** What a file holds, or null when it cannot be read and `id` names a flow that was asked for. */
+	const parsed = <T>(file: string, id: string, parse: (text: string) => T): T | null => {
 		try {
 			return parse(read(`${layout.flows}/${file}`));
 		} catch (error) {
-			throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+			if (!options.flows?.length || options.flows.includes(id)) {
+				broken.push({ flow: id, reason: `${file} cannot be read: ${errorText(error)}` });
+			}
+			return null;
 		}
 	};
-	let flows = files.filter((file) => !isBreaks(file)).map((file) => parsed(file, parseFlow));
+	let flows = files
+		.filter((file) => !isBreaks(file))
+		.flatMap((file) => parsed(file, file.replace(/\.ya?ml$/, ''), parseFlow) ?? []);
 	if (options.flows?.length) {
-		const missing = options.flows.filter((id) => !flows.some((flow) => flow.id === id));
+		const missing = options.flows.filter(
+			(id) => !flows.some((flow) => flow.id === id) && !broken.some((file) => file.flow === id),
+		);
 		if (missing.length) throw new Error(`There is no flow ${missing.map((id) => `'${id}'`).join(', ')}`);
 		flows = flows.filter((flow) => options.flows?.includes(flow.id));
 	}
@@ -77,16 +94,28 @@ export function loadSuite(root: string, options: { flows?: string[]; breaks?: bo
 			);
 		}
 		for (const file of files.filter(isBreaks)) {
-			const breaks = parsed(file, parseBreaks);
-			const flow = flows.find((candidate) => candidate.id === breaks.flow);
-			if (!flow) continue; // the attempts of a flow that was not asked for
+			const breaks = parsed(file, file.replace(/\.breaks\.ya?ml$/, ''), parseBreaks);
+			const flow = flows.find((candidate) => candidate.id === breaks?.flow);
+			if (!breaks || !flow) continue; // the attempts of a flow that was not asked for
 			for (const variant of breaks.variants) {
 				items.push({ flow: variantFlow(flow, variant), variant: variant.id, faults: variant.faults });
 			}
 		}
 	}
-	return { root, config, facts, items };
+	return { root, config, facts, items, broken };
 }
+
+/** The line of the report for each file that could not be read. */
+const unread = (suite: Suite): SuiteResult[] =>
+	suite.broken.map((file) => ({
+		flow: file.flow,
+		title: file.flow,
+		status: 'error',
+		failed: [],
+		reason: file.reason,
+		cost: 0,
+		seconds: 0,
+	}));
 
 export type RunSuiteOptions = {
 	/** A fresh executor for each run. `onUsage` is told what each model call used. */
@@ -144,14 +173,19 @@ export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<
 					? plain(error.asMessage)
 					: plain({ code: 'unexpected', params: { detail: error instanceof Error ? error.message : String(error) } });
 			if (reason) log(reason);
-			return suite.items.map((item) => ({
-				...described(item),
-				status: stopped ? 'stopped' : 'error',
-				failed: [],
-				...(reason ? { reason } : {}),
-				cost: 0,
-				seconds: 0,
-			}));
+			return [
+				...unread(suite),
+				...suite.items.map(
+					(item): SuiteResult => ({
+						...described(item),
+						status: stopped ? 'stopped' : 'error',
+						failed: [],
+						...(reason ? { reason } : {}),
+						cost: 0,
+						seconds: 0,
+					}),
+				),
+			];
 		}
 		return await runItems(suite, options);
 	} finally {
@@ -163,7 +197,8 @@ export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<
 async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteResult[]> {
 	const { config } = suite;
 	const log = options.log ?? (() => {});
-	const results: SuiteResult[] = [];
+	const results: SuiteResult[] = unread(suite);
+	for (const file of suite.broken) log(`${file.flow}: ${file.reason}`);
 
 	for (const item of suite.items) {
 		if (options.signal?.aborted) break;

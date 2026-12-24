@@ -34,6 +34,12 @@ create table if not exists accounts (
 	email text,
 	primary key (project_id, role)
 );
+-- what calls to a model used outside a job: drafting a flow from a goal
+create table if not exists model_calls (
+	project_id text not null references projects(id) on delete cascade,
+	at text not null,
+	data text not null
+);
 create table if not exists job_events (
 	job_id text not null references jobs(id) on delete cascade,
 	seq integer not null,

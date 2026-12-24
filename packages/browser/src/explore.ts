@@ -10,6 +10,8 @@ import {
 	seenBy,
 	type TaskContext,
 	type Usage,
+	claimProblem,
+	claimsProperty,
 } from '@qa-gard/core';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { PlaywrightBrowser, VIEWPORT } from './driver.js';
@@ -53,6 +55,10 @@ const outputRules = (
 	language: string,
 ) => `- In a flow, a step is one action in plain words, with the exact data to type in quotes. A check is one fact that must be true at the end, and that can be decided by looking at the page. Do not name selectors or colours.
 - Only propose a flow you walked through yourself, so that you know it can be done.
+- Checks are judged after the last step: end the steps where what the goal names can be seen, such as with a warning still open. A message the app announces and closes by itself is recorded and can be checked.
+- The goal says nothing the checks do not test: list each of its claims in "claims", with the check that tests it.
+- Not only what works. Where the app has such places, some of the flows use what tends to go wrong: another alphabet or accents, a very long or very large value, a search, a malformed address or number, a page past the end, something that should be refused.
+- Never write a password that works into a step. For an account the flow itself creates, write "choose a password the app accepts".
 - Ids are lower-case letters, digits and hyphens.${language === 'en' ? '' : `\n- Write flow titles, goals, steps and checks in the language with the tag "${language}". Write facts in English.`}
 - Call finish when you are done.`;
 
@@ -140,6 +146,7 @@ const tools: OwnTool[] = [
 						required: ['id', 'do'],
 					},
 				},
+				claims: claimsProperty,
 				checks: {
 					type: 'array',
 					items: {
@@ -149,7 +156,7 @@ const tools: OwnTool[] = [
 					},
 				},
 			},
-			required: ['id', 'title', 'goal', 'steps', 'checks'],
+			required: ['id', 'title', 'goal', 'steps', 'checks', 'claims'],
 		},
 	},
 	{
@@ -261,6 +268,7 @@ export async function exploreApp(options: ExploreOptions, task: TaskContext): Pr
 				onUsage: options.onUsage,
 				beforeTurn: task.checkpoint,
 				redact,
+				onAction: (action) => task.emit({ type: 'action', action }),
 				onText: (text) =>
 					task.emit({ type: 'log', message: message('model_said', { text: redact(text).slice(0, 500) }) }),
 				onTool: (name, raw) => {
@@ -278,6 +286,8 @@ export async function exploreApp(options: ExploreOptions, task: TaskContext): Pr
 						task.emit({ type: 'log', message: message('explore_fact', { fact: fact.data.fact }) });
 						return { content: 'Recorded.' };
 					}
+					const untested = claimProblem(input);
+					if (untested) return { content: `Not proposed. Correct this and try again:\n${untested}`, isError: true };
 					// who the flow runs as is decided by the walk, not by the model
 					const flow = Flow.safeParse({ ...input, role });
 					if (!flow.success)

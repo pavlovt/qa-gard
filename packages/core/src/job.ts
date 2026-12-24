@@ -24,6 +24,8 @@ export type JobEventData =
 	/** `kind` is absent for a check of the flow, `never` for one of its never rules, `oracle` for a generic one. */
 	| { type: 'check'; checkId: string; kind?: 'never' | 'oracle'; passed: boolean; evidence: Text; screenshot?: string }
 	| { type: 'log'; message: Text }
+	/** One thing the model did in the browser, such as `left_click {"ref":"ref_3"}`: why a step gave up can be read from these. */
+	| { type: 'action'; action: string }
 	/** What one call to a model used, to add up what a run cost. */
 	| ({ type: 'usage' } & Usage);
 
@@ -45,6 +47,14 @@ export type SuiteRun = {
 	 * `jobs` nor `skipped` was not reached: a run before it was stopped, which ends the suite.
 	 */
 	finished: boolean;
+};
+
+/** What a project's calls to a model cost, in US dollars; null when a model has no known price. */
+export type Spend = {
+	total: number | null;
+	today: number | null;
+	/** Each day with a call, the latest first. */
+	days: { day: string; cost: number | null }[];
 };
 
 export type JobEvent = JobEventData & {

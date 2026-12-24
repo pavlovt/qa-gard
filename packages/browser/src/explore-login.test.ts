@@ -182,6 +182,8 @@ const flow = {
 	steps: [{ id: 'open', do: 'Open /' }],
 	checks: [{ id: 'there', expect: 'The page has a title' }],
 };
+/** What the model sends: the flow, and the check behind each thing its goal says. */
+const proposed = { ...flow, claims: [{ claim: flow.goal, check: flow.checks[0]?.id }] };
 const fact = (id: string, words: string, more = {}): Call => ({
 	name: 'record_fact',
 	input: { id, topic: 'routes', fact: words, page: '/', ...more },
@@ -194,9 +196,9 @@ test('after the visitor, each role walks the app logged in, and none of its secr
 			fact('home', 'The home page is titled Shop.'),
 			// what a person answered stays, for the walks after this one too
 			fact('answer-who', 'Nobody uses it.'),
-			{ name: 'propose_flow', input: flow },
+			{ name: 'propose_flow', input: proposed },
 			// a visitor's flow has no role, whatever the model says
-			{ name: 'propose_flow', input: { ...flow, id: 'as-visitor', role: 'staff' } },
+			{ name: 'propose_flow', input: { ...proposed, id: 'as-visitor', role: 'staff' } },
 		],
 		finish('Saw the shop.'),
 		// staff
@@ -210,10 +212,10 @@ test('after the visitor, each role walks the app logged in, and none of its secr
 			fact('api', 'There is no API.', { wrongForEveryone: true }),
 			// what the model read in a picture is taken out of what is kept
 			fact('staff-home', `As staff, the home page shows ${staff.password} and JBSWY3DPEHPK3PXP.`),
-			{ name: 'propose_flow', input: flow },
+			{ name: 'propose_flow', input: proposed },
 			{
 				name: 'propose_flow',
-				input: { ...flow, id: 'staff-home', role: 'chief', steps: [{ id: 'open', do: `Type ${staff.password}` }] },
+				input: { ...proposed, id: 'staff-home', role: 'chief', steps: [{ id: 'open', do: `Type ${staff.password}` }] },
 			},
 			{ say: `I can read ${staff.password}` },
 		],
@@ -223,7 +225,7 @@ test('after the visitor, each role walks the app logged in, and none of its secr
 		[{ name: 'navigate', input: { url: '/' }, browser: true }, fact('staff-home', 'The home page is titled Notes.')],
 		[
 			{ name: 'navigate', input: { url: `127.0.0.1:${(server.address() as AddressInfo).port}` }, browser: true },
-			{ name: 'propose_flow', input: { ...flow, id: 'chief-home' } },
+			{ name: 'propose_flow', input: { ...proposed, id: 'chief-home' } },
 		],
 		finish('Saw the same.'),
 	]);

@@ -4,6 +4,7 @@ import { braceAuthPlugin } from 'hinojs/brace-auth';
 import { makeAuth } from './auth.js';
 import { Database } from './db.js';
 import { Env } from './env.js';
+import { HostCheck } from './host.js';
 import { JobController } from './jobs.controller.js';
 import { InviteController, SessionController, UserController } from './people.controller.js';
 import { ProjectController } from './projects.controller.js';
@@ -23,6 +24,8 @@ export const options = {
 	// The dashboard is served from the same origin (a proxy in development), under /api.
 	prefix: 'api',
 	health: true,
+	// before every route, those of sign-in and the files of the dashboard included
+	middleware: [HostCheck],
 	plugins: [
 		// Sign-in: brace-auth's routes under /api/auth, and its session as the caller of every
 		// request. With a cookie session it also refuses what another site started.

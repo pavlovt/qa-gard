@@ -61,6 +61,42 @@ export function parseFlow(text: string): Flow {
 	return checkFlow(parse(text));
 }
 
+/** What a model is asked for beside a flow it writes: what its goal says, and the check behind each. */
+export const claimsProperty = {
+	type: 'array' as const,
+	description:
+		'Each thing the goal says happens, is shown, is refused or is kept, with the id of the check that tests it. A goal that says a warning is shown needs a check that sees the warning.',
+	items: {
+		type: 'object' as const,
+		properties: { claim: { type: 'string' }, check: { type: 'string' } },
+		required: ['claim', 'check'],
+	},
+};
+
+/**
+ * Why a flow a model wrote does not test what it says: a claim with no check, or none listed.
+ * A flow that passes without ever seeing what its goal names is worse than none.
+ */
+export function claimProblem(input: { claims?: unknown; checks?: unknown }): string | null {
+	const claims = Array.isArray(input.claims) ? (input.claims as { claim?: unknown; check?: unknown }[]) : [];
+	if (!claims.length) return 'claims: list what the goal says happens, each with the id of the check that tests it';
+	const checks = new Set(
+		Array.isArray(input.checks) ? (input.checks as { id?: unknown }[]).map((check) => check?.id) : [],
+	);
+	const untested = claims.filter((claim) => !checks.has(claim?.check));
+	if (!untested.length) return null;
+	return `claims: no check tests ${untested.map((claim) => JSON.stringify(claim?.claim)).join(', ')}. Add the check, with the steps that make it visible at the end, or take the claim out of the goal`;
+}
+
+/** What is wrong with a file, in a line: a schema's refusal as the fields it is about, not as its JSON. */
+export function errorText(error: unknown): string {
+	const issues = (error as { issues?: { path: PropertyKey[]; message: string }[] }).issues;
+	if (Array.isArray(issues)) {
+		return issues.map((issue) => `${issue.path.join('.') || 'the file'}: ${issue.message}`).join('; ');
+	}
+	return error instanceof Error ? error.message : String(error);
+}
+
 /** A flow from data that did not come from a file, such as what the dashboard's editor sends. */
 export function checkFlow(data: unknown): Flow {
 	const flow = Flow.parse(data);

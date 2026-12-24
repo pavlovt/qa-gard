@@ -477,11 +477,12 @@ export const tools: Tool[] = [
 		name: 'run_breaks',
 		title: 'Run every break attempt on a flow',
 		description:
-			'Runs all break attempts on a flow, one after the other, in the background. Answers with how many were started and the first job; get_breaks shows the last run of each variant as they end.',
-		input: { project, flow: flowId },
-		run: async ({ project: ref, flow }, { client }) => {
-			const { started: count, first } = await client.projects.runBreaks(await projectId(client, ref), flow);
-			return { started: count, ...(first ? { first: jobLine(first) } : {}) };
+			'Runs all break attempts on a flow, one after the other, and reports each like run_suite, with the id of the attempt as `flow` and its `outcome`: `held`, `broke`, or `stuck` when it could not be carried out, which is no verdict on the app. When not all ended within `wait`, call wait_for_suite with the `suite` of the answer; get_breaks has the table. Refused while another set of runs works on the same app.',
+		input: { project, flow: flowId, wait },
+		run: async ({ project: ref, flow, wait: seconds }, context) => {
+			const id = await projectId(context.client, ref);
+			const { started: count, set } = await context.client.projects.runBreaks(id, flow);
+			return { project: id, started: count, ...(set ? await followSuite(context, id, set, seconds) : {}) };
 		},
 	}),
 	tool({

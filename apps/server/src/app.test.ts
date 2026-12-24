@@ -2,13 +2,14 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Executor, Job, JobEvent } from '@qa-gard/core';
 import { createTestApp } from 'hinojs/testing';
 import { expect, test } from 'vitest';
 import { options } from './app.js';
 import { Env } from './env.js';
+import { knownHost } from './host.js';
 import { Agents, Executors } from './executors.js';
 
 /** A repository with a `.qa-gard` folder: a config and one flow of two steps. */
@@ -884,15 +885,15 @@ test('with sign-in on, nothing answers a stranger, and the first person makes th
 test('a request that another site started is refused, whoever is signed in', async () => {
 	const api = await app(undefined, undefined, 'on');
 	const me = cookieOf(await api.request('/api/auth/setup', post(ana)));
-	const from = (site: string, origin: string) => ({ ...me, 'sec-fetch-site': site, origin, host: 'qa.test' });
+	const from = (site: string, origin: string) => ({ ...me, 'sec-fetch-site': site, origin, host: 'qa.localhost' });
 	const add = (headers: Record<string, string>) =>
-		api.request('http://qa.test/api/projects', send('POST', headers, { path: repository() }));
+		api.request('http://qa.localhost/api/projects', send('POST', headers, { path: repository() }));
 
 	const foreign = await add(from('cross-site', 'https://evil.test'));
 	expect(foreign.status).toBe(403);
 	expect(await json(foreign)).toMatchObject({ code: 'cross_site' });
-	expect((await add({ ...me, origin: 'https://evil.test', host: 'qa.test' })).status).toBe(403);
-	expect((await add(from('same-origin', 'http://qa.test'))).status).toBe(201);
+	expect((await add({ ...me, origin: 'https://evil.test', host: 'qa.localhost' })).status).toBe(403);
+	expect((await add(from('same-origin', 'http://qa.localhost'))).status).toBe(201);
 	// reading is not refused: it changes nothing, and the cookie is Strict besides
 	expect((await api.request('/api/projects', { headers: from('cross-site', 'https://evil.test') })).status).toBe(200);
 	await api.close();
@@ -1065,3 +1066,105 @@ test('a demo run opens no browser, so it starts no app', async () => {
 	expect(logs).toEqual([]);
 	await api.close();
 });
+
+test('a name the server does not know is refused, so that a domain pointed at this machine reaches nothing', async () => {
+	const api = await app();
+	// what a browser sends for a page whose domain was pointed here: the same origin, under its own name
+	const rebound = await api.request('http://evil.example/api/projects', post({ path: repository() }));
+	expect(rebound.status).toBe(403);
+	expect(await json(rebound)).toMatchObject({ code: 'host_not_allowed', params: { name: 'evil.example' } });
+	expect((await api.request('http://evil.example/api/session')).status).toBe(403);
+	for (const host of ['localhost', '127.0.0.1:4310', '[::1]', 'qa.localhost', hostname()]) {
+		expect((await api.request(`http://${host}/api/projects`)).status).toBe(200);
+	}
+	expect(knownHost('qa.example.com', { QA_GARD_HOST: '0.0.0.0' })).toBe(false);
+	// a proxy between containers sends a name of its own
+	const behind = { QA_GARD_HOST: '0.0.0.0', QA_GARD_ALLOWED_HOSTS: 'qa-gard, host.docker.internal' };
+	expect(['qa-gard', 'host.docker.internal', 'other'].map((name) => knownHost(name, behind))).toEqual([
+		true,
+		true,
+		false,
+	]);
+	expect(
+		knownHost('qa.example.com', { QA_GARD_HOST: '0.0.0.0', QA_GARD_ORIGIN: 'https://qa.example.com' }),
+	).toBe(true);
+	await api.close();
+});
+
+test('one set of runs at a time works on an app, and stopping its run ends it', async () => {
+	const { executor } = heldExecutor();
+	const api = await app(executor);
+	const dir = repository();
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'login.breaks.yml'),
+		[
+			'flow: login',
+			'variants:',
+			...['twice', 'empty'].flatMap((id) => [
+				`  - id: ${id}`,
+				`    title: ${id}`,
+				'    strategy: input-empty',
+				'    step: submit',
+				'    steps: [{ id: submit, do: Submit }]',
+				'    checks: [{ id: held, expect: Nothing happens }]',
+			]),
+		].join('\n'),
+	);
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const runBreaks = () => api.request(`/api/projects/${project.id}/flows/login/breaks/runs`, post());
+
+	const first = await json(await runBreaks());
+	expect(first).toMatchObject({ started: 2, set: expect.any(String) });
+	const again = await runBreaks();
+	expect(again.status).toBe(409);
+	expect(await json(again)).toMatchObject({ code: 'suite_running' });
+	expect((await api.request(`/api/projects/${project.id}/suites`, post({}))).status).toBe(409);
+
+	await api.request(`/api/jobs/${first.first.id}/stop`, post());
+	const set = async () => json(await api.request(`/api/projects/${project.id}/suites/${first.set}`));
+	await expect.poll(async () => (await set()).finished).toBe(true);
+	// the second attempt was not reached
+	expect(Object.keys((await set()).jobs)).toEqual(['twice']);
+	const suite = await api.request(`/api/projects/${project.id}/suites`, post({}));
+	expect(suite.status).toBe(201);
+	await api.request(`/api/jobs/${(await json(suite)).jobs.login}/stop`, post());
+	await api.close();
+});
+
+test('what drafting and jobs cost is added up by project and by day', async () => {
+	const used = { model: 'claude-sonnet-5-6', inputTokens: 1_000_000, outputTokens: 0 };
+	const api = await app(undefined, {
+		draft: async (options) => {
+			options.onUsage?.(used);
+			options.onUsage?.(used);
+			return { id: 'x', title: 'x', goal: 'x', needs: [], never: [], steps: [], checks: [] };
+		},
+	});
+	const project = await json(await api.request('/api/projects', post({ path: repository() })));
+	const spend = async () => json(await api.request(`/api/projects/${project.id}/spend`));
+	expect(await spend()).toEqual({ total: 0, today: 0, days: [] });
+	expect((await api.request(`/api/projects/${project.id}/draft`, post({ goal: 'Log in' }))).status).toBe(201);
+	expect(await spend()).toEqual({ total: 4, today: 4, days: [{ day: expect.any(String), cost: 4 }] });
+	await api.close();
+});
+
+test('what cannot be used is refused with the reason: a relative path, a broken flow, attempts on production', async () => {
+	const api = await app(undefined, {});
+	const relative = await api.request('/api/projects', post({ path: '.' }));
+	expect(relative.status).toBe(400);
+	expect(await json(relative)).toMatchObject({ code: 'path_not_absolute' });
+
+	const dir = repository();
+	writeFileSync(join(dir, '.qa-gard', 'flows', 'broken.yml'), 'id: broken\n');
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const run = await json(await api.request(`/api/projects/${project.id}/flows/broken/runs`, post()));
+	expect(run).toMatchObject({ status: 400, code: 'flow_file_invalid', params: { file: 'broken.yml' } });
+	expect(run.detail).toContain('title:');
+	expect(run.detail).not.toContain('[');
+
+	writeFileSync(join(dir, '.qa-gard', 'config.yml'), 'baseUrl: https://shop.example.com\n');
+	const attempts = await api.request(`/api/projects/${project.id}/flows/login/breaks`, post());
+	expect(await json(attempts)).toMatchObject({ status: 400, code: 'not_test_environment' });
+	await api.close();
+});
+

@@ -66,6 +66,11 @@ then does this one and nothing beyond it.
 A check is judged after all steps, by looking at the page. The model may scroll and open
 pages to look, and is told not to change anything.
 
+A message that closes by itself, such as a toast, is gone by then. So the browser records
+what the page announces during the steps (alerts, statuses, live regions and toasts), and
+the check is given that list too. A message the app shows in none of these ways is only in
+what the step reported: check it with a step that looks, or make it a state that stays.
+
 - **Check what the user came for**, not what the page happens to show: "The order page
   shows an order number", not "A green banner appears".
 - **One fact per check.** Two facts in one check fail together, and you cannot tell which.

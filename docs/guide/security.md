@@ -17,6 +17,12 @@ that folder, and point `QA_GARD_DASHBOARD` only at a build.
 A request that changes something is refused when the browser says another site started
 it, with or without sign-in, so a page you visit cannot start a run on your machine.
 
+A page can also try to pass for qa-gard's own, by pointing its domain at your machine (DNS
+rebinding). So the server answers only under a name it knows: `localhost`, an IP address,
+the machine's own name, `QA_GARD_HOST`, the name in `QA_GARD_ORIGIN` and the names in
+`QA_GARD_ALLOWED_HOSTS`. Any other `Host`
+header is refused before anything is read.
+
 ## A repository can make qa-gard run a command
 
 With `start` in `.qa-gard/config.yml`, a run executes `start.command` through a shell, on

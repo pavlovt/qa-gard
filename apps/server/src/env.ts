@@ -24,6 +24,11 @@ export const envSchema = z.object({
 	 */
 	QA_GARD_ORIGIN: z.url().optional(),
 	/**
+	 * More names the server answers to, separated by commas: the one a proxy puts in the
+	 * `Host` header, such as `qa-gard` between containers. Without the port.
+	 */
+	QA_GARD_ALLOWED_HOSTS: z.string().optional(),
+	/**
 	 * The folder of the built dashboard, served on the same port. Unset: `apps/dashboard/build`,
 	 * when it is there. `off`: only the API.
 	 */

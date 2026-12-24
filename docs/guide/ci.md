@@ -25,9 +25,9 @@ other, prints a report, and ends with an exit code.
 | `--base-url <url>` | Test the app at this address instead of the `baseUrl` of `config.yml`: a preview deployment, a port CI chose. Nothing is started: someone else runs the app there |
 | `--out <folder>` | Write `report.md`, `report.json` and the screenshots of every run there |
 
-A flow file that cannot be read stops the command before anything runs. In the dashboard
-it is a line in a list; in CI a flow that silently does not run would be worse than a red
-build.
+A flow file that cannot be read is a run without a verdict in the report, with what is
+wrong in the file, and the other flows still run. The build is not green: in CI a flow that
+silently does not run would be worse than a red build.
 
 ## What it needs
 

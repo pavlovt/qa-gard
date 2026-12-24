@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ExploreResult } from '@qa-gard/browser';
 import {
 	answerQuestion,
@@ -9,6 +9,7 @@ import {
 	parseBreaks,
 	writeBreaks,
 	checkFlow,
+	errorText,
 	fromYaml,
 	toYaml,
 	type Fact,
@@ -38,7 +39,7 @@ import { badRequest, conflict, notFound } from './problems.js';
 
 type Row = { id: string; name: string; path: string; created_at: string };
 const fromRow = (row: Row): Project => ({ id: row.id, name: row.name, path: row.path, createdAt: row.created_at });
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const message = errorText;
 const isYaml = (file: string) => /\.ya?ml$/.test(file);
 /** The break attempts on a flow are kept beside it, as `<id>.breaks.yml`. */
 const isBreaks = (file: string) => /\.breaks\.ya?ml$/.test(file);
@@ -86,6 +87,10 @@ export class ProjectService {
 	}
 
 	add(path: string): Project {
+		// a relative path would be read from the folder the server was started in, which the caller cannot know
+		if (!isAbsolute(path)) {
+			throw badRequest('path_not_absolute', `${path} is not a full path: give the folder from the root`, { path });
+		}
 		const full = resolve(path);
 		if (!existsSync(full) || !statSync(full).isDirectory()) {
 			throw badRequest('not_a_folder', `${full} is not a folder on this machine`, { path: full });

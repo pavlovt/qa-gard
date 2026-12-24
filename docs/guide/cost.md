@@ -34,6 +34,9 @@ List prices, in US dollars per million tokens, read on 2026-12-24:
 Haiku 5.5 costs five times as much for a prompt over 100,000 tokens. A step or a check
 stays far below that.
 
+The project page adds it up for the project, in all, today and by day: every job, and the
+drafting of flows.
+
 ## What an exploration costs
 
 [Exploring the running app](app-model.md#exploring-the-running-app) is one long

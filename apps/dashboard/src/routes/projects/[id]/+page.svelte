@@ -18,7 +18,7 @@
 		TableRow,
 	} from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { dateTime, explain, say } from '#lib/say.js';
+	import { dateTime, explain, say, money } from '#lib/say.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -96,6 +96,8 @@
 	let open = $derived(data.files.questions.filter((question) => !question.answer));
 	let answered = $derived(data.files.questions.filter((question) => question.answer));
 	let answers = $state<Record<string, string>>({});
+	/** A cost, or that there is none to give: a model without a known price was used. */
+	const amount = (cost: number | null) => (cost === null ? m.spend_unknown() : money(cost));
 	let demo = $derived(data.server?.executor !== 'claude');
 
 	/** Starts a scan or an exploration and goes to its job. */
@@ -159,9 +161,9 @@
 	svelte:head > title '{data.project.name} · qa-gard'
 
 	div class="flex items-start justify-between gap-4" {
-		div {
-			h1 class="text-2xl font-semibold tracking-tight" '{data.project.name}'
-			p class="mt-1 text-sm text-muted-foreground" '{data.project.path}'
+		div class="min-w-0" {
+			h1 class="text-2xl font-semibold tracking-tight break-words" '{data.project.name}'
+			p class="mt-1 text-sm break-all text-muted-foreground" '{data.project.path}'
 		}
 		Button variant=outline onclick={remove} '{m.remove()}'
 	}
@@ -269,7 +271,7 @@
 	} else {
 		ul class="mt-3 divide-y rounded-md border" {
 			each goals as goal (goal.id) {
-				li class="flex items-center justify-between gap-4 px-4 py-3" {
+				li class="flex flex-wrap items-center justify-between gap-4 px-4 py-3" {
 					div {
 						p {
 							span class={['me-2', !goal.covered && 'text-destructive']} aria-hidden=true '{goal.covered ? "✓" : "○"}'
@@ -293,7 +295,7 @@
 		ul class="mt-3 divide-y rounded-md border" {
 			each data.files.drafts as flow (flow.id) {
 				li class="flex flex-wrap items-center justify-between gap-4 px-4 py-3" {
-					div class="min-w-0" {
+					div class="min-w-48 flex-1" {
 						p class="font-medium" {
 							a href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} class="underline-offset-4 hover:underline" '{flow.title}'
 						}
@@ -302,7 +304,7 @@
 							p class="text-sm text-destructive" '{m.guess_count({ count: flow.checks.filter((check) => check.guess).length })}'
 						}
 					}
-					div class="flex shrink-0 gap-2" {
+					div class="flex flex-wrap gap-2" {
 						Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.open()}'
 						Button size=sm disabled={flow.checks.some((check) => check.guess)} onclick={() => change(async () => { await api().projects.accept(data.project.id, flow.id); })} '{m.accept()}'
 						Button size=sm variant=outline onclick={() => reject(flow.id)} '{m.reject()}'
@@ -343,12 +345,12 @@
 		ul class="mt-3 divide-y rounded-md border" {
 			each data.files.flows as flow (flow.id) {
 				li class="px-4 py-3" {
-					div class="flex items-center justify-between gap-4" {
-						div {
+					div class="flex flex-wrap items-center justify-between gap-4" {
+						div class="min-w-48 flex-1" {
 							p class="font-medium" '{flow.title}'
 							p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
 						}
-						div class="flex shrink-0 items-center gap-2" {
+						div class="flex flex-wrap items-center gap-2" {
 							if lastRun(flow.id) {
 								a href={resolve('/jobs/[id]', { id: lastRun(flow.id)!.id })} aria-label={m.last_run_of_flow({ flow: flow.title })} title={m.last_run_of_flow({ flow: flow.title })} {
 									StatusBadge status={lastRun(flow.id)!.status}
@@ -375,6 +377,18 @@
 
 	if data.files.config?.login?.roles.length {
 		Accounts projectId={data.project.id} inbox={Boolean(data.files.config.login.inbox)}
+	}
+
+	if data.spend.days.length {
+		p class="mt-10 text-sm" '{m.spend_total({ total: amount(data.spend.total), today: amount(data.spend.today) })}'
+		details class="mt-1 text-sm" {
+			summary class="cursor-pointer text-muted-foreground" '{m.spend_by_day()}'
+			ul class="mt-2 space-y-1 text-muted-foreground" {
+				each data.spend.days as day (day.day) {
+					li '{day.day}: {amount(day.cost)}'
+				}
+			}
+		}
 	}
 
 	h2 class="mt-10 text-lg font-semibold" '{m.latest_jobs()}'

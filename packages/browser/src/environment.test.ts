@@ -7,6 +7,10 @@ import { Environment } from './environment.js';
 
 const pages: Record<string, string> = {
 	'/': '<title>Home</title><h1>Home</h1><p id="out"></p><script>window.load = () => fetch("/api/data").then(r => r.text()).then(t => out.textContent = t, () => out.textContent = "request failed")</script>',
+	'/says':
+		'<title>Says</title><h1>x</h1><section aria-live="polite"><ol></ol></section><p id="status" role="status"></p><button onclick="toast()">Save</button><script>window.toast = () => { const li = document.createElement("li"); li.textContent = "Saved"; document.querySelector("ol").append(li); document.getElementById("status").textContent = "3 items"; setTimeout(() => { li.remove(); document.getElementById("status").textContent = "" }, 50) }</script>',
+	'/hidden':
+		'<title>Hidden</title><h1>x</h1><style>.toast{display:none}.toast.show{display:block}</style><div role="alert" style="display:none">The request failed</div><div hidden><p role="status">Never shown</p></div><div class="toast" id="saved">Your changes were saved</div><output id="progress"></output><button onclick="run()">Save</button><script>window.run = () => { saved.classList.add("show"); setTimeout(() => saved.classList.remove("show"), 50) }</script>',
 	'/blank': '<title>Blank</title>',
 	'/busy': '<title>Busy</title><p>Loading</p><div role="progressbar" style="width:20px;height:20px"></div>',
 	'/throws':
@@ -110,3 +114,38 @@ test('a slow network delays every request, and no network fails them', async () 
 	expect(await offline.load()).toBe('request failed');
 	await offline.close();
 });
+
+test('what the app announces during a step is kept, after it is gone from the page', async () => {
+	const { page, environment, close } = await open();
+	await page.goto(`${baseUrl}/says`);
+	const save = async () => {
+		await page.click('button');
+		await page.waitForFunction('!document.querySelector("li")');
+	};
+	// before the first step nothing is the test's
+	await save();
+	expect(environment.announced()).toEqual([]);
+	await environment.at('save');
+	await save();
+	await expect.poll(() => environment.announced()).toEqual(['during step "save": "Saved"', 'during step "save": "3 items"']);
+	await close();
+});
+
+test('hidden text is not an announcement, one shown by a class is, and nothing after the steps counts', async () => {
+	const { page, environment, close } = await open();
+	await environment.at('save');
+	await page.goto(`${baseUrl}/hidden`);
+	await page.click('button');
+	await expect.poll(() => environment.announced()).toEqual(['during step "save": "Your changes were saved"']);
+	// a counter takes its own place instead of pushing the other messages out
+	for (const done of [10, 50, 100]) await page.evaluate(`progress.textContent = "Uploading ${done}%"`);
+	await expect
+		.poll(() => environment.announced())
+		.toEqual(['during step "save": "Your changes were saved"', 'during step "save": "Uploading 100%"']);
+	await environment.lift();
+	await page.evaluate('progress.textContent = "Back online"');
+	await page.waitForTimeout(200);
+	expect(environment.announced()).toHaveLength(2);
+	await close();
+});
+

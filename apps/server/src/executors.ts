@@ -106,6 +106,7 @@ export class Executors {
 			knowledge,
 			headed: this.env.QA_GARD_HEADED,
 			onUsage: (usage) => emit({ type: 'usage', ...usage }),
+			onAction: (action) => emit({ type: 'action', action }),
 			...(dir
 				? {
 						saveScreenshot: async (name: string, jpeg: Buffer) => {

@@ -213,3 +213,25 @@ test('a suite report counts what passed, failed and has no verdict, and says why
 		cost: 0,
 	});
 });
+
+test('run_breaks reports every attempt with its outcome, and one that could not be made is no verdict', async () => {
+	const id = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
+	const client = await connected(async (url) => {
+		if (url.endsWith('/breaks/runs')) return json({ started: 1, first: null, set: 's1' }, 201);
+		if (url.endsWith('/suites/s1')) {
+			return json({ id: 's1', projectId: id, flows: ['twice'], jobs: { twice: 'j1' }, skipped: {}, finished: true });
+		}
+		return json({
+			job: job({ variantId: 'twice', status: 'failed' }),
+			events: events([{ type: 'step', stepId: 'pay', state: 'failed', note: 'No Pay button' }]),
+		});
+	});
+	const result = await client.callTool({ name: 'run_breaks', arguments: { project: id, flow: 'pay' } });
+	expect(JSON.parse(textOf(result))).toMatchObject({
+		started: 1,
+		finished: true,
+		counts: { passed: 0, failed: 0, noVerdict: 1 },
+		runs: [{ flow: 'twice', outcome: 'stuck', stoppedAt: { step: 'pay' } }],
+	});
+});
+

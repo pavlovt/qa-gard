@@ -33,6 +33,8 @@ function fail(reason: string): never {
 }
 
 const suite = loadSuite(root);
+// a measurement with a flow missing would say a bug is not caught when nothing looked for it
+if (suite.broken.length) fail(suite.broken.map((file) => file.reason).join('\n'));
 const measure = parseMeasure(readFileSync(join(root, `${layout.dir}/measure.yml`), 'utf8'));
 const models = {
 	...suite.config.models,

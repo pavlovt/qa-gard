@@ -161,7 +161,8 @@ with the network back.
 
 ## Running them
 
-**Run** runs one attempt, **Run all** runs them one after the other. Each is a job like
+**Run** runs one attempt, **Run all** runs them one after the other. One such set, or one
+run of the suite, works on an app at a time. Each attempt is a job like
 any run: you can follow it, pause it and stop it, and it shows the steps, the checks, the
 `never` rules marked **Never** and the generic checks marked **Always**.
 

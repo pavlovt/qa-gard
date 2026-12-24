@@ -39,6 +39,8 @@ export type Conversation<T> = {
 	beforeTurn?: () => Promise<void>;
 	/** Told what the model says in words between its tool calls. */
 	onText?: (text: string) => void;
+	/** Told each call of the browser tool that is run, in a line, with `redact` applied. */
+	onAction?: ((action: string) => void) | undefined;
 	/** Applied to every text the browser shows the model: the place to take a secret out of it. */
 	redact?: ((text: string) => string) | undefined;
 };
@@ -65,6 +67,13 @@ function redacted(result: ToolResult, redact: (text: string) => string): ToolRes
 					: part,
 		),
 	};
+}
+
+/** A call of the browser tool as one line: its name and what it was given, cut short. */
+function actionLine(name: string, input: unknown, redact?: (text: string) => string) {
+	const given = input ?? {};
+	const text = JSON.stringify(redact ? redactInput(given, redact) : given);
+	return `${name} ${text.length > 160 ? `${text.slice(0, 160)}…` : text}`.replace(/ \{\}$/, '');
 }
 
 const NOT_EXECUTED = 'Not executed: an earlier action in this turn failed.';
@@ -126,6 +135,7 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 						is_error: true,
 					});
 				} else {
+					if (options.onAction) options.onAction(actionLine(call.name, call.input, options.redact));
 					const result = await browser.toolResult(call);
 					failed = result.is_error === true;
 					results.push(options.redact ? redacted(result, options.redact) : result);

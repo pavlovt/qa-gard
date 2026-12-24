@@ -9,6 +9,7 @@ import type {
 	JobStatus,
 	Project,
 	ProjectFiles,
+	Spend,
 	SuiteRun,
 } from '@qa-gard/core';
 
@@ -98,6 +99,7 @@ export const api = (fetcher: Fetch = fetch) => ({
 		list: () => call<Project[]>(fetcher, '/projects'),
 		add: (path: string) => call<Project>(fetcher, '/projects', post({ path })),
 		get: (id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
+		spend: (id: string) => call<Spend>(fetcher, `/projects/${id}/spend`),
 		remove: (id: string) => call<void>(fetcher, `/projects/${id}`, { method: 'DELETE' }),
 		scan: (id: string) => call<Job>(fetcher, `/projects/${id}/scan`, post()),
 		explore: (id: string) => call<Job>(fetcher, `/projects/${id}/explore`, post()),

@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type Fault, message, type OracleResult } from '@qa-gard/core';
 import type { BrowserContext, Page } from 'playwright';
+import { watchAnnouncements } from './announced.js';
 
 const pathOf = (url: string) => {
 	try {
@@ -11,10 +12,14 @@ const pathOf = (url: string) => {
 	}
 };
 
+/** How many announcements are kept of one step. */
+const announcedPerStep = 20;
+
 /**
  * What a run does to the browser's surroundings and what it notices there, apart from the
  * model: the faults of a break attempt (a slow network, failing requests, no network), and
- * the generic oracles (a 5xx answer, an uncaught error, a blank page, an endless spinner).
+ * the generic oracles (a 5xx answer, an uncaught error, a blank page, an endless spinner). It
+ * also keeps what the app announced during each step, as such a message may close by itself.
  */
 export class Environment {
 	#context: BrowserContext;
@@ -23,6 +28,9 @@ export class Environment {
 	#active: Fault[] = [];
 	#serverErrors: string[] = [];
 	#pageErrors: string[] = [];
+	/** The step that is running: null before the first one, and what the app says then is not the test's. */
+	#step: string | null = null;
+	#announced: { step: string; text: string }[] = [];
 
 	private constructor(context: BrowserContext, page: Page, faults: Fault[]) {
 		this.#context = context;
@@ -38,6 +46,11 @@ export class Environment {
 			}
 		});
 		page.on('pageerror', (error) => environment.#pageErrors.push(error.message.split('\n')[0] ?? ''));
+		// the app under test can call this with anything: what it keeps is bounded, and read as the page's words
+		await context.exposeBinding('__qaGardAnnounced', (_source, text: unknown) => {
+			if (environment.#step !== null && typeof text === 'string') environment.#keep(environment.#step, text);
+		});
+		await context.addInitScript(watchAnnouncements, '__qaGardAnnounced');
 		if (faults.length) {
 			// registered after the driver's own route, so it is asked first; what it lets through falls back to that one
 			await context.route('**/*', async (route) => {
@@ -55,8 +68,29 @@ export class Environment {
 		return environment;
 	}
 
+	/**
+	 * Keeps what was announced during a step. A counter or a progress line would push out the
+	 * message that matters, so a text that only differs in its numbers from the one before
+	 * takes its place, and each step has a limit of its own.
+	 */
+	#keep(step: string, said: string) {
+		const text = said.slice(0, 300);
+		const ofStep = this.#announced.filter((seen) => seen.step === step);
+		if (ofStep.some((seen) => seen.text === text)) return;
+		const shape = (words: string) => words.replace(/\d+/g, '0');
+		const last = ofStep.at(-1);
+		if (last && shape(last.text) === shape(text)) {
+			last.text = text;
+			return;
+		}
+		this.#announced.push({ step, text });
+		const oldest = ofStep.length >= announcedPerStep ? ofStep[0] : undefined;
+		if (oldest) this.#announced.splice(this.#announced.indexOf(oldest), 1);
+	}
+
 	/** Switches on the faults that start at this step; `null` is the start of the run. */
 	async at(stepId: string | null) {
+		this.#step = stepId;
 		for (const fault of this.#faults) {
 			if ((fault.from ?? null) !== stepId || this.#active.includes(fault)) continue;
 			this.#active.push(fault);
@@ -79,9 +113,16 @@ export class Environment {
 
 	/** Ends every fault: the checks look at what the app made of it, with the network back. */
 	async lift() {
+		// the steps are over: what the app says while it is checked, or as the network returns, is not theirs
+		this.#step = null;
 		if (this.#active.some((fault) => fault.kind === 'offline')) await this.#context.setOffline(false).catch(() => {});
 		this.#active = [];
 		this.#faults = [];
+	}
+
+	/** What the app announced during the steps, in order. */
+	announced() {
+		return this.#announced.map((seen) => `during step "${seen.step}": ${JSON.stringify(seen.text)}`);
 	}
 
 	/** The server errors and uncaught page errors seen so far, one per line. */

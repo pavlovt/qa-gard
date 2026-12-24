@@ -38,15 +38,15 @@
 	ModeWatcher
 	TooltipProvider delayDuration={150} {
 		header class="border-b" {
-			div class="mx-auto flex h-14 max-w-5xl items-center gap-6 px-6" {
-				a href={resolve('/')} class="font-semibold tracking-tight" 'qa-gard'
+			div class="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-2" {
+				a href={resolve('/')} class="font-semibold tracking-tight whitespace-nowrap" 'qa-gard'
 				nav class="flex grow gap-4 text-sm text-muted-foreground" {
 					if user || !data.session?.required {
 						a href={resolve('/')} class="hover:text-foreground" '{m.nav_projects()}'
 					}
 				}
 				if user {
-					a href={resolve('/account')} class="text-sm text-muted-foreground hover:text-foreground" '{user.email}'
+					a href={resolve('/account')} class="max-w-48 truncate text-sm text-muted-foreground hover:text-foreground" '{user.email}'
 					Button variant=outline size=sm onclick={signOut} '{m.sign_out()}'
 				}
 				select aria-label={m.language()} class={pick} value={getLocale()} onchange={(event) => setLocale(event.currentTarget.value as Locale)} {

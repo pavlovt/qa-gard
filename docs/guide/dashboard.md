@@ -24,9 +24,12 @@ repository is not touched.
   and its data. The page stays and follows: how many are done, then how many passed. A flow
   whose test account is missing is not run, and the page says why. To end the suite early,
   stop the run that is going: the flows after it are then not run. The button is off while
-  any job of the project is running.
+  any job of the project is running. One set of runs at a time works on an app, the suite or
+  the break attempts on a flow, since two would spoil each other's data.
 - **Test accounts** appear when `config.yml` has roles that log in: one form per role.
   See [Logging in](login.md).
+- **Spend** is what the project's calls to a model cost, in all, today and by day, drafting
+  included, at list prices.
 - **Latest jobs** are the last fifty, newest first, each with the executor that ran it.
 
 ## A job
@@ -41,7 +44,8 @@ The page follows the job live.
   four generic checks, marked **Always**.
 - **Cost** is what the job has cost so far at list prices, with the tokens per model and
   how many of them came from the prompt cache. See [Cost](cost.md).
-- **Events** is the raw record, in order.
+- **Events** is the raw record, in order, with each thing the model did in the browser: what
+  to read when a step gave up.
 
 ### Pause, resume, stop
 

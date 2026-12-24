@@ -60,6 +60,8 @@ const flow = {
 	steps: [{ id: 'click-login', do: 'Click "Log in"' }],
 	checks: [{ id: 'on-login', expect: 'The address ends with /login' }],
 };
+/** What the model sends: the flow, and the check behind each thing its goal says. */
+const proposed = { ...flow, claims: [{ claim: flow.goal, check: flow.checks[0]?.id }] };
 
 test('an exploration reads the app, records facts with the page they were seen on, and proposes valid flows', async () => {
 	const { client, seen } = scripted([
@@ -75,9 +77,9 @@ test('an exploration reads the app, records facts with the page they were seen o
 				input: { id: 'home-title', topic: 'routes', fact: 'The home page is titled Shop.', page: '/' },
 			},
 			{ name: 'record_fact', input: { id: 'Bad Id', topic: 'login', fact: 'x', page: '/' } },
-			{ name: 'propose_flow', input: { ...flow, id: 'taken' } },
-			{ name: 'propose_flow', input: { ...flow, steps: [] } },
-			{ name: 'propose_flow', input: flow },
+			{ name: 'propose_flow', input: { ...proposed, id: 'taken' } },
+			{ name: 'propose_flow', input: { ...proposed, steps: [] } },
+			{ name: 'propose_flow', input: proposed },
 		],
 		[{ name: 'finish', input: { summary: 'Looked at the home page.' } }],
 	]);

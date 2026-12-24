@@ -136,6 +136,14 @@ the password is lost, an owner makes a link for a new one on **Account**; an own
 nobody to ask runs `pnpm reset-password <email>` on the server
 ([Signing in](sign-in.md#a-lost-password)).
 
+## "This server does not answer to the name …"
+
+The address was opened under a name qa-gard does not know. Set `QA_GARD_ORIGIN` to the
+address people use, such as `https://qa.example.com`, and restart the server. A proxy or
+another container may send a name of its own in the `Host` header: add it to
+`QA_GARD_ALLOWED_HOSTS`. `localhost`,
+an IP address and the machine's own name need no setting.
+
 ## "The request came from another site and was refused"
 
 The server refuses a request that changes something unless it comes from the dashboard's

@@ -69,6 +69,8 @@ const draft = {
 	],
 	why: 'A list with doubles is wrong data.',
 };
+/** What the model sends: the draft, and the check behind each thing its goal says. */
+const sent = { ...draft, claims: [{ claim: 'The same item cannot be on the list twice', check: 'once' }] };
 const drafted = {
 	...draft,
 	needs: [],
@@ -96,8 +98,8 @@ const run = async <T>(
 
 test('a draft from a goal is told the facts and the flows, and keeps which checks are guesses', async () => {
 	const { client, seen } = scripted([
-		[{ name: 'save_flow', input: { ...draft, id: 'add-item' } }],
-		[{ name: 'save_flow', input: draft }],
+		[{ name: 'save_flow', input: { ...sent, id: 'add-item' } }],
+		[{ name: 'save_flow', input: sent }],
 	]);
 	const { status, result } = await run((task) =>
 		draftFlow({ goal: 'An item cannot be added twice', facts, flows: [existing], model: 'm', client }, task),
@@ -125,9 +127,9 @@ test('a proposal lists goals, drafts flows for them, asks what is unclear, and k
 			},
 		],
 		[
-			{ name: 'propose_flow', input: { ...draft, goal_id: 'no-doubles' } },
-			{ name: 'propose_flow', input: { ...draft, id: 'rejected-before' } },
-			{ name: 'propose_flow', input: { ...draft, id: 'second' } },
+			{ name: 'propose_flow', input: { ...sent, goal_id: 'no-doubles' } },
+			{ name: 'propose_flow', input: { ...sent, id: 'rejected-before' } },
+			{ name: 'propose_flow', input: { ...sent, id: 'second' } },
 			{
 				name: 'ask',
 				input: { id: 'case', topic: 'forms', question: 'Is Milk the same as milk?', why: 'It decides a check.' },
@@ -190,4 +192,18 @@ test('a proposal from a change flags accepted flows and never one that does not 
 	expect(seen[1]).toContain('ERROR There is no flow with the id nope');
 	expect(result?.review).toEqual([{ flow: 'add-item', why: 'The Item field was renamed to Product.' }]);
 	expect(result?.goals).toEqual([]);
+});
+
+test('a draft whose goal says more than its checks test is not saved', async () => {
+	const { client, seen } = scripted([
+		[{ name: 'save_flow', input: draft }],
+		[{ name: 'save_flow', input: { ...sent, claims: [{ claim: 'A warning is shown', check: 'warned' }] } }],
+		[{ name: 'save_flow', input: sent }],
+	]);
+	const { result } = await run((task) =>
+		draftFlow({ goal: 'An item cannot be added twice', facts, flows: [], model: 'm', client }, task),
+	);
+	expect(seen[1]).toContain('list what the goal says happens');
+	expect(seen[2]).toContain('no check tests "A warning is shown"');
+	expect(result).toEqual(drafted);
 });

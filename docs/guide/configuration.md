@@ -89,6 +89,7 @@ Set these in the environment, or in `apps/server/.env` (see `.env.example` besid
 | `QA_GARD_AUTH` | `on` | `on`: people sign in. `off`: no login, only on this machine. See [Signing in](sign-in.md). |
 | `QA_GARD_DASHBOARD` | `apps/dashboard/build` | The folder of the built dashboard to serve, as a full path, or `off`. Without a build only the API is served; `pnpm start` builds one. `pnpm dev` leaves it to Vite. |
 | `QA_GARD_HOST` | `127.0.0.1` | The address the server listens on. Another one needs `QA_GARD_AUTH=on`. |
-| `QA_GARD_ORIGIN` | none | The address people open the dashboard at, when a proxy changes the `Host` header. |
+| `QA_GARD_ORIGIN` | none | The address people open the dashboard at. Needed when that is a name of your own, or a proxy changes the `Host` header. |
+| `QA_GARD_ALLOWED_HOSTS` | none | More names the server answers to, separated by commas and without ports: the one a proxy or another container puts in the `Host` header. |
 | `PORT` | `4310` | The server's port. The dashboard's development server expects this one. |
 | `QA_GARD_DEMO_DELAY` | `1500` | How long the demo executor waits per step, in milliseconds. |

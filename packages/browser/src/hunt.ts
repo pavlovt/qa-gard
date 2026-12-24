@@ -205,6 +205,7 @@ ${options.login ? `The browser is logged in as "${options.login.role}".` : 'The 
 			signal: task.signal,
 			onUsage: options.onUsage,
 			beforeTurn: task.checkpoint,
+			onAction: (action) => task.emit({ type: 'action', action }),
 			onText: (text) =>
 				task.emit({ type: 'log', message: message('model_said', { text: redact(text).slice(0, 500) }) }),
 			onTool: (name, raw) => {

@@ -13,6 +13,7 @@ import {
 	type JobEvent,
 	type JobEventData,
 	type JobStatus,
+	type Spend,
 	type SuiteRun,
 	loginRoles,
 	message,
@@ -49,6 +50,17 @@ type Row = {
 	draft: number;
 	variant_id: string | null;
 };
+/** A moment as the date it falls on here, `2026-12-24`. */
+const dayOf = (at: Date) =>
+	`${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+
+/** One app under the names this machine has, and whatever the path: its data is the same. */
+const appKey = (baseUrl: string) => {
+	const { protocol, hostname, port } = new URL(baseUrl);
+	const host = ['127.0.0.1', '[::1]'].includes(hostname) ? 'localhost' : hostname;
+	return `${protocol}//${host}:${port}`;
+};
+
 /** How many runs of the suite are remembered. */
 const keptSuites = 50;
 
@@ -104,6 +116,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private closing = false;
 	/** The runs of the suite, newest last. Only the last ones are kept: each is small, and none is needed for long. */
 	private suites = new Map<string, SuiteRun>();
+	/** The apps a set of runs is working on, by their address: two sets would spoil each other's data. */
+	private busy = new Set<string>();
 
 	/** A job that a previous process left unfinished has no browser any more: it cannot go on. */
 	onApplicationBootstrap() {
@@ -152,12 +166,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.projects.get(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
-		const flow = files.flows.find((f) => f.id === flowId);
-		if (!flow)
-			throw notFound('flow_not_found', `${project.name} has no flow '${flowId}'`, {
-				project: project.name,
-				flow: flowId,
-			});
+		const flow = this.flow(project, files, flowId);
 
 		const login = this.accounts.login(project, config, flow.role);
 		return this.start('run', projectId, { flow }, (id, emit) => {
@@ -231,12 +240,19 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	/** The flow of the suite with this id, or a refusal. */
 	private flow(project: Project, files: ProjectFiles, flowId: string): Flow {
 		const flow = files.flows.find((f) => f.id === flowId);
-		if (!flow)
-			throw notFound('flow_not_found', `${project.name} has no flow '${flowId}'`, {
-				project: project.name,
-				flow: flowId,
+		if (flow) return flow;
+		// a file of that name that could not be read is why there is no flow: say what is wrong with it
+		const broken = files.flowErrors.find((error) => error.file.replace(/\.ya?ml$/, '') === flowId);
+		if (broken) {
+			throw badRequest('flow_file_invalid', `${broken.file} cannot be read: ${broken.error}`, {
+				file: broken.file,
+				detail: broken.error,
 			});
-		return flow;
+		}
+		throw notFound('flow_not_found', `${project.name} has no flow '${flowId}'`, {
+			project: project.name,
+			flow: flowId,
+		});
 	}
 
 	/** Starts the job that writes break attempts on a flow: variants for the cells of the strategy table. */
@@ -245,6 +261,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const files = this.projects.files(project);
 		const flow = this.flow(project, files, flowId);
 		const existing = this.projects.breaks(project, flowId);
+		// attempts cannot be run outside a test environment, so none are paid for there
+		this.testEnvironment(this.config(project, files));
 		this.needModel();
 		const model = files.config?.models.draft ?? Models.parse({}).draft;
 		return this.start('breaks', projectId, { flow }, (_id, emit) => ({
@@ -276,11 +294,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		const flow = this.flow(project, files, flowId);
-		if (!isTestEnvironment(config)) {
-			throw badRequest('not_test_environment', `${config.baseUrl} is not marked as a test environment`, {
-				url: config.baseUrl,
-			});
-		}
+		this.testEnvironment(config);
 		this.needModel();
 		const login = this.accounts.login(project, config, flow.role);
 		return this.start('hunt', projectId, { flow }, (_id, emit) => ({
@@ -327,11 +341,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				variant: variantId,
 			});
 		}
-		if (!isTestEnvironment(config)) {
-			throw badRequest('not_test_environment', `${config.baseUrl} is not marked as a test environment`, {
-				url: config.baseUrl,
-			});
-		}
+		this.testEnvironment(config);
 		const flow = variantFlow(base, variant);
 		const login = this.accounts.login(project, config, flow.role);
 		return this.start('run', projectId, { flow, variantId }, (id, emit) => {
@@ -345,26 +355,25 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		});
 	}
 
-	/** Starts every break attempt on a flow, one after the other, and returns how many there are. */
+	/**
+	 * Starts every break attempt on a flow, one after the other. The set is followed like a
+	 * run of the suite, with the ids of the variants where that one has the ids of flows.
+	 */
 	startVariants(projectId: string, flowId: string) {
 		const project = this.projects.get(projectId);
 		const variants = this.projects.breaks(project, flowId)?.variants ?? [];
-		// the first is started here, so that what stands in the way is said at once
-		const [first, ...rest] = variants;
-		if (!first) return { started: 0, first: null };
-		const job = this.startVariant(projectId, flowId, first.id);
-		void (async () => {
-			await this.live.get(job.id)?.done;
-			for (const variant of rest) {
-				if (this.closing) return;
-				try {
-					await this.live.get(this.startVariant(projectId, flowId, variant.id).id)?.done;
-				} catch {
-					// the flow or the variant is gone since: the rest still runs
-				}
-			}
-		})();
-		return { started: variants.length, first: job };
+		if (!variants.length) return { started: 0, first: null, set: null };
+		const config = this.config(project, this.projects.files(project));
+		const set = this.startSet(
+			projectId,
+			config,
+			variants.map((variant) => variant.id),
+			(id) => this.startVariant(projectId, flowId, id),
+			// the first is started here, so that what stands in the way is said at once
+			true,
+		);
+		const first = set.jobs[set.flows[0] as string] as string;
+		return { started: variants.length, first: this.get(first), set: set.id };
 	}
 
 	/**
@@ -376,34 +385,65 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	startSuite(projectId: string, flowIds?: string[]): SuiteRun {
 		const project = this.projects.get(projectId);
 		const files = this.projects.files(project);
-		this.config(project, files);
+		const config = this.config(project, files);
 		const flows = flowIds?.length ? [...new Set(flowIds)] : files.flows.map((flow) => flow.id);
-		for (const id of flows) this.flow(project, files, id);
+		for (const id of flowIds ?? []) this.flow(project, files, id);
+		return this.startSet(projectId, config, flows, (id) => this.startRun(projectId, id));
+	}
 
-		const suite: SuiteRun = { id: randomUUID(), projectId, flows, jobs: {}, skipped: {}, finished: false };
+	/**
+	 * Runs one job after the other in the background. Up to the first wait this runs here, so
+	 * the answer already has the first job. `firstOrFail`: what stands in the way of the first
+	 * is thrown, and nothing is started.
+	 */
+	private startSet(
+		projectId: string,
+		config: ProjectConfig,
+		ids: string[],
+		startOne: (id: string) => Job,
+		firstOrFail = false,
+	): SuiteRun {
+		const app = appKey(config.baseUrl);
+		if (this.busy.has(app)) {
+			throw conflict('suite_running', `A set of runs is already working on ${config.baseUrl}`, {
+				url: config.baseUrl,
+			});
+		}
+		const suite: SuiteRun = { id: randomUUID(), projectId, flows: ids, jobs: {}, skipped: {}, finished: false };
+		let first: Job | undefined;
+		if (firstOrFail && ids[0] !== undefined) {
+			first = startOne(ids[0]);
+			suite.jobs[ids[0]] = first.id;
+		}
+		this.busy.add(app);
 		this.suites.set(suite.id, suite);
 		for (const old of [...this.suites.keys()].slice(0, -keptSuites)) this.suites.delete(old);
-		// up to its first wait this runs here, so the answer already has the first job
 		void (async () => {
-			for (const id of flows) {
-				if (this.closing) break;
-				let job: Job;
-				try {
-					job = this.startRun(projectId, id);
-				} catch (error) {
-					suite.skipped[id] =
-						error instanceof HttpException
-							? (error.detail ?? error.message)
-							: error instanceof Error
-								? error.message
-								: String(error);
-					continue;
+			try {
+				for (const id of ids) {
+					if (this.closing) break;
+					let job = suite.jobs[id];
+					if (job === undefined) {
+						try {
+							job = startOne(id).id;
+						} catch (error) {
+							suite.skipped[id] =
+								error instanceof HttpException
+									? (error.detail ?? error.message)
+									: error instanceof Error
+										? error.message
+										: String(error);
+							continue;
+						}
+						suite.jobs[id] = job;
+					}
+					await this.live.get(job)?.done;
+					if (this.get(job).status === 'stopped') break;
 				}
-				suite.jobs[id] = job.id;
-				await this.live.get(job.id)?.done;
-				if (this.get(job.id).status === 'stopped') break;
+			} finally {
+				this.busy.delete(app);
+				suite.finished = true;
 			}
-			suite.finished = true;
 		})();
 		return suite;
 	}
@@ -464,11 +504,48 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				flows: [...files.flows, ...files.drafts],
 				language: files.config?.language ?? 'en',
 				model,
-				onUsage: (used) => usage.push(used),
+				// kept as it happens: a draft that fails has been paid for too
+				onUsage: (used) => {
+					usage.push(used);
+					this.sql
+						.prepare('insert into model_calls (project_id, at, data) values (?, ?, ?)')
+						.run(project.id, new Date().toISOString(), JSON.stringify(used));
+				},
 			},
 			{ signal, emit: () => {}, checkpoint: async () => {} },
 		);
 		return { flow, cost: totalCost(usage) };
+	}
+
+	/**
+	 * What the project's calls to a model cost, in all and on each day, every job and every
+	 * draft included. A day is one of the machine the server runs on. A cost is null when a
+	 * model in it has no known price.
+	 */
+	spend(projectId: string): Spend {
+		this.projects.get(projectId);
+		const rows = this.sql
+			.prepare(
+				`select e.at as at, e.data as data from job_events e join jobs j on j.id = e.job_id
+				where j.project_id = ? and json_extract(e.data, '$.type') = 'usage'
+				union all select at, data from model_calls where project_id = ?`,
+			)
+			.all(projectId, projectId) as { at: string; data: string }[];
+		const days = new Map<string, Usage[]>();
+		const all: Usage[] = [];
+		for (const row of rows) {
+			const usage = JSON.parse(row.data) as Usage;
+			const day = dayOf(new Date(row.at));
+			days.set(day, [...(days.get(day) ?? []), usage]);
+			all.push(usage);
+		}
+		return {
+			total: totalCost(all),
+			today: totalCost(days.get(dayOf(new Date())) ?? []),
+			days: [...days]
+				.sort(([a], [b]) => b.localeCompare(a))
+				.map(([day, usages]) => ({ day, cost: totalCost(usages) })),
+		};
 	}
 
 	/**
@@ -578,6 +655,14 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		throw files.configError
 			? badRequest('config_invalid', files.configError, { detail: files.configError })
 			: badRequest('config_missing', `${project.name} has no .qa-gard/config.yml yet`, { project: project.name });
+	}
+
+	private testEnvironment(config: ProjectConfig) {
+		if (!isTestEnvironment(config)) {
+			throw badRequest('not_test_environment', `${config.baseUrl} is not marked as a test environment`, {
+				url: config.baseUrl,
+			});
+		}
 	}
 
 	private needModel() {

@@ -125,7 +125,10 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 			hunt: (id: string, flow: string, turns: number) =>
 				call<Job>(`/projects/${id}/flows/${flow}/breaks/hunt`, post({ turns })),
 			runBreaks: (id: string, flow: string) =>
-				call<{ started: number; first: Job | null }>(`/projects/${id}/flows/${flow}/breaks/runs`, post()),
+				call<{ started: number; first: Job | null; set: string | null }>(
+					`/projects/${id}/flows/${flow}/breaks/runs`,
+					post(),
+				),
 			runVariant: (id: string, flow: string, variant: string) =>
 				call<Job>(`/projects/${id}/flows/${flow}/breaks/${variant}/runs`, post()),
 		},
