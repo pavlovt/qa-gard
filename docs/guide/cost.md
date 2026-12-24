@@ -39,8 +39,9 @@ drafting of flows.
 
 ## A spending limit
 
-A project can have a limit for a set of runs: **Run all**, or all break attempts on a flow.
-That is what runs while you are not looking. Set it on the project page, in US dollars at list
+A project can have a limit for a set of runs: **Run all**, **Run 3 times**, all break attempts
+on a flow, or a start by the [schedule](automation.md). That is what runs while you are not
+looking. A schedule is refused without one. Set it on the project page, in US dollars at list
 prices (only an owner may); empty means no limit. A set keeps the limit it started with.
 
 The cost is counted after every call to a model. When the set has spent the limit, the run

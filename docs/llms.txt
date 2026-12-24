@@ -19,6 +19,7 @@
 - [Measuring](guide/measuring.md): seeded bugs, false passes and false fails, `.qa-gard/measure.yml`
 - [Running in CI](guide/ci.md): `pnpm suite`, exit codes, options, the Markdown report, a GitHub Actions workflow that comments on a pull request
 - [Driving qa-gard from a model](guide/mcp.md): the MCP server for Claude Code and Claude Desktop, `pnpm mcp`, the token of `pnpm mcp-token`, the tools, what stays with a person
+- [Running by itself](guide/automation.md): the schedule that starts the suite at a time of day (needs a spending limit), the notification POSTed when a set of runs did not pass, its JSON body, `PATCH /api/projects/<id>` with `schedule` and `notify`
 - [Cost](guide/cost.md): what a run costs, per model, and how to make it cheaper
 - [Signing in](guide/sign-in.md): accounts of qa-gard itself, the owner and member roles, invite links, two-factor login, `pnpm reset-password`, `QA_GARD_AUTH`, `QA_GARD_HOST`
 - [Secrets](guide/secrets.md): what is never committed

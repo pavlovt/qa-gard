@@ -13,9 +13,10 @@
 11. [The dashboard](dashboard.md): each screen; pause, resume and stop.
 12. [Measuring](measuring.md): seeded bugs, false passes and false fails.
 13. [Running in CI](ci.md): one command, exit codes, a report for a pull request.
-14. [Driving qa-gard from a model](mcp.md): the MCP server, its token, what a model can and cannot do.
-15. [Cost](cost.md): what a run costs, and how to make it cheaper.
-16. [Signing in](sign-in.md): accounts of qa-gard itself, invites, two-factor login.
-17. [Secrets](secrets.md): what is never committed.
-18. [Security](security.md): what a run may do, and what the model sees.
-19. [Troubleshooting](troubleshooting.md): what each error means.
+14. [Running by itself](automation.md): a schedule for the suite, and a notification when a set did not pass.
+15. [Driving qa-gard from a model](mcp.md): the MCP server, its token, what a model can and cannot do.
+16. [Cost](cost.md): what a run costs, and how to make it cheaper.
+17. [Signing in](sign-in.md): accounts of qa-gard itself, invites, two-factor login.
+18. [Secrets](secrets.md): what is never committed.
+19. [Security](security.md): what a run may do, and what the model sees.
+20. [Troubleshooting](troubleshooting.md): what each error means.

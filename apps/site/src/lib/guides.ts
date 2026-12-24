@@ -24,6 +24,7 @@ export const order = [
 	'dashboard',
 	'measuring',
 	'ci',
+	'automation',
 	'mcp',
 	'cost',
 	'sign-in',

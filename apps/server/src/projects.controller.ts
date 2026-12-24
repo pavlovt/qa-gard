@@ -12,12 +12,14 @@ import {
 	Roles,
 } from 'hinojs';
 import type { Context } from 'hono';
-import { Device } from '@qa-gard/core';
+import { Device, Notify, Schedule } from '@qa-gard/core';
 import { z } from 'zod';
 import { AccountService } from './accounts.service.js';
 import { CurrentUser } from './auth.js';
 import { GroupService } from './groups.service.js';
+import { AutomationService } from './automation.service.js';
 import { JobService } from './jobs.service.js';
+import { badRequest } from './problems.js';
 import { ProjectService } from './projects.service.js';
 
 const byId = { params: z.object({ id: z.uuid() }) };
@@ -30,6 +32,9 @@ const change = {
 	body: z.object({
 		limit: z.number().positive().max(1_000_000).nullable().optional(),
 		description: description.optional(),
+		// when the suite starts by itself, and where the end of a set is told
+		schedule: Schedule.nullable().optional(),
+		notify: Notify.nullable().optional(),
 	}),
 };
 const appEnv = { ...byId, body: z.object({ text: z.string().max(65_536) }) };
@@ -78,6 +83,7 @@ const tryOn = { ...draft, ...onDevice };
 export class ProjectController {
 	private projects = inject(ProjectService);
 	private jobs = inject(JobService);
+	private automation = inject(AutomationService);
 	private accounts = inject(AccountService);
 	private groups = inject(GroupService);
 
@@ -120,13 +126,19 @@ export class ProjectController {
 	@Roles('owner')
 	@Patch(':id', change)
 	change({ params, body }: Input<typeof change>) {
+		// a schedule spends with nobody watching: its limit cannot be taken away from under it
+		if (body.limit === null && body.schedule !== null && this.automation.of(params.id).schedule) {
+			throw badRequest('schedule_needs_limit', 'The schedule of this project needs the spending limit');
+		}
 		if (body.limit !== undefined) this.projects.setLimit(params.id, body.limit);
 		if (body.description !== undefined) this.projects.setDescription(params.id, body.description);
+		if (body.schedule !== undefined) this.automation.setSchedule(params.id, body.schedule);
+		if (body.notify !== undefined) this.automation.setNotify(params.id, body.notify);
 		return this.withLimit(params.id);
 	}
 
 	private withLimit(id: string) {
-		return { ...this.projects.get(id), limit: this.projects.limit(id) };
+		return { ...this.projects.get(id), limit: this.projects.limit(id), automation: this.automation.of(id) };
 	}
 
 	/** The names of the variables of a git project's app. Their values are never given out. */

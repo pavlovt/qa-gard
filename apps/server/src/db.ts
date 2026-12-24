@@ -96,6 +96,12 @@ export class Database implements OnApplicationShutdown {
 			['branch_flows', 'integer not null default 1'],
 			// of a git project: the environment of its app, as KEY=VALUE lines
 			['app_env', 'text'],
+			// what runs by itself: when the suite starts, how the last such start went, where the end
+			// of a set is told, and how the last telling went. Each is JSON.
+			['schedule', 'text'],
+			['schedule_last', 'text'],
+			['notify', 'text'],
+			['notify_last', 'text'],
 		] as const) {
 			if (!project.includes(name)) this.sql.exec(`alter table projects add column ${name} ${type}`);
 		}

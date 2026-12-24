@@ -46,6 +46,8 @@ export type SuiteRun = {
 	id: string;
 	projectId: string;
 	kind: 'flows' | 'breaks' | 'repeat';
+	/** The schedule of the project started it, not a person. */
+	scheduled?: boolean;
 	/** The flow whose break attempts a `breaks` set runs, or that a `repeat` set runs again and again. */
 	flow?: string;
 	createdAt: string;

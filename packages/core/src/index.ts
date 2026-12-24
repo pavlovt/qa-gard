@@ -16,6 +16,7 @@ export {
 	Step,
 	writeFlow,
 } from './flow.js';
+export { type Automation, dayOf, isDue, type Notice, Notify, type Outcome, Schedule, scheduleWindow } from './automation.js';
 export { type KeptSession, KeptSessions } from './session.js';
 export type {
 	FlowHistory,

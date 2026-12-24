@@ -18,6 +18,7 @@ export const messageCodes = [
 	'app_address_taken',
 	'setup_failed',
 	'setup_timeout',
+	'schedule_needs_limit',
 	'reset_running',
 	'reset_failed',
 	'reset_timeout',

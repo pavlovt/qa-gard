@@ -48,6 +48,7 @@ import {
 import { AppPool, type AppStart, appStart, type Reset, resetOf, runReset } from '@qa-gard/core/app';
 import { inboxes } from '@qa-gard/core/inbox';
 import { HttpException, Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
+import { AutomationService, Clock } from './automation.service.js';
 import { Database } from './db.js';
 import { AccountService } from './accounts.service.js';
 import { Agents, Executors } from './executors.js';
@@ -79,6 +80,9 @@ const appKey = (baseUrl: string) => {
 	const host = ['127.0.0.1', '[::1]'].includes(hostname) ? 'localhost' : hostname;
 	return `${protocol}//${host}:${port}`;
 };
+
+/** How often the schedules are looked at, in milliseconds. */
+const SCHEDULE_LOOK = 30_000;
 
 /** How many sets of runs of a project are remembered. */
 const keptSuites = 50;
@@ -153,6 +157,10 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private agents = inject(Agents);
 	private accounts = inject(AccountService);
 	private groups = inject(GroupService);
+	private automation = inject(AutomationService);
+	private clock = inject(Clock);
+	/** Ends the look at the schedules. */
+	private unwatch = () => {};
 	private live = new Map<string, Live>();
 	// PORT is where qa-gard itself listens: an app that took it from here would ask for the same
 	private apps = new AppPool({ drop: ['PORT'] });
@@ -180,10 +188,31 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const run = JSON.parse(data) as SuiteRun;
 			this.save({ ...run, finished: true, paused: false, ended: run.ended ?? 'interrupted' });
 		}
+		this.unwatch = this.clock.every(SCHEDULE_LOOK, () => this.runSchedules());
+	}
+
+	/**
+	 * Starts the suite of every project whose schedule says so at this moment. A start that
+	 * is refused is kept with the project, for its page to show. One that is refused because a
+	 * set is running already on the app is tried again while its hour lasts.
+	 */
+	runSchedules(now = this.clock.now()) {
+		if (this.closing) return;
+		for (const { id, schedule } of this.automation.due(now)) {
+			try {
+				this.startSuite(id, undefined, schedule.devices, true);
+				this.automation.started(id, now, { ok: true });
+			} catch (error) {
+				const detail = error instanceof HttpException ? (error.detail ?? error.message) : String(error);
+				const again = error instanceof HttpException && error.status === 409;
+				this.automation.started(id, now, { ok: false, detail, again });
+			}
+		}
 	}
 
 	async onApplicationShutdown() {
 		this.closing = true;
+		this.unwatch();
 		for (const set of this.sets.values()) set.control.stop();
 		for (const job of this.live.values()) job.control.stop();
 		// the loops of the sets write how they ended: the database must still be open
@@ -463,7 +492,12 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * A flow group is prepared first, as a job of the set. Before it was ever prepared it has
 	 * no config and no flows: what stands in the way is then found after that, and ends the set.
 	 */
-	startSuite(projectId: string, flowIds?: string[], devices: readonly Device[] = ['desktop']): SuiteRun {
+	startSuite(
+		projectId: string,
+		flowIds?: string[],
+		devices: readonly Device[] = ['desktop'],
+		scheduled = false,
+	): SuiteRun {
 		const found = this.projects.get(projectId);
 		const group = found.parentId !== undefined;
 		const project = group ? found : this.ready(projectId);
@@ -482,7 +516,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		};
 		return this.startSet(
 			project,
-			{ kind: 'flows' },
+			{ kind: 'flows', ...(scheduled ? { scheduled: true } : {}) },
 			(entry, watch, sessions) => {
 				const { flow, device } = splitEntry(entry);
 				return this.startRun(projectId, flow, watch, device, sessions);
@@ -610,7 +644,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 */
 	private startSet(
 		project: Project,
-		of: { kind: SuiteRun['kind']; flow?: string },
+		of: { kind: SuiteRun['kind']; flow?: string; scheduled?: boolean },
 		startOne: (id: string, watch: Watch, sessions: KeptSessions) => Job,
 		{ plan, later, firstOrFail = false }: { plan: Plan | null; later?: () => Plan; firstOrFail?: boolean },
 	): SuiteRun {
@@ -701,6 +735,11 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				this.save(run);
 				if (app) this.busy.delete(app);
 				this.sets.delete(run.id);
+				// a server that is closing tells nobody: nothing ended by itself
+				if (!this.closing) {
+					const jobs = Object.values(run.jobs).map((id) => this.get(id));
+					void this.automation.notify(project, run, jobs);
+				}
 			}
 		})();
 		return run;

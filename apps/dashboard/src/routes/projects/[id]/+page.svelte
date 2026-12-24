@@ -6,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.js';
 	import Accounts from '#lib/components/Accounts.svelte';
+	import Automation from '#lib/components/Automation.svelte';
 	import GitProject from '#lib/components/GitProject.svelte';
 	import GroupPanel from '#lib/components/GroupPanel.svelte';
 	import InfoTip from '#lib/components/InfoTip.svelte';
@@ -393,6 +394,7 @@
 				Button type=submit size=sm variant=outline '{m.save()}'
 				p id=set-limit-hint class="w-full text-muted-foreground" '{m.set_limit_hint()}'
 			}
+			Automation projectId={data.project.id} automation={data.project.automation} limit={savedLimit}
 		}
 		if suite {
 			div role=status class="mt-3 rounded-md border border-dashed p-3 text-sm" {

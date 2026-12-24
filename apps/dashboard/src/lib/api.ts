@@ -1,5 +1,6 @@
 import type { Device } from '@qa-gard/core/device';
 import type {
+	Automation,
 	FlowHistory,
 	AccountInfo,
 	Breaks,
@@ -42,7 +43,7 @@ const post = (body?: unknown): RequestInit => ({
 });
 
 /** A project with what a set of its runs may spend, in US dollars; null when there is no limit. */
-export type LimitedProject = Project & { limit: number | null };
+export type LimitedProject = Project & { limit: number | null; automation: Automation };
 export type ProjectDetails = {
 	project: LimitedProject;
 	files: ProjectFiles;
@@ -128,6 +129,9 @@ export const api = (fetcher: Fetch = fetch) => ({
 		/** Sets what a set of runs may spend; null for no limit. Only an owner may. */
 		setLimit: (id: string, limit: number | null) =>
 			call<LimitedProject>(fetcher, `/projects/${id}`, { ...post({ limit }), method: 'PATCH' }),
+		/** Sets when the suite starts by itself (`schedule`) or where the end of a set is told (`notify`); null takes it away. */
+		automate: (id: string, body: Record<string, unknown>) =>
+			call<LimitedProject>(fetcher, `/projects/${id}`, { ...post(body), method: 'PATCH' }),
 		remove: (id: string) => call<void>(fetcher, `/projects/${id}`, { method: 'DELETE' }),
 		scan: (id: string) => call<Job>(fetcher, `/projects/${id}/scan`, post()),
 		explore: (id: string) => call<Job>(fetcher, `/projects/${id}/explore`, post()),
