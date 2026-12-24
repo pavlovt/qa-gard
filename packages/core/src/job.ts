@@ -27,6 +27,26 @@ export type JobEventData =
 	/** What one call to a model used, to add up what a run cost. */
 	| ({ type: 'usage' } & Usage);
 
+/**
+ * A run of the suite: the flows of a project, one after the other. Each run in it is a job
+ * of its own; this says which. The server keeps it in memory, so it is gone after a restart.
+ */
+export type SuiteRun = {
+	id: string;
+	projectId: string;
+	/** The flows it runs, in order. */
+	flows: string[];
+	/** The job of each flow that was started, by the flow's id. */
+	jobs: Record<string, string>;
+	/** Why a flow could not be started, by the flow's id: a test account that is missing. */
+	skipped: Record<string, string>;
+	/**
+	 * Nothing more will be started and nothing is running. A flow that is then in neither
+	 * `jobs` nor `skipped` was not reached: a run before it was stopped, which ends the suite.
+	 */
+	finished: boolean;
+};
+
 export type JobEvent = JobEventData & {
 	/** 1, 2, 3… within the job, so a client can ask for what it has not seen. */
 	seq: number;

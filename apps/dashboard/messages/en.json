@@ -353,6 +353,7 @@
 	"msg_breaks_saved": "Wrote {variants} break attempts and marked {skipped} cells as not applicable.",
 	"msg_breaks_gave_up": "The model wrote no break attempt within its turns.",
 	"msg_variant_not_found": "There is no such break attempt.",
+	"msg_suite_not_found": "There is no such run of the suite. The server may have restarted since it began.",
 	"msg_not_test_environment": "Break attempts run only against a test environment, and {url} is not marked as one.",
 	"status_stuck": "could not be tried",
 	"hunt": "Free exploration",

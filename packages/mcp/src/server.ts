@@ -14,7 +14,7 @@ export const instructions = `qa-gard tests web apps: a flow (a goal, steps in pl
 
 The division of work: qa-gard finds and reports, you fix. A failed check is evidence of a bug in the tested app, so fix the app's code and run the flow again. Never make a run pass by changing the flow: do not weaken or remove a check, and do not remove \`guess\` from a check (a guess rests on the implementation alone; a person confirms it). When you believe a flow itself is wrong, say so to the user instead.
 
-The usual order for a repository: add_project, get_project, scan (once), then propose_flows or draft_flow and save_draft, try_draft, accept_draft, run_flow, fix the code, run_flow again. Jobs take minutes: a tool that starts one waits a while and then answers with \`finished: false\`; wait_for_job goes on waiting. Runs cost model calls on the server's API key, so run what you need, one flow at a time.`;
+The usual order for a repository: add_project, get_project, scan (once), then propose_flows or draft_flow and save_draft, try_draft, accept_draft, run_suite to see where things stand, fix the code, run_flow on the flow that failed, and run_suite once more at the end. Jobs take minutes: a tool that starts one waits a while and then answers with \`finished: false\`; wait_for_job goes on waiting. Runs cost model calls on the server's API key, so run what you need. Flows share the app and its data: never start a second run while one is going.`;
 
 const text = (value: unknown): CallToolResult => ({
 	content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],

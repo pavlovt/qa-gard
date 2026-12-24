@@ -31,6 +31,8 @@ const saveAccount = {
 		email: z.string().max(320).optional(),
 	}),
 };
+const suite = { ...byId, body: z.object({ flows: z.array(flowId).max(500).optional() }) };
+const suiteId = { params: z.object({ id: z.uuid(), suiteId: z.uuid() }) };
 const variant = { params: z.object({ id: z.uuid(), flowId, variantId: flowId }) };
 
 @Controller('projects')
@@ -193,6 +195,18 @@ export class ProjectController {
 	@HttpCode(204)
 	deleteVariant({ params }: Input<typeof variant>) {
 		this.projects.deleteVariant(this.projects.get(params.id), params.flowId, params.variantId);
+	}
+
+	/** Runs the suite: every flow, or the ones named, one after the other. */
+	@Post(':id/suites', suite)
+	runSuite({ params, body }: Input<typeof suite>) {
+		return this.jobs.startSuite(params.id, body.flows);
+	}
+
+	/** Where a run of the suite stands: the job of each flow that was started. */
+	@Get(':id/suites/:suiteId', suiteId)
+	suite({ params }: Input<typeof suiteId>) {
+		return this.jobs.suite(params.id, params.suiteId);
 	}
 
 	@Post(':id/flows/:flowId/runs', run)

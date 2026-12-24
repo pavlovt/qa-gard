@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { Flow, guesses, type Job } from '@qa-gard/core';
 import { z } from 'zod';
 import { ApiError, type Client } from './client.js';
-import { type JobReport, jobReport } from './report.js';
+import { type JobReport, jobReport, type SuiteReport, suiteReport } from './report.js';
 
 /** What a tool works with. A test gives a `sleep` that does not wait. */
 export type ToolContext = {
@@ -79,6 +79,29 @@ async function follow({ client, sleep, signal }: ToolContext, id: string, second
 		const { job, events } = await client.jobs.get(id);
 		const report = jobReport(job, events);
 		if (report.finished || report.waitingOnStep || Date.now() >= until || signal?.aborted) return report;
+		await pause(pollMs);
+	}
+}
+
+/** Where a run of the suite stands after waiting up to `seconds` for it to end. */
+async function followSuite(
+	{ client, sleep, signal }: ToolContext,
+	project: string,
+	id: string,
+	seconds: number,
+): Promise<SuiteReport> {
+	const pause = sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+	const until = Date.now() + seconds * 1000;
+	for (;;) {
+		const suite = await client.projects.suite(project, id);
+		if (suite.finished || Date.now() >= until || signal?.aborted) {
+			const reports = new Map<string, JobReport>();
+			for (const [flow, job] of Object.entries(suite.jobs)) {
+				const { job: found, events } = await client.jobs.get(job);
+				reports.set(flow, jobReport(found, events));
+			}
+			return suiteReport(suite, reports);
+		}
 		await pause(pollMs);
 	}
 }
@@ -330,6 +353,38 @@ export const tools: Tool[] = [
 		input: { project, flow: flowId, wait },
 		run: async ({ project: ref, flow, wait: seconds }, context) =>
 			started(context, await context.client.projects.run(await projectId(context.client, ref), flow), seconds),
+	}),
+	tool({
+		name: 'run_suite',
+		title: 'Run the whole suite',
+		description:
+			'Runs every flow of the suite, or the ones named, one after the other in a real browser, and reports each: its verdict, the checks that failed with what was seen, and the step a run could not do. Use it to see where a repository stands and, after fixes, that nothing else broke; while fixing one bug, run_flow on that flow is cheaper. A flow whose test account is missing is skipped with the reason. Stopping one of its runs with stop_job ends the suite. It takes minutes for each flow, so expect `finished: false` and go on with wait_for_suite.',
+		input: {
+			project,
+			flows: z
+				.array(flowId)
+				.min(1)
+				.optional()
+				.describe('Only these flows, in this order. Left out: every flow of the suite'),
+			wait,
+		},
+		run: async ({ project: ref, flows, wait: seconds }, context) => {
+			const id = await projectId(context.client, ref);
+			const suite = await context.client.projects.runSuite(id, flows);
+			return { project: id, ...(await followSuite(context, id, suite.id, seconds)) };
+		},
+	}),
+	tool({
+		name: 'wait_for_suite',
+		title: 'Wait for a run of the suite',
+		description:
+			'Waits for a run of the suite to end and reports it. Answers with `finished: false` and what there is so far when the time is up first: call it again. A run of the suite is forgotten when the qa-gard server restarts; its jobs are still in get_project.',
+		input: { project, suite: z.uuid().describe('The `suite` of the answer of run_suite'), wait },
+		readOnly: true,
+		run: async ({ project: ref, suite, wait: seconds }, context) => {
+			const id = await projectId(context.client, ref);
+			return { project: id, ...(await followSuite(context, id, suite, seconds)) };
+		},
 	}),
 	tool({
 		name: 'get_job',

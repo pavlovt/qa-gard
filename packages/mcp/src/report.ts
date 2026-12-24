@@ -1,5 +1,14 @@
 import { readFileSync } from 'node:fs';
-import { type AttemptOutcome, isFinal, type Job, type JobEvent, type Text, totalCost, type Usage } from '@qa-gard/core';
+import {
+	type AttemptOutcome,
+	isFinal,
+	type Job,
+	type JobEvent,
+	type SuiteRun,
+	type Text,
+	totalCost,
+	type Usage,
+} from '@qa-gard/core';
 
 // qa-gard's own sentences are the dashboard's English messages: one place for the wording
 const messages: Record<string, unknown> = JSON.parse(
@@ -148,5 +157,80 @@ export function jobReport(job: Job, events: JobEvent[]): JobReport {
 		cost: totalCost(usages),
 		seconds: end ? Math.round((Date.parse(end) - Date.parse(job.createdAt)) / 100) / 10 : null,
 		...(next ? { next } : {}),
+	};
+}
+
+/** One flow of a run of the suite: enough to see what to fix; `get_job` has the rest. */
+export type SuiteLine = {
+	flow: string;
+	job?: string;
+	/** `skipped`: it could not be started. `not run`: the suite ended before it. `waiting`: its turn has not come. */
+	status: Job['status'] | 'skipped' | 'not run' | 'waiting';
+	/** The checks that did not pass. */
+	failed?: CheckReport[];
+	/** The step a failed run could not do. */
+	stoppedAt?: { step: string; note?: string; screenshot?: string };
+	/** Why there is no verdict, or why the flow was skipped. */
+	reason?: string;
+};
+
+export type SuiteReport = {
+	suite: string;
+	/** False while flows are still running or waiting: ask again with `wait_for_suite`. */
+	finished: boolean;
+	/** Every flow ran and passed. */
+	allPassed: boolean;
+	counts: { passed: number; failed: number; noVerdict: number; unfinished: number };
+	runs: SuiteLine[];
+	/** In dollars at list prices; null when a model's price is not known. */
+	cost: number | null;
+	next?: string;
+};
+
+/** A run of the suite as one report. `reports` has the job of each flow that was started. */
+export function suiteReport(suite: SuiteRun, reports: Map<string, JobReport>): SuiteReport {
+	const runs = suite.flows.map((flow): SuiteLine => {
+		const report = reports.get(flow);
+		if (!report) {
+			const skipped = suite.skipped[flow];
+			return skipped
+				? { flow, status: 'skipped', reason: skipped }
+				: { flow, status: suite.finished ? 'not run' : 'waiting' };
+		}
+		const failed = report.checks?.filter((check) => !check.passed) ?? [];
+		const stuck = report.status === 'failed' ? report.steps?.findLast((step) => step.state === 'failed') : undefined;
+		return {
+			flow,
+			job: report.job,
+			status: report.status,
+			...(failed.length ? { failed } : {}),
+			...(stuck
+				? {
+						stoppedAt: {
+							step: stuck.id,
+							...(stuck.note ? { note: stuck.note } : {}),
+							...(stuck.screenshot ? { screenshot: stuck.screenshot } : {}),
+						},
+					}
+				: {}),
+			...(report.reason ? { reason: report.reason } : {}),
+		};
+	});
+	const count = (test: (line: SuiteLine) => boolean) => runs.filter(test).length;
+	const counts = {
+		passed: count((line) => line.status === 'passed'),
+		failed: count((line) => line.status === 'failed'),
+		noVerdict: count((line) => ['stopped', 'error', 'skipped', 'not run'].includes(line.status)),
+		unfinished: count((line) => ['queued', 'running', 'paused', 'waiting'].includes(line.status)),
+	};
+	const costs = [...reports.values()].map((report) => report.cost);
+	return {
+		suite: suite.id,
+		finished: suite.finished,
+		allPassed: suite.finished && runs.length > 0 && counts.passed === runs.length,
+		counts,
+		runs,
+		cost: costs.includes(null) ? null : costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0),
+		...(suite.finished ? {} : { next: `Still running. Call wait_for_suite with suite '${suite.id}' for the rest.` }),
 	};
 }

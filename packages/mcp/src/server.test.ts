@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Job, JobEvent } from '@qa-gard/core';
 import { expect, test } from 'vitest';
 import { createClient, type Fetch } from './client.js';
-import { jobReport } from './report.js';
+import { jobReport, suiteReport } from './report.js';
 import { createServer } from './server.js';
 import { tools } from './tools.js';
 
@@ -166,4 +166,50 @@ test('a job with no verdict says why, and one that is going says how to go on', 
 	);
 	expect(running).toMatchObject({ finished: false });
 	expect(running.next).toContain("wait_for_job with job 'j1'");
+});
+
+test('a suite report counts what passed, failed and has no verdict, and says why a flow was skipped', () => {
+	const suite = {
+		id: 's1',
+		projectId: 'p1',
+		flows: ['pay', 'refund', 'admin', 'later'],
+		jobs: { pay: 'j1', refund: 'j2' },
+		skipped: { admin: "There is no test account for the role 'admin'" },
+		finished: false,
+	};
+	const reports = new Map([
+		['pay', jobReport(job({ status: 'passed' }), events([{ type: 'status', status: 'passed' }]))],
+		[
+			'refund',
+			jobReport(
+				job({ id: 'j2', flowId: 'refund' }),
+				events([
+					{ type: 'step', stepId: 'pay', state: 'failed', note: 'No Refund button', screenshot: 'step-pay.jpg' },
+					{ type: 'status', status: 'failed' },
+				]),
+			),
+		],
+	]);
+	const report = suiteReport(suite, reports);
+	expect(report.counts).toEqual({ passed: 1, failed: 1, noVerdict: 1, unfinished: 1 });
+	expect(report.allPassed).toBe(false);
+	expect(report.runs[1]).toEqual({
+		flow: 'refund',
+		job: 'j2',
+		status: 'failed',
+		stoppedAt: { step: 'pay', note: 'No Refund button', screenshot: 'step-pay.jpg' },
+	});
+	expect(report.runs[2]).toEqual({
+		flow: 'admin',
+		status: 'skipped',
+		reason: "There is no test account for the role 'admin'",
+	});
+	expect(report.runs[3]).toEqual({ flow: 'later', status: 'waiting' });
+	expect(report.next).toContain("wait_for_suite with suite 's1'");
+
+	expect(suiteReport({ ...suite, finished: true }, reports).runs[3]?.status).toBe('not run');
+	expect(suiteReport({ ...suite, flows: ['pay'], finished: true }, reports)).toMatchObject({
+		allPassed: true,
+		cost: 0,
+	});
 });

@@ -65,15 +65,23 @@ password is changed.
 | `answer_question` | Answer a question the scan could not |
 | `draft_flow`, `save_draft`, `try_draft`, `reword_step`, `accept_draft`, `reject_draft` | [Write a flow](authoring.md): draft it for a goal, try it against the app, reword a step that could not be done, move it to the suite |
 | `run_flow` | Run a flow of the suite to a verdict |
+| `run_suite`, `wait_for_suite` | Run every flow of the suite, or the ones named, one after the other, and report each: the verdict, the checks that failed, the step a run could not do |
 | `get_job`, `wait_for_job`, `stop_job`, `get_screenshot` | Follow a job, stop it, and look at a screenshot it kept |
 | `get_breaks`, `write_breaks`, `run_break`, `run_breaks`, `hunt` | [Break testing](break-testing.md), only against a test environment |
 
 A tool that starts a job waits for it, by default 45 seconds, and then answers with what
-there is and `finished: false`; `wait_for_job` goes on waiting. Clients give up on a call
+there is and `finished: false`; `wait_for_job` goes on waiting, and `wait_for_suite` for a run
+of the suite. Clients give up on a call
 after a while, which is why the wait is short and can be repeated.
 
 What comes back for a run is what the dashboard shows: each step with what was done, each
 check with what was expected and what was seen, the name of its screenshot, and the cost.
+
+Flows share the app and its data, so the suite runs them one at a time, in the order of their
+file names or the order given. A flow whose test account is missing is skipped, with the
+reason, and the rest still runs. Stopping one of its runs ends the suite: the flows after it
+are reported as not run. The server keeps a run of the suite in memory only, so after a
+restart `wait_for_suite` no longer finds it; its jobs are still in the project's history.
 
 ## What the model cannot do
 

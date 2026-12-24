@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0
+
+- **The whole suite through MCP.** `run_suite` runs every flow of a project, or the ones
+  named, one after the other, and reports each: its verdict, the checks that failed with
+  what was seen, and the step a run could not do. `wait_for_suite` goes on waiting for it.
+  A flow whose test account is missing is skipped with the reason, and stopping one of its
+  runs ends the suite. Behind it the API has `POST /api/projects/<id>/suites` and
+  `GET /api/projects/<id>/suites/<suite>`.
+
 ## 0.12.0
 
 - **An MCP server.** `pnpm mcp` lets a model that edits code, such as Claude Code or Claude

@@ -13,6 +13,7 @@ import {
 	type JobEvent,
 	type JobEventData,
 	type JobStatus,
+	type SuiteRun,
 	loginRoles,
 	message,
 	Models,
@@ -28,7 +29,7 @@ import {
 } from '@qa-gard/core';
 import { AppPool, type AppStart, appStart } from '@qa-gard/core/app';
 import { inboxes } from '@qa-gard/core/inbox';
-import { Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
+import { HttpException, Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
 import { Database } from './db.js';
 import { AccountService } from './accounts.service.js';
 import { Agents, Executors } from './executors.js';
@@ -48,6 +49,9 @@ type Row = {
 	draft: number;
 	variant_id: string | null;
 };
+/** How many runs of the suite are remembered. */
+const keptSuites = 50;
+
 const fromRow = (row: Row): Job => ({
 	id: row.id,
 	kind: row.kind,
@@ -98,6 +102,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	// PORT is where qa-gard itself listens: an app that took it from here would ask for the same
 	private apps = new AppPool({ drop: ['PORT'] });
 	private closing = false;
+	/** The runs of the suite, newest last. Only the last ones are kept: each is small, and none is needed for long. */
+	private suites = new Map<string, SuiteRun>();
 
 	/** A job that a previous process left unfinished has no browser any more: it cannot go on. */
 	onApplicationBootstrap() {
@@ -359,6 +365,58 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			}
 		})();
 		return { started: variants.length, first: job };
+	}
+
+	/**
+	 * Starts a run of the suite: the flows of the project, or the ones named, one after the
+	 * other, because they share the app and its data. What stands in the way of all of them
+	 * (no config, a flow that does not exist) is refused at once; what stands in the way of
+	 * one, such as a missing test account, skips that one. Stopping a run ends the suite.
+	 */
+	startSuite(projectId: string, flowIds?: string[]): SuiteRun {
+		const project = this.projects.get(projectId);
+		const files = this.projects.files(project);
+		this.config(project, files);
+		const flows = flowIds?.length ? [...new Set(flowIds)] : files.flows.map((flow) => flow.id);
+		for (const id of flows) this.flow(project, files, id);
+
+		const suite: SuiteRun = { id: randomUUID(), projectId, flows, jobs: {}, skipped: {}, finished: false };
+		this.suites.set(suite.id, suite);
+		for (const old of [...this.suites.keys()].slice(0, -keptSuites)) this.suites.delete(old);
+		// up to its first wait this runs here, so the answer already has the first job
+		void (async () => {
+			for (const id of flows) {
+				if (this.closing) break;
+				let job: Job;
+				try {
+					job = this.startRun(projectId, id);
+				} catch (error) {
+					suite.skipped[id] =
+						error instanceof HttpException
+							? (error.detail ?? error.message)
+							: error instanceof Error
+								? error.message
+								: String(error);
+					continue;
+				}
+				suite.jobs[id] = job.id;
+				await this.live.get(job.id)?.done;
+				if (this.get(job.id).status === 'stopped') break;
+			}
+			suite.finished = true;
+		})();
+		return suite;
+	}
+
+	/** A run of the suite that this process started. */
+	suite(projectId: string, suiteId: string): SuiteRun {
+		const suite = this.suites.get(suiteId);
+		if (suite?.projectId !== projectId) {
+			throw notFound('suite_not_found', `No run of the suite with id ${suiteId}: the server may have restarted since`, {
+				id: suiteId,
+			});
+		}
+		return suite;
 	}
 
 	/** Where the break attempts on a flow stand: the table of cells, and the last run of each variant. */

@@ -9,6 +9,7 @@ import type {
 	JobStatus,
 	Project,
 	ProjectFiles,
+	SuiteRun,
 } from '@qa-gard/core';
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -115,6 +116,9 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 			reject: (id: string, flow: string, reason?: string) =>
 				call<void>(`/projects/${id}/drafts/${flow}/reject`, post({ reason })),
 			run: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/runs`, post()),
+			runSuite: (id: string, flows?: string[]) =>
+				call<SuiteRun>(`/projects/${id}/suites`, post(flows ? { flows } : {})),
+			suite: (id: string, suite: string) => call<SuiteRun>(`/projects/${id}/suites/${suite}`),
 			accounts: (id: string) => call<AccountInfo[]>(`/projects/${id}/accounts`),
 			breaks: (id: string, flow: string) => call<BreakTable>(`/projects/${id}/flows/${flow}/breaks`),
 			writeBreaks: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/breaks`, post()),

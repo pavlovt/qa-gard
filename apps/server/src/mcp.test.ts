@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Executor } from '@qa-gard/core';
-import { ApiError, createClient, type JobReport, tools } from '@qa-gard/mcp';
+import { ApiError, createClient, type JobReport, type SuiteReport, tools } from '@qa-gard/mcp';
 import { createTestApp } from 'hinojs/testing';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
@@ -207,4 +207,84 @@ test('with sign-in on, a token signs in and its absence is explained', async () 
 	// a request that changes something, with no browser behind it
 	expect((await signedIn('add_project', { path: repository() })).id).toBeTruthy();
 	await expect(connect('wrong')('list_projects')).rejects.toThrow(/wrong or has expired/);
+});
+
+/** A repository whose suite has a second flow, `cart`, with the check `total`. */
+function twoFlows() {
+	const dir = repository();
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'cart.yml'),
+		[
+			'id: cart',
+			'title: Cart',
+			'goal: Put an item in the cart',
+			'steps:',
+			'  - { id: add, do: Add the first item }',
+			'checks:',
+			'  - { id: total, expect: The total is the price of the item }',
+		].join('\n'),
+	);
+	return dir;
+}
+
+test('the whole suite runs, one flow after the other, and each flow is reported', async () => {
+	const order: string[] = [];
+	const { call } = await mcp(
+		executor({
+			act: async (step) => {
+				order.push(step.id);
+				return { ok: true };
+			},
+			check: async (check) =>
+				check.id === 'total' ? { passed: false, evidence: 'The total is 0' } : { passed: true, evidence: 'seen' },
+		}),
+	);
+	const project = await call('add_project', { path: twoFlows() });
+
+	const report: SuiteReport = await call('run_suite', { project: project.id });
+	expect(report).toMatchObject({
+		finished: true,
+		allPassed: false,
+		counts: { passed: 1, failed: 1, noVerdict: 0, unfinished: 0 },
+	});
+	expect(report.runs.map((run) => [run.flow, run.status])).toEqual([
+		['cart', 'failed'],
+		['login', 'passed'],
+	]);
+	expect(report.runs[0]?.failed).toEqual([
+		{
+			id: 'total',
+			kind: 'check',
+			expect: 'The total is the price of the item',
+			passed: false,
+			evidence: 'The total is 0',
+		},
+	]);
+	// never two at once: every step of a flow is done before the next flow starts
+	expect(order).toEqual(['add', 'open', 'submit']);
+
+	const one: SuiteReport = await call('run_suite', { project: project.id, flows: ['login'] });
+	expect(one).toMatchObject({ finished: true, allPassed: true, counts: { passed: 1 } });
+	await expect(call('run_suite', { project: project.id, flows: ['login', 'nothing'] })).rejects.toMatchObject({
+		code: 'flow_not_found',
+	});
+});
+
+test('a suite that is still going says so, and stopping a run of it ends it', async () => {
+	const { call } = await mcp(executor({ act: () => new Promise(() => {}) }));
+	const project = await call('add_project', { path: twoFlows() });
+
+	const going: SuiteReport = await call('run_suite', { project: project.id, wait: 0 });
+	expect(going.finished).toBe(false);
+	expect(going.next).toContain('wait_for_suite');
+	expect(going.runs.map((run) => run.status)).toEqual([expect.stringMatching(/queued|running/), 'waiting']);
+
+	await call('stop_job', { job: going.runs[0]?.job });
+	const ended: SuiteReport = await call('wait_for_suite', { project: project.id, suite: going.suite });
+	expect(ended).toMatchObject({ finished: true, allPassed: false, counts: { noVerdict: 2 } });
+	expect(ended.runs.map((run) => run.status)).toEqual(['stopped', 'not run']);
+
+	await expect(
+		call('wait_for_suite', { project: project.id, suite: '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a11' }),
+	).rejects.toMatchObject({ code: 'suite_not_found' });
 });

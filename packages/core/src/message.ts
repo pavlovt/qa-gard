@@ -76,6 +76,7 @@ export const messageCodes = [
 	'checks_unconfirmed',
 	'step_not_waiting',
 	'variant_not_found',
+	'suite_not_found',
 	'account_missing',
 	'account_no_password',
 	'role_not_declared',

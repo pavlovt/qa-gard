@@ -3,7 +3,7 @@ export * from './breaks.js';
 export { totp } from './totp.js';
 export type { CheckResult, CheckSpec, Executor, ExecutorContext, OracleResult, StepResult } from './executor.js';
 export { Check, checkFlow, Flow, guesses, Never, parseFlow, Step, writeFlow } from './flow.js';
-export type { Job, JobEvent, JobEventData, JobKind, JobStatus } from './job.js';
+export type { Job, JobEvent, JobEventData, JobKind, JobStatus, SuiteRun } from './job.js';
 export { finalStatuses, isFinal } from './job.js';
 export type { Project, ProjectFiles } from './project.js';
 export { layout, Models, ProjectConfig, parseProjectConfig } from './project.js';
