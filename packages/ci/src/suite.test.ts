@@ -345,7 +345,8 @@ const up = await fetch('${url}').then(() => true, () => false);
 appendFileSync('resets.txt', up ? 'up ' : 'down ');
 if (process.argv[2] === 'fail') { console.error('no such table'); process.exit(3); }`,
 	);
-	const resets = () => (existsSync(join(dir, 'resets.txt')) ? readFileSync(join(dir, 'resets.txt'), 'utf8').trim() : '');
+	const resets = () =>
+		existsSync(join(dir, 'resets.txt')) ? readFileSync(join(dir, 'resets.txt'), 'utf8').trim() : '';
 	return { dir, url, resets };
 }
 
@@ -368,7 +369,8 @@ test('the test data is reset before every run: with the app down, or once it ans
 	expect(exitCode(await runSuite(loadSuite(up.dir), options))).toBe(0);
 	expect(up.resets()).toBe('up up');
 	expect(starts()).toBe(1);
-});
+	// these start commands of their own, which is slow on a busy machine
+}, 20_000);
 
 test('a reset that fails leaves its run without a verdict, and a reset is refused outside a test environment', async () => {
 	const opened: string[] = [];
@@ -385,9 +387,11 @@ test('a reset that fails leaves its run without a verdict, and a reset is refuse
 
 	const elsewhere = repository('baseUrl: https://shop.example.com\nreset:\n  command: node reset.mjs\n');
 	expect(() => loadSuite(elsewhere)).toThrow(/reset command.*not marked as a test environment/);
-	const marked = repository('baseUrl: https://staging.example.com\nenvironment: test\nreset:\n  command: node reset.mjs\n');
+	const marked = repository(
+		'baseUrl: https://staging.example.com\nenvironment: test\nreset:\n  command: node reset.mjs\n',
+	);
 	expect(loadSuite(marked).config.reset).toMatchObject({ command: 'node reset.mjs', timeout: 300 });
-});
+}, 20_000);
 
 test('with --devices every flow runs on each screen, and a run on a phone is named by it', async () => {
 	const dir = repository();

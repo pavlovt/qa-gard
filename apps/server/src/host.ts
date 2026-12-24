@@ -5,7 +5,11 @@ import { ForbiddenException, inject, type Middleware } from 'hinojs';
 import { Env } from './env.js';
 
 /** A name as a URL has it, without the brackets of an IPv6 address and without the trailing dot. */
-const bare = (name: string) => name.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+const bare = (name: string) =>
+	name
+		.toLowerCase()
+		.replace(/^\[|\]$/g, '')
+		.replace(/\.$/, '');
 
 /**
  * Whether the server is meant to be reached under this name. A page on another site can point
@@ -13,10 +17,7 @@ const bare = (name: string) => name.toLowerCase().replace(/^\[|\]$/g, '').replac
  * site, and only the `Host` header still tells them apart. So a domain name is answered only
  * when it is known. An IP address is never the result of a domain, and is always answered.
  */
-export function knownHost(
-	name: string,
-	env: Pick<Env, 'QA_GARD_HOST' | 'QA_GARD_ORIGIN' | 'QA_GARD_ALLOWED_HOSTS'>,
-) {
+export function knownHost(name: string, env: Pick<Env, 'QA_GARD_HOST' | 'QA_GARD_ORIGIN' | 'QA_GARD_ALLOWED_HOSTS'>) {
 	const host = bare(name);
 	const machine = bare(hostname());
 	return (

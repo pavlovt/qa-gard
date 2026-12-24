@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.19.0
+
+- **A phone-sized screen.** A run can be made on a 390 px wide touch browser with a mobile
+  user agent: the **Screen** choice beside **Run all**, `?device=phone`, `pnpm suite
+  --devices desktop,phone`, and `device` over MCP. A flow's `devices: [desktop]` keeps it off
+  the phone. On a phone every run also fails when the page scrolls sideways. See the guide
+  `docs/guide/screens.md`.
+- **Resetting the test data.** `reset` in `config.yml` names a command that runs before every
+  run, with the app down or (`afterStart: true`) up. Refused outside a test environment.
+- **Repeat a flow, and see whether it is stable.** **Run 3 times** runs one flow again with
+  nothing changed (`repeat_flow` over MCP). A flow's last 10 runs are shown as squares, and a
+  flow whose runs disagree is marked **Unstable**.
+- **The scan writes a fuller first `config.yml`**: the address, the login page and roles, and
+  the start and reset commands it found, those two commented out for a person to check.
+- **Tabs and file uploads.** A step can open, switch and close tabs (up to four), and a tab the
+  app opens is followed. A flow can upload files from `.qa-gard/files`, and nothing else.
+- **Break attempts: `signed-out`** ends the session from outside, in the middle of a flow.
+- **`login.keep: true`** logs in once for the runs of one set that share a role and a screen.
+- **A schedule and a notification.** A project's suite can start by itself at a time of day on
+  chosen days (it needs a spending limit), and an address can be told by POST when a set did
+  not pass. See the guide `docs/guide/automation.md`.
+- **Look for bugs in the whole app.** A hunt with no flow to start from, as a visitor or a
+  role, above all where no flow goes. Each finding is saved as a draft whose checks fail until
+  the bug is fixed (`hunt_app` over MCP, `POST /api/projects/<id>/hunt`).
+
 ## 0.18.0
 
 - **Flow groups.** A project can be a git repository (`https`, `ssh` or `user@host:path`, with an

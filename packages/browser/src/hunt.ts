@@ -381,11 +381,7 @@ export async function huntApp(options: AppHuntOptions, task: TaskContext): Promi
 ${known}
 
 The flows already written, by what their user is trying to do:
-${
-	options.flows
-		.map((flow) => `- ${flow.title} (${flow.role ?? 'visitor'}): ${flow.goal}`)
-		.join('\n') || '(none yet)'
-}`,
+${options.flows.map((flow) => `- ${flow.title} (${flow.role ?? 'visitor'}): ${flow.goal}`).join('\n') || '(none yet)'}`,
 		tools: [pageErrors, reportFlow, finish],
 		record: (input) => {
 			const found = typeof input.found === 'string' ? input.found.trim() : '';

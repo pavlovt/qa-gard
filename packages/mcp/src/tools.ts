@@ -68,9 +68,10 @@ async function projectId(client: Client, ref: string): Promise<string> {
 	if (z.uuid().safeParse(ref).success) return ref;
 	const projects = await client.projects.list();
 	const byPath = projects.filter((candidate) => samePath(candidate.path, ref));
-	let found = (byPath.length ? byPath : projects.filter((candidate) => candidate.name === ref)).map(
-		(candidate) => ({ id: candidate.id, where: candidate.url ?? candidate.path }),
-	);
+	let found = (byPath.length ? byPath : projects.filter((candidate) => candidate.name === ref)).map((candidate) => ({
+		id: candidate.id,
+		where: candidate.url ?? candidate.path,
+	}));
 	// the list of projects leaves the groups out
 	if (!found.length) {
 		const groups = await client.groups.list();
@@ -429,7 +430,9 @@ export const tools: Tool[] = [
 			const id = await projectId(context.client, ref);
 			const set = await context.client.projects.repeat(id, flow, times, on);
 			const report = await followSuite(context, id, set.id, seconds);
-			const verdicts = new Set(report.runs.map((line) => line.status).filter((status) => status === 'passed' || status === 'failed'));
+			const verdicts = new Set(
+				report.runs.map((line) => line.status).filter((status) => status === 'passed' || status === 'failed'),
+			);
 			return { project: id, flow, ...(report.finished ? { unstable: verdicts.size === 2 } : {}), ...report };
 		},
 	}),
@@ -627,11 +630,19 @@ export const tools: Tool[] = [
 			"Lets qa-gard's model look for bugs anywhere in the app, with no flow to start from, within a budget of turns: above all where no flow goes. As a visitor, or as `role` when that role has a test account. Only against a test environment. Each finding is saved as a draft, a flow whose checks fail until the bug is fixed: read it with get_flow, try it with try_draft, and leave accepting it to a person. Costs more than a run.",
 		input: {
 			project,
-			role: z.string().min(1).optional().describe('The role to look as, one the config logs in for. A visitor when left out'),
+			role: z
+				.string()
+				.min(1)
+				.optional()
+				.describe('The role to look as, one the config logs in for. A visitor when left out'),
 			turns: z.number().int().min(5).max(120).default(40).describe('The budget: how many actions the hunt may take'),
 			wait,
 		},
 		run: async ({ project: ref, role, turns, wait: seconds }, context) =>
-			started(context, await context.client.projects.huntApp(await projectId(context.client, ref), turns, role), seconds),
+			started(
+				context,
+				await context.client.projects.huntApp(await projectId(context.client, ref), turns, role),
+				seconds,
+			),
 	}),
 ];

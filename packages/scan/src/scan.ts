@@ -110,8 +110,7 @@ const saveModel: Anthropic.Tool = {
 			},
 			login: {
 				type: 'object',
-				description:
-					'How a user logs in, for the roles a tester would log in as. Never a username or a password.',
+				description: 'How a user logs in, for the roles a tester would log in as. Never a username or a password.',
 				properties: {
 					url: { type: 'string', description: 'The path of the login page, like /login.' },
 					roles: {

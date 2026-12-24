@@ -151,8 +151,7 @@ export function snapshot(options: SnapshotOptions): string {
 		if (!shown(element) && !fileField) return;
 		const role = roleOf(element);
 		const rect = element.getBoundingClientRect();
-		const visible =
-			fileField || (rect.width > 0 && rect.height > 0 && (options.filter === 'all' || inViewport(rect)));
+		const visible = fileField || (rect.width > 0 && rect.height > 0 && (options.filter === 'all' || inViewport(rect)));
 		const text = ownText(element);
 		const interactive =
 			interactiveRoles.has(role) || element.hasAttribute('onclick') || element.hasAttribute('tabindex');

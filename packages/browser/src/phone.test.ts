@@ -122,7 +122,10 @@ test('a page wider than the phone is noticed, also when a later step leaves it',
 		await executor.act({ id: 'prices', do: 'Open the prices' });
 		await executor.act({ id: 'back', do: 'Go back to the shop' });
 		const oracle = (await executor.oracles()).find((found) => found.id === 'no-sideways-scroll');
-		expect(oracle).toMatchObject({ passed: false, evidence: { code: 'oracle_sideways_scroll', params: { screen: 390 } } });
+		expect(oracle).toMatchObject({
+			passed: false,
+			evidence: { code: 'oracle_sideways_scroll', params: { screen: 390 } },
+		});
 		const detail = JSON.stringify(oracle?.evidence);
 		expect(detail).toContain('/wide is 9');
 		expect(detail).toContain('id=\\"prices\\"');

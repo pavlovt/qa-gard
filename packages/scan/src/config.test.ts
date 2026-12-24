@@ -22,7 +22,9 @@ test('the first config says where the app is and how to log in, and leaves every
 	// what would run on this machine is there to read, and off until a person says so
 	expect(config.start).toBeUndefined();
 	expect(config.reset).toBeUndefined();
-	expect(text).toContain('# start:\n#   command: "npm run dev -- --port 3000"\n#   readyUrl: http://localhost:3000/health');
+	expect(text).toContain(
+		'# start:\n#   command: "npm run dev -- --port 3000"\n#   readyUrl: http://localhost:3000/health',
+	);
 	expect(text).toContain('# reset:\n#   command: "npm run db:seed"');
 	// with the "#" taken off, it is a config that starts and resets the app
 	const on = parseProjectConfig((text ?? '').replace(/^# (start:|reset:| {2}\w+: .*)$/gm, '$1'));

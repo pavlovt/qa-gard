@@ -124,7 +124,7 @@ export const api = (fetcher: Fetch = fetch) => ({
 		/** Replaces all variables; an empty text takes them away. */
 		saveEnv: (id: string, text: string) =>
 			call<{ names: string[] }>(fetcher, `/projects/${id}/env`, { ...post({ text }), method: 'PUT' }),
-		get:(id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
+		get: (id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
 		spend: (id: string) => call<Spend>(fetcher, `/projects/${id}/spend`),
 		/** Sets what a set of runs may spend; null for no limit. Only an owner may. */
 		setLimit: (id: string, limit: number | null) =>
@@ -176,7 +176,11 @@ export const api = (fetcher: Fetch = fetch) => ({
 			call<void>(fetcher, `/projects/${id}/flows/${flowId}/breaks/${variantId}`, { method: 'DELETE' }),
 		/** `device`: the screen to run on, a desktop when left out. */
 		run: (id: string, flowId: string, device?: Device) =>
-			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/runs${device && device !== 'desktop' ? `?device=${device}` : ''}`, post()),
+			call<Job>(
+				fetcher,
+				`/projects/${id}/flows/${flowId}/runs${device && device !== 'desktop' ? `?device=${device}` : ''}`,
+				post(),
+			),
 		/** Runs one flow several times over, to see whether its verdict is the same each time. */
 		repeat: (id: string, flowId: string, times: number, device: Device = 'desktop') =>
 			call<SuiteRun>(fetcher, `/projects/${id}/flows/${flowId}/repeats`, post({ times, device })),

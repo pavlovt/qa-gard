@@ -211,8 +211,7 @@ test('a hunt of the whole app is told the flows there are, and returns each find
 		},
 	]);
 	expect(result?.summary).toBe('Opened addresses no flow opens.');
-	expect(events.flatMap((event) => (event.type === 'log' && typeof event.message !== 'string' ? [event.message.code] : []))).toEqual([
-		'hunt_finding',
-		'hunt_done',
-	]);
+	expect(
+		events.flatMap((event) => (event.type === 'log' && typeof event.message !== 'string' ? [event.message.code] : [])),
+	).toEqual(['hunt_finding', 'hunt_done']);
 });

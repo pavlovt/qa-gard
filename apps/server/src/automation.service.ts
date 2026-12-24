@@ -69,7 +69,9 @@ export class AutomationService {
 		const started = read<Started>(row.schedule_last);
 		return {
 			schedule: read<Schedule>(row.schedule),
-			scheduled: started ? { at: started.at, ok: started.ok, ...(started.detail ? { detail: started.detail } : {}) } : null,
+			scheduled: started
+				? { at: started.at, ok: started.ok, ...(started.detail ? { detail: started.detail } : {}) }
+				: null,
 			notify: notify ? { host: new URL(notify.url).host, always: notify.always } : null,
 			noticed: read<Outcome>(row.notify_last),
 		};
@@ -98,7 +100,9 @@ export class AutomationService {
 
 	/** The projects whose schedule asks for a start at this moment. */
 	due(now: Date): { id: string; schedule: Schedule }[] {
-		const rows = this.sql.prepare('select id, schedule, schedule_last from projects where schedule is not null').all() as {
+		const rows = this.sql
+			.prepare('select id, schedule, schedule_last from projects where schedule is not null')
+			.all() as {
 			id: string;
 			schedule: string;
 			schedule_last: string | null;
@@ -139,12 +143,23 @@ export class AutomationService {
 		const red = runs.filter((one) => !passedStatuses.has(one.status));
 		const passed = run.ended === 'done' && red.length === 0 && runs.length > 0;
 		const what =
-			run.kind === 'breaks' ? `break attempts on ${run.flow}` : run.kind === 'repeat' ? `${run.flow}, repeated` : 'suite';
+			run.kind === 'breaks'
+				? `break attempts on ${run.flow}`
+				: run.kind === 'repeat'
+					? `${run.flow}, repeated`
+					: 'suite';
 		const text = passed
 			? `qa-gard: ${project.name}: all ${runs.length} runs of the ${what} passed.`
 			: `qa-gard: ${project.name}: ${red.length} of ${runs.length} runs of the ${what} did not pass${
 					run.ended && run.ended !== 'done' ? ` (the set ended: ${run.ended})` : ''
-				}${red.length ? `: ${red.slice(0, 10).map((one) => `${one.name} (${one.status})`).join(', ')}${red.length > 10 ? ', …' : ''}` : ''}.`;
+				}${
+					red.length
+						? `: ${red
+								.slice(0, 10)
+								.map((one) => `${one.name} (${one.status})`)
+								.join(', ')}${red.length > 10 ? ', …' : ''}`
+						: ''
+				}.`;
 		const origin = this.env.QA_GARD_ORIGIN?.replace(/\/$/, '');
 		return {
 			text,
@@ -188,7 +203,8 @@ export class AutomationService {
 				await response.body?.cancel().catch(() => {});
 				outcome = response.ok ? { at, ok: true } : { at, ok: false, detail: `HTTP ${response.status}` };
 			} catch (error) {
-				const cause = error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
+				const cause =
+					error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
 				// never the address: it may hold a secret
 				outcome = { at, ok: false, detail: cause.replaceAll(notify.url, 'the address').slice(0, 200) };
 			}

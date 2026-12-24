@@ -13,7 +13,8 @@ const pages: Record<string, string> = {
 	'/help': '<title>Help</title><h1>Help</h1><script>setTimeout(() => { throw new Error("help is broken") })</script>',
 	'/upload':
 		'<title>Upload</title><label for="file">Invoice</label><input type="file" id="file" style="display:none" onchange="out.textContent = this.files[0].name + \' \' + this.files[0].size"></label><button>Choose</button><p id="out"></p>',
-	'/account': '<title>Account</title><h1>Account</h1><button onclick="save()">Save</button><p id="out"></p><script>window.save = () => fetch("/api/me").then(r => r.text()).then(t => out.textContent = t)</script>',
+	'/account':
+		'<title>Account</title><h1>Account</h1><button onclick="save()">Save</button><p id="out"></p><script>window.save = () => fetch("/api/me").then(r => r.text()).then(t => out.textContent = t)</script>',
 };
 
 let server: Server;
@@ -125,15 +126,18 @@ test('a file of the upload folder goes into a file field, and no other file can 
 	}
 	expect(await browser.page.textContent('#out')).toBe('logo.png 3');
 	// only a file field takes a file
-	expect(await call('file_upload', { target: { type: 'ref', ref: await refOf('Choose') }, paths: ['invoice.pdf'] })).toContain(
-		'not a file field',
-	);
+	expect(
+		await call('file_upload', { target: { type: 'ref', ref: await refOf('Choose') }, paths: ['invoice.pdf'] }),
+	).toContain('not a file field');
 	await context.close();
 
 	// without a folder there are no uploads at all
 	const plain = await open();
 	await plain.call('navigate', { url: `${baseUrl}/upload` });
-	const refused = await plain.call('file_upload', { target: { type: 'ref', ref: await plain.refOf('filefield Invoice') }, paths: ['invoice.pdf'] });
+	const refused = await plain.call('file_upload', {
+		target: { type: 'ref', ref: await plain.refOf('filefield Invoice') },
+		paths: ['invoice.pdf'],
+	});
 	expect(refused).not.toContain('Uploaded');
 	expect(await plain.browser.page.textContent('#out')).toBe('');
 	await plain.context.close();

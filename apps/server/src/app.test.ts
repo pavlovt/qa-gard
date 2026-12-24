@@ -1543,7 +1543,9 @@ if (process.argv[2] === 'fail') { console.error('no such table'); process.exit(3
 	expect(readFileSync(join(dir, 'reset.txt'), 'utf8')).toBe('clean');
 
 	writeFileSync(config, `${started}reset:\n  command: node reset.mjs\n  afterStart: true\n`);
-	const project = (await json(await api.request('/api/projects'))).find((found: { path: string }) => found.path === dir);
+	const project = (await json(await api.request('/api/projects'))).find(
+		(found: { path: string }) => found.path === dir,
+	);
 	const url = `/api/projects/${project.id}/flows/login/runs`;
 	const follow = async (job: Job) => {
 		const stream = await (await api.request(`/api/jobs/${job.id}/events`)).text();
@@ -1690,6 +1692,9 @@ test('a hunt of the whole app saves what it finds as drafts, as a visitor or as 
 
 	// it tries to break the app: never against what may be the real one
 	writeFileSync(join(dir, '.qa-gard', 'config.yml'), 'baseUrl: https://shop.example.com\n');
-	expect(await json(await api.request(`${url}/hunt`, post({})))).toMatchObject({ status: 400, code: 'not_test_environment' });
+	expect(await json(await api.request(`${url}/hunt`, post({})))).toMatchObject({
+		status: 400,
+		code: 'not_test_environment',
+	});
 	await api.close();
 });

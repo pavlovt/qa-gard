@@ -95,3 +95,6 @@ pnpm --filter @qa-gard/dashboard messages   # compile the message files after ch
 ## What is not built yet
 
 - Logging in to a tested app with a code by SMS, a passkey or an outside sign-in provider.
+- More than one run at a time, and screens other than one desktop and one phone size.
+- A hunt or an exploration on the phone screen, and a spending limit for anything but a set
+  of runs.

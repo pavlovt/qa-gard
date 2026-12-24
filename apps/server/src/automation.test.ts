@@ -129,7 +129,9 @@ test('a schedule needs a spending limit, starts the suite once on its day, and s
 	const set = await json(await api.request(url, send('PATCH', { limit: 5, schedule })));
 	expect(set.automation).toMatchObject({ schedule, scheduled: null, notify: null });
 	// ... and cannot lose it while the schedule stands
-	expect(await json(await api.request(url, send('PATCH', { limit: null })))).toMatchObject({ code: 'schedule_needs_limit' });
+	expect(await json(await api.request(url, send('PATCH', { limit: null })))).toMatchObject({
+		code: 'schedule_needs_limit',
+	});
 	expect((await json(await api.request(url, send('PATCH', { schedule: { at: '25:00' } })))).status).toBe(400);
 
 	// before its time nothing starts
@@ -188,7 +190,9 @@ test('a set that did not pass is told to the address of the project, which is ne
 	const set = await json(await api.request(url, send('PATCH', { notify: { url: hookUrl } })));
 	expect(set.automation.notify).toEqual({ host: new URL(hookUrl).host, always: false });
 	expect(JSON.stringify(await details())).not.toContain('secret-token');
-	expect((await json(await api.request(url, send('PATCH', { notify: { url: 'file:///etc/passwd' } })))).status).toBe(400);
+	expect((await json(await api.request(url, send('PATCH', { notify: { url: 'file:///etc/passwd' } })))).status).toBe(
+		400,
+	);
 
 	await api.request(`${url}/suites`, send('POST', {}));
 	const run = await ended();

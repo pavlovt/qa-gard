@@ -241,13 +241,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	}
 
 	/** Starts a run of a flow and returns at once; the run goes on in the background. */
-	startRun(
-		projectId: string,
-		flowId: string,
-		watch?: Watch,
-		device: Device = 'desktop',
-		sessions?: KeptSessions,
-	): Job {
+	startRun(projectId: string, flowId: string, watch?: Watch, device: Device = 'desktop', sessions?: KeptSessions): Job {
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
@@ -546,9 +540,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const plan = (): Plan => {
 			const files = this.projects.files(project);
 			const config = this.config(project, files);
-			const chosen = flowIds?.length
-				? [...new Set(flowIds)].map((id) => this.flow(project, files, id))
-				: files.flows;
+			const chosen = flowIds?.length ? [...new Set(flowIds)].map((id) => this.flow(project, files, id)) : files.flows;
 			// every flow on the first device, then on the next: a flow that is not for a device is left out there
 			return { config, ids: entriesOf(chosen, devices) };
 		};
@@ -628,7 +620,9 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			);
 		}
 		// the runs of one repeat set had nothing change between them: there one disagreement is enough
-		const sets = this.sql.prepare('select data from suites where project_id = ? order by rowid desc').all(projectId) as {
+		const sets = this.sql
+			.prepare('select data from suites where project_id = ? order by rowid desc')
+			.all(projectId) as {
 			data: string;
 		}[];
 		const seen = new Set<string>();

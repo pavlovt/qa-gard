@@ -137,7 +137,10 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 			repeat: (id: string, flow: string, times: number, device?: Device) =>
 				call<SuiteRun>(`/projects/${id}/flows/${flow}/repeats`, post({ times, ...(device ? { device } : {}) })),
 			runSuite: (id: string, flows?: string[], devices?: Device[]) =>
-				call<SuiteRun>(`/projects/${id}/suites`, post({ ...(flows ? { flows } : {}), ...(devices ? { devices } : {}) })),
+				call<SuiteRun>(
+					`/projects/${id}/suites`,
+					post({ ...(flows ? { flows } : {}), ...(devices ? { devices } : {}) }),
+				),
 			suite: (id: string, suite: string) => call<SuiteRun>(`/projects/${id}/suites/${suite}`),
 			pauseSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/pause`, post()),
 			resumeSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/resume`, post()),

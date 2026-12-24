@@ -127,7 +127,9 @@ test('what the app announces during a step is kept, after it is gone from the pa
 	expect(environment.announced()).toEqual([]);
 	await environment.at('save');
 	await save();
-	await expect.poll(() => environment.announced()).toEqual(['during step "save": "Saved"', 'during step "save": "3 items"']);
+	await expect
+		.poll(() => environment.announced())
+		.toEqual(['during step "save": "Saved"', 'during step "save": "3 items"']);
 	await close();
 });
 
@@ -148,4 +150,3 @@ test('hidden text is not an announcement, one shown by a class is, and nothing a
 	expect(environment.announced()).toHaveLength(2);
 	await close();
 });
-

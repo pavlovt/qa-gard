@@ -129,8 +129,8 @@ export class Environment {
 					: fault.kind === 'signed-out'
 						? 'the session has ended: the cookies of the browser were removed just before this step, and the page still shows what it showed'
 						: fault.url
-						? `requests to addresses containing "${fault.url}" fail`
-						: 'every request except page loads fails',
+							? `requests to addresses containing "${fault.url}" fail`
+							: 'every request except page loads fails',
 		);
 	}
 

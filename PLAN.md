@@ -183,6 +183,9 @@ A variant passes when the app held up. `runFlow` needs two changes:
 An agent with a budget and the goal "reach any `never` state" looks for what the catalogue
 misses. Every finding is frozen into a variant file, so it is reproducible.
 
+A hunt of the whole app has no flow, so no variant file to write to. Its findings are
+drafts: flows whose checks say what the app should have done, failing until the fix.
+
 ## Dark mode and languages
 
 Both apply to the dashboard and to the site, which share one stack and so one solution.

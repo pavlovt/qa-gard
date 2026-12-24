@@ -43,11 +43,16 @@ export const entryOf = (flow: string, device: Device = 'desktop') =>
 export function splitEntry(entry: string): { flow: string; device: Device } {
 	const at = entry.lastIndexOf('@');
 	const device = Device.safeParse(entry.slice(at + 1));
-	return at > 0 && device.success ? { flow: entry.slice(0, at), device: device.data } : { flow: entry, device: 'desktop' };
+	return at > 0 && device.success
+		? { flow: entry.slice(0, at), device: device.data }
+		: { flow: entry, device: 'desktop' };
 }
 
 /** Each flow on each device it is for, the devices in the order given: all flows on the first, then on the next. */
-export function entriesOf(flows: readonly { id: string; devices?: readonly Device[] | undefined }[], on: readonly Device[]) {
+export function entriesOf(
+	flows: readonly { id: string; devices?: readonly Device[] | undefined }[],
+	on: readonly Device[],
+) {
 	return [...new Set(on)].flatMap((device) =>
 		flows.filter((flow) => !flow.devices || flow.devices.includes(device)).map((flow) => entryOf(flow.id, device)),
 	);

@@ -496,7 +496,30 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 
 	async #click(page: Page, target: BetaBrowserClickTarget, options: { modifiers: Modifier[]; clickCount?: number }) {
 		// a click may open a tab: the answer to the click has to say so, or the model's next call lands in a tab it has not seen
-		const opens = this.#context.waitForEvent('page', { timeout: 300 }).catch(() => null);
+		let opened: Page | null = null;
+		let heard = () => {};
+		const hear = (tab: Page) => {
+			opened ??= tab;
+			heard();
+		};
+		this.#context.on('page', hear);
+		try {
+			await this.#press(page, target, options);
+			// the wait starts once the click is done: a slow click must not use it up
+			if (!opened) {
+				await new Promise<void>((resolve) => {
+					heard = resolve;
+					setTimeout(resolve, 300);
+				});
+			}
+		} finally {
+			this.#context.off('page', hear);
+		}
+		const tab = opened as Page | null;
+		await this.#settle(tab && !tab.isClosed() ? tab : page);
+	}
+
+	async #press(page: Page, target: BetaBrowserClickTarget, options: { modifiers: Modifier[]; clickCount?: number }) {
 		if (this.#touch) {
 			// a finger: touch events, and the click the browser makes of a tap
 			for (let tap = 0; tap < (options.clickCount ?? 1); tap++) {
@@ -511,8 +534,6 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 			const element = await this.#element(page, target.ref);
 			await element.click({ ...options, timeout: 5000 }).catch(failed('click'));
 		}
-		const opened = await opens;
-		await this.#settle(opened && !opened.isClosed() ? opened : page);
 	}
 
 	async #element(page: Page, ref: string): Promise<ElementHandle<Element>> {

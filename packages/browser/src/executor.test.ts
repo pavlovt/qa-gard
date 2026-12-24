@@ -222,7 +222,6 @@ test('a check is told what the app announced during the steps, and each action i
 	expect(actions[1]).toContain('eggs');
 });
 
-
 test('a step is told which files it may upload, and a run without the folder is offered no upload', async () => {
 	const dir = mkdtempSync(join(tmpdir(), 'qa-gard-uploads-'));
 	mkdirSync(join(dir, 'images'));
