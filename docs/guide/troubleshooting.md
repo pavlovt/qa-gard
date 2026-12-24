@@ -156,14 +156,14 @@ account.
 
 ## The dashboard asks me to sign in, and it did not before
 
-Since 0.10.0 the server has sign-in. Create the owner account on the first page, or set
+Since 0.10.0 the server has sign-in. Create the admin account on the first page, or set
 `QA_GARD_AUTH=off` in `apps/server/.env` and restart the server to work without a login on
 your own machine. See [Signing in](sign-in.md).
 
 ## I cannot sign in
 
 After 5 wrong passwords or codes, signing in with that email is blocked for 15 minutes. If
-the password is lost, an owner makes a link for a new one on **Account**; an owner with
+the password is lost, whoever manages people makes a link for a new one on **Account**; an admin with
 nobody to ask runs `pnpm reset-password <email>` on the server
 ([Signing in](sign-in.md#a-lost-password)).
 

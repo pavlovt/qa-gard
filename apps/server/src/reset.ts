@@ -22,7 +22,9 @@ mkdirSync(env.QA_GARD_DATA, { recursive: true });
 const db = new DatabaseSync(join(env.QA_GARD_DATA, 'qa-gard.db'));
 db.exec('pragma foreign_keys = on');
 createTables(db);
-const user = db.prepare('select id from users where email = ?').get(email) as { id: string } | undefined;
+const user = db.prepare('select id, role from users where email = ?').get(email) as
+	| { id: string; role: string }
+	| undefined;
 if (!user) {
 	console.error(`No account has the email ${email}.`);
 	process.exit(1);
@@ -33,7 +35,7 @@ if (args.includes('--two-factor-off')) {
 	).run(user.id);
 	console.log('Two-factor login is off for this account.');
 }
-const { token, invite } = createInvites(db).issue(email, {}, { userId: user.id });
+const { token, invite } = createInvites(db).issue(email, { role: user.role }, { userId: user.id });
 db.close();
 console.log(`Open this in the dashboard, at its own address. It works once, until ${invite.expiresAt}:`);
 console.log(`  /invite/${token}`);

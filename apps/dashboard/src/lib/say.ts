@@ -27,6 +27,13 @@ export const explain = (error: unknown) => (error instanceof Error ? error.messa
 
 export const status = (name: string) => byName[`status_${name}`]?.({}) ?? name;
 
+/** A role as it is shown: the built-in ones have a word in the reader's language, a custom one its own name. */
+export const roleLabel = (name: string) => byName[`role_${name.replaceAll('-', '_')}`]?.({}) ?? name;
+const permissionKey = (permission: string) => `perm_${permission.replaceAll('.', '_')}`;
+/** A permission in a few words, and in a sentence. */
+export const permissionName = (permission: string) => byName[permissionKey(permission)]?.({}) ?? permission;
+export const permissionHint = (permission: string) => byName[`${permissionKey(permission)}_hint`]?.({}) ?? '';
+
 // Dates and numbers go through Intl in the reader's language, never through string building.
 export const dateTime = (iso: string) =>
 	new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(iso));
@@ -36,7 +43,8 @@ export const count = (value: number) => new Intl.NumberFormat(getLocale()).forma
 /** A size on disk, in the unit a person would say it in. */
 export const bytes = (size: number) => {
 	const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;
-	const step = Math.min(units.length - 1, size > 0 ? Math.floor(Math.log(size) / Math.log(1024)) : 0);
+	// a size below one byte has a logarithm below zero
+	const step = Math.min(units.length - 1, size >= 1 ? Math.floor(Math.log(size) / Math.log(1024)) : 0);
 	return new Intl.NumberFormat(getLocale(), {
 		style: 'unit',
 		unit: units[step],

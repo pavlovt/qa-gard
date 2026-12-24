@@ -1,16 +1,18 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api, type InviteLink } from '#lib/api.js';
+	import { api, can, type InviteLink, type Permission, type RoleInfo } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { explain } from '#lib/say.js';
+	import { explain, permissionHint, permissionName, roleLabel } from '#lib/say.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	let me = $derived(data.session?.user ?? null);
-	let owner = $derived(me?.role === 'owner');
+	// who manages people invites, removes, gives roles and makes them
+	let manager = $derived(can(data.session, 'people.manage'));
+	let mine = $derived<Permission[]>(me?.permissions ?? []);
 	let twoFactor = $derived(data.twoFactor);
 
 	// two-factor login: a code and the password turn it on or off
@@ -50,7 +52,7 @@
 
 	// people: an invite or a new password is a link, shown once to the owner who made it
 	let email = $state('');
-	let role = $state<'owner' | 'member'>('member');
+	let role = $state('member');
 	let link = $state<InviteLink | null>(null);
 	let copied = $state(false);
 	let peopleError = $state('');
@@ -79,8 +81,61 @@
 
 	async function copy() {
 		if (!link) return;
-		await navigator.clipboard.writeText(addressOf(link));
-		copied = true;
+		try {
+			// not there on a page that is not served over https or from this machine
+			await navigator.clipboard.writeText(addressOf(link));
+			copied = true;
+		} catch {
+			peopleError = m.copy_failed();
+		}
+	}
+
+	function removePerson(person: { id: string; email: string }) {
+		if (!confirm(m.person_remove_confirm({ email: person.email }))) return;
+		return people(() => api().people.remove(person.id));
+	}
+
+	// roles: nobody gives what they do not have, so a role with more than mine is not offered and not changed here
+	let roles = $derived(data.roles?.roles ?? []);
+	let catalog = $derived(data.roles?.permissions ?? []);
+	const within = (given: RoleInfo) => given.permissions.every((permission) => mine.includes(permission));
+	let givable = $derived(roles.filter(within));
+	const rolesOf = (current: string) => (givable.some((one) => one.name === current) ? givable : []);
+
+	let roleError = $state('');
+	let newName = $state('');
+	let newPermissions = $state<Permission[]>([]);
+	/** What is ticked for a custom role and not saved yet, by the role's name. */
+	let edited = $state<Record<string, Permission[]>>({});
+	const ticked = (given: RoleInfo) => edited[given.name] ?? given.permissions;
+	const toggled = (list: Permission[], permission: Permission, on: boolean) =>
+		on ? [...list, permission] : list.filter((one) => one !== permission);
+
+	async function roleStep(step: () => Promise<unknown>) {
+		roleError = '';
+		try {
+			await step();
+			await invalidateAll();
+		} catch (e) {
+			roleError = explain(e);
+		}
+	}
+	function createRole(event: SubmitEvent) {
+		event.preventDefault();
+		return roleStep(async () => {
+			await api().people.createRole(newName.trim().toLowerCase(), newPermissions);
+			newName = '';
+			newPermissions = [];
+		});
+	}
+	const saveRole = (given: RoleInfo) =>
+		roleStep(async () => {
+			await api().people.updateRole(given.name, ticked(given));
+			delete edited[given.name];
+		});
+	function removeRole(given: RoleInfo) {
+		if (!confirm(m.role_remove_confirm({ role: given.name }))) return;
+		return roleStep(() => api().people.removeRole(given.name));
 	}
 
 	const day = (value: string) => new Date(value).toLocaleDateString();
@@ -94,7 +149,7 @@
 	if !me || !twoFactor {
 		p class="mt-2 max-w-prose text-sm text-muted-foreground" '{m.sign_in_off()}'
 	} else {
-		p class="mt-2 text-sm text-muted-foreground" '{m.signed_in_as({ email: me.email })} · {me.role == "owner" ? m.role_owner() : m.role_member()}'
+		p class="mt-2 text-sm text-muted-foreground" '{m.signed_in_as({ email: me.email })} · {roleLabel(me.role)}'
 
 		section class="mt-10" {
 			h2 class="text-lg font-semibold" '{m.two_factor()}'
@@ -160,24 +215,29 @@
 
 		section class="mt-10" {
 			h2 class="text-lg font-semibold" '{m.people()}'
-			p class="mt-2 max-w-prose text-sm text-muted-foreground" '{owner ? m.people_intro_owner() : m.people_intro_member()}'
+			p class="mt-2 max-w-prose text-sm text-muted-foreground" '{manager ? m.people_intro_manager() : m.people_intro_other()}'
 			ul class="mt-3 divide-y rounded-md border" {
 				each data.people as person (person.id) {
 					li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm" {
 						div {
 							span class="font-medium" '{person.email}'
-							span class="text-muted-foreground" ' · {person.role == "owner" ? m.role_owner() : m.role_member()} · {person.twoFactor ? m.person_two_factor() : m.person_no_two_factor()}'
+							span class="text-muted-foreground" ' · {roleLabel(person.role)} · {person.twoFactor ? m.person_two_factor() : m.person_no_two_factor()}'
 						}
-						if owner && person.id != me.id {
-							div class="flex gap-2" {
+						if manager && person.id != me.id && rolesOf(person.role).length {
+							div class="flex flex-wrap items-center gap-2" {
+								select value={person.role} aria-label={m.role_of({ email: person.email })} onchange={(event) => people(async () => void (await api().people.setRole(person.id, event.currentTarget.value)))} class="rounded-md border bg-background px-2 py-1.5 text-sm" {
+									each rolesOf(person.role) as one (one.name) {
+										option value={one.name} '{roleLabel(one.name)}'
+									}
+								}
 								Button size=sm variant=outline onclick={() => people(() => api().people.reset(person.id))} '{m.reset_link()}'
-								Button size=sm variant=outline onclick={() => people(() => api().people.remove(person.id))} '{m.remove_line()}'
+								Button size=sm variant=outline onclick={() => removePerson(person)} '{m.remove_line()}'
 							}
 						}
 					}
 				}
 			}
-			if owner {
+			if manager {
 				h3 class="mt-6 font-medium" '{m.invite_someone()}'
 				form onsubmit={invite} class="mt-2 flex max-w-xl flex-wrap items-end gap-3" {
 					label class="grid grow gap-1 text-sm" {
@@ -187,8 +247,9 @@
 					label class="grid gap-1 text-sm" {
 						'{m.role()}'
 						select bind:value={role} class={field} {
-							option value=member '{m.role_member()}'
-							option value=owner '{m.role_owner()}'
+							each givable as one (one.name) {
+								option value={one.name} '{roleLabel(one.name)}'
+							}
 						}
 					}
 					Button type=submit size=sm '{m.make_link()}'
@@ -219,6 +280,77 @@
 			}
 			if peopleError {
 				p role=alert class="mt-3 text-sm text-destructive" '{peopleError}'
+			}
+		}
+
+		section class="mt-10" {
+			h2 class="text-lg font-semibold" '{m.roles()}'
+			p class="mt-2 max-w-prose text-sm text-muted-foreground" '{manager ? m.roles_intro_manager() : m.roles_intro()}'
+			ul class="mt-3 grid gap-4" {
+				each roles as given (given.name) {
+					li class="rounded-md border p-4" {
+						div class="flex flex-wrap items-baseline justify-between gap-2" {
+							h3 class="font-medium" '{roleLabel(given.name)}'
+							p class="text-sm text-muted-foreground" '{given.builtIn ? m.role_built_in() : m.role_custom()} · {m.role_people({ count: given.users })}'
+						}
+						if given.name == 'admin' {
+							p class="mt-2 text-sm text-muted-foreground" '{m.role_admin_all()}'
+						} else if given.builtIn && given.permissions.length == 0 {
+							p class="mt-2 text-sm text-muted-foreground" '{m.role_reads_only()}'
+						} else {
+							ul class="mt-3 grid gap-2 sm:grid-cols-2" {
+								each catalog as permission (permission) {
+									if !given.builtIn && manager && within(given) {
+										li > label class="flex items-start gap-2 text-sm" {
+											input type=checkbox class="mt-1" checked={ticked(given).includes(permission)} disabled={!mine.includes(permission)} onchange={(event) => (edited[given.name] = toggled(ticked(given), permission, event.currentTarget.checked))}
+											span {
+												span class="font-medium" '{permissionName(permission)}'
+												span class="block text-muted-foreground" '{permissionHint(permission)}'
+											}
+										}
+									} else if given.permissions.includes(permission) {
+										li class="text-sm" {
+											span class="font-medium" '{permissionName(permission)}'
+											span class="block text-muted-foreground" '{permissionHint(permission)}'
+										}
+									}
+								}
+							}
+							if !given.builtIn && manager && within(given) {
+								div class="mt-3 flex gap-2" {
+									Button size=sm variant=outline disabled={!edited[given.name]} onclick={() => saveRole(given)} '{m.save()}'
+									Button size=sm variant=outline onclick={() => removeRole(given)} '{m.remove_line()}'
+								}
+							}
+						}
+					}
+				}
+			}
+			if manager {
+				h3 class="mt-6 font-medium" '{m.role_new()}'
+				form onsubmit={createRole} class="mt-2 grid max-w-3xl gap-3" {
+					label class="grid max-w-sm gap-1 text-sm" {
+						'{m.role_name()}'
+						input bind:value={newName} required maxlength=40 pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" placeholder="release-manager" autocomplete=off autocapitalize=off spellcheck=false class={field}
+					}
+					ul class="grid gap-2 sm:grid-cols-2" {
+						each catalog as permission (permission) {
+							if mine.includes(permission) {
+								li > label class="flex items-start gap-2 text-sm" {
+									input type=checkbox class="mt-1" checked={newPermissions.includes(permission)} onchange={(event) => (newPermissions = toggled(newPermissions, permission, event.currentTarget.checked))}
+									span {
+										span class="font-medium" '{permissionName(permission)}'
+										span class="block text-muted-foreground" '{permissionHint(permission)}'
+									}
+								}
+							}
+						}
+					}
+					div > Button type=submit size=sm '{m.role_create()}'
+				}
+			}
+			if roleError {
+				p role=alert class="mt-3 text-sm text-destructive" '{roleError}'
 			}
 		}
 	}

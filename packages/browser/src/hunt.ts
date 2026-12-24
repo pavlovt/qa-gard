@@ -1,6 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {
-	CodedError,
 	type Fact,
 	Flow,
 	factLines,

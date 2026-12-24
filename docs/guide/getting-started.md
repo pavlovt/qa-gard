@@ -28,7 +28,7 @@ The last line it prints is the address to open. It is one process: the server an
 under `/api` and serves the dashboard on the same port. To work on qa-gard itself, run
 `pnpm dev` instead, and open the dashboard at http://localhost:4311.
 
-The dashboard first asks you to create the owner account ([Signing in](sign-in.md)). To
+The dashboard first asks you to create the admin account ([Signing in](sign-in.md)). To
 work without a login on your own machine, set `QA_GARD_AUTH=off` in `apps/server/.env`.
 
 ## Run the sample

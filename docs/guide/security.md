@@ -3,9 +3,9 @@
 ## Who can reach the server
 
 The server asks people to sign in ([Signing in](sign-in.md)), and listens on `127.0.0.1`
-only unless you set `QA_GARD_HOST`. Anyone who is signed in can start runs, which spend
-your API key and act in the apps you test, and can read every result. Invite only people
-you would give that to.
+only unless you set `QA_GARD_HOST`. Anyone who is signed in can read every result. What else someone may do is their
+[role](sign-in.md#roles): starting runs, which spend your API key and act in the apps you
+test, is one permission among them. Give a role only to people you would give that to.
 
 With `QA_GARD_AUTH=off` there is no login: anyone who can reach the server is you. The
 server refuses to start that way on any address but this machine's.
@@ -37,8 +37,9 @@ sandbox.** `setup` and `command` run it, and so does anything they call, such as
 scripts of packages. Anyone who can push to the branch can run code on that machine. Add only
 repositories whose every writer you would trust with it, or run qa-gard on a machine, or as a
 user, that holds nothing else. Git itself runs no hooks here and speaks only https and ssh.
-Only an owner adds a git project or a group, or edits a group's `config.yml` and app
-environment.
+It takes the permission to manage git projects to add a git project or a group, or to edit a
+group's `config.yml` and app environment, and one to add a folder as a project: both decide
+which commands run. See [Roles](sign-in.md#roles).
 
 The command does not get any `ANTHROPIC_*` or `QA_GARD_*` variable, but that is no
 sandbox: it gets the rest of the environment, and can read the files that user can read,

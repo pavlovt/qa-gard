@@ -1,8 +1,10 @@
 import { createInvites } from 'brace-auth';
 import { Injectable, inject } from 'hinojs';
-import { Accounts, type Role, type User } from './auth.js';
+import { Accounts, type Caller, invitedRole, type Role, type User } from './auth.js';
 import { Database } from './db.js';
-import { conflict, notFound } from './problems.js';
+import { ADMIN, type Permission } from './permissions.js';
+import { badRequest, conflict, forbidden, notFound } from './problems.js';
+import { RoleError, type RoleInfo } from './roles.js';
 
 export type Person = User & { createdAt: string; twoFactor: boolean };
 /** An invite that has not been used. `reset` is a link that sets a new password for an account that exists. */
@@ -10,15 +12,34 @@ export type OpenInvite = { id: string; email: string; role: Role; reset: boolean
 
 type Row = { id: string; email: string; role: Role; created_at: string; totp_enabled_at: string | null };
 
+/** What the roles refuse, as an answer of this API. */
+function refusal(error: unknown): unknown {
+	if (!(error instanceof RoleError)) return error;
+	const role = error.params.role ?? '';
+	const { code, params } = error;
+	if (code === 'role_not_found') return notFound(code, `There is no role '${role}'`, params);
+	if (code === 'role_exists') return conflict(code, `There is a role '${role}' already`, params);
+	if (code === 'role_in_use') return conflict(code, `Someone has the role '${role}', or is invited with it`, params);
+	if (code === 'role_built_in') return conflict(code, `The role '${role}' is built in and stays as it is`, params);
+	if (code === 'permission_unknown') return badRequest(code, `There is no permission '${params.permission}'`, params);
+	return badRequest(code, 'A role is named in lower-case letters, digits and hyphens', params);
+}
+
 /**
- * The people who sign in to qa-gard, and the links that let one in. qa-gard sends no mail:
- * an invite or a reset is a link that its maker hands over, and that works once.
+ * The people who sign in to qa-gard, the roles they have, and the links that let one in.
+ * qa-gard sends no mail: an invite or a reset is a link that its maker hands over, and that
+ * works once.
+ *
+ * Nobody gives what they do not have: whoever manages people can give, change or take away
+ * only a role whose permissions are all among their own. So someone who was let manage people
+ * cannot make themself, or a friend, an admin.
  */
 @Injectable()
 export class PeopleService {
 	private sql = inject(Database).sql;
 	private accounts = inject(Accounts);
 	private invites = createInvites(this.sql);
+	private known = this.accounts.roles;
 
 	/** Whether the first account is still to be made. */
 	get empty() {
@@ -44,43 +65,125 @@ export class PeopleService {
 		return user;
 	}
 
-	/** Takes someone's account away, with their sessions. Nobody removes themself, so an owner always remains. */
-	remove(id: string, by: User) {
+	/** Refuses when `permissions` holds one that `by` does not have. */
+	private within(by: Caller, permissions: readonly string[]) {
+		// one that does not exist is for the roles to refuse, in their own words
+		const real = permissions.filter((permission) => this.known.permissions.includes(permission as Permission));
+		const missing = real.find((permission) => !(by.permissions as readonly string[]).includes(permission));
+		if (missing !== undefined) {
+			throw forbidden('role_beyond_yours', `That takes the permission '${missing}', which you do not have`, {
+				permission: missing,
+			});
+		}
+	}
+
+	/** Refuses a role that `by` may not hand out or take away, or that does not exist. */
+	private mayGive(by: Caller, role: Role) {
+		if (!this.known.has(role)) throw notFound('role_not_found', `There is no role '${role}'`, { role });
+		this.within(by, this.known.permissionsOf(role));
+	}
+
+	/** Refuses to take the admin role from the last account that has it: nobody could give it back. */
+	private keepsAnAdmin(user: User) {
+		if (user.role !== ADMIN) return;
+		const others = this.sql
+			.prepare('select count(*) as n from users where role = ? and id <> ?')
+			.get(ADMIN, user.id) as {
+			n: number;
+		};
+		if (others.n === 0) throw conflict('role_last_admin', 'This is the only admin: make another one first');
+	}
+
+	/** Takes someone's account away, with their sessions. Nobody removes themself. */
+	remove(id: string, by: Caller) {
 		const user = this.get(id);
 		if (user.id === by.id) throw conflict('cannot_remove_yourself', 'You cannot remove your own account');
+		this.within(by, this.known.permissionsOf(user.role));
+		this.keepsAnAdmin(user);
 		this.sql.prepare('delete from users where id = ?').run(user.id);
+	}
+
+	/** Gives someone another role. It holds from their next request on. */
+	setRole(id: string, role: Role, by: Caller): Person {
+		const user = this.get(id);
+		this.within(by, this.known.permissionsOf(user.role));
+		this.mayGive(by, role);
+		if (role !== user.role) {
+			this.keepsAnAdmin(user);
+			this.sql.prepare('update users set role = ? where id = ?').run(role, user.id);
+		}
+		return this.list().find((person) => person.id === user.id) as Person;
 	}
 
 	openInvites(): OpenInvite[] {
 		return this.invites.list().map((invite) => ({
 			id: invite.id,
 			email: invite.email,
-			role: invite.data.role === 'owner' ? 'owner' : 'member',
+			role: invitedRole(invite.data),
 			reset: invite.userId !== null,
 			expiresAt: invite.expiresAt,
 		}));
 	}
 
 	/** A link for a new person. The token is given this once; only its hash is kept. */
-	invite(email: string, role: Role, by: User) {
+	invite(email: string, role: Role, by: Caller) {
+		this.mayGive(by, role);
 		if (this.accounts.accountByEmail(email))
 			throw conflict('user_exists', `${email} has an account already`, { email });
 		const { invite, token } = this.invites.issue(email, { role }, { createdBy: by.id });
 		return { id: invite.id, email, role, expiresAt: invite.expiresAt, token };
 	}
 
-	/** A link that sets a new password for someone who lost theirs. It ends their sessions when it is used. */
-	reset(id: string, by: User | null) {
+	/**
+	 * A link that sets a new password for someone who lost theirs. It ends their sessions when
+	 * it is used. Whoever holds the link gets the account, so it is made only for an account
+	 * that may do no more than its maker.
+	 */
+	reset(id: string, by: Caller) {
 		const user = this.get(id);
+		this.within(by, this.known.permissionsOf(user.role));
 		const { invite, token } = this.invites.issue(
 			user.email,
 			{ role: user.role },
-			{ userId: user.id, createdBy: by?.id ?? null },
+			{ userId: user.id, createdBy: by.id },
 		);
 		return { id: invite.id, email: user.email, expiresAt: invite.expiresAt, token };
 	}
 
 	revoke(inviteId: string) {
 		if (!this.invites.revoke(inviteId)) throw notFound('invite_not_found', `There is no invite ${inviteId}`);
+	}
+
+	/** The permissions there are, and the roles made of them. */
+	roles(): { permissions: readonly string[]; roles: RoleInfo[] } {
+		return { permissions: this.known.permissions, roles: this.known.list() };
+	}
+
+	createRole(name: string, permissions: string[], by: Caller): RoleInfo {
+		this.within(by, permissions);
+		try {
+			return this.known.create(name, permissions);
+		} catch (error) {
+			throw refusal(error);
+		}
+	}
+
+	/** Changes a custom role, for everyone who has it. Neither what it had nor what it gets may be beyond its changer. */
+	updateRole(name: string, permissions: string[], by: Caller): RoleInfo {
+		this.within(by, [...this.known.permissionsOf(name), ...permissions]);
+		try {
+			return this.known.update(name, permissions);
+		} catch (error) {
+			throw refusal(error);
+		}
+	}
+
+	removeRole(name: string, by: Caller) {
+		this.within(by, this.known.permissionsOf(name));
+		try {
+			this.known.remove(name, (role) => this.openInvites().some((invite) => invite.role === role));
+		} catch (error) {
+			throw refusal(error);
+		}
 	}
 }

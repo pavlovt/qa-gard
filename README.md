@@ -69,7 +69,7 @@ Start the sample app with `node examples/sample/app.mjs`, open the dashboard, ad
 has the details.
 `apps/server/.env.example` lists the settings.
 
-The first time you open the dashboard it asks you to create the owner account. The server
+The first time you open the dashboard it asks you to create the admin account. The server
 listens on this machine only; [Signing in](docs/guide/sign-in.md) says how to invite people,
 how to host it for a team, and how to turn sign-in off (`QA_GARD_AUTH=off`).
 

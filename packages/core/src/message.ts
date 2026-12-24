@@ -131,6 +131,15 @@ export const messageCodes = [
 	'user_exists',
 	'invite_not_found',
 	'cannot_remove_yourself',
+	// the roles of those people
+	'role_not_found',
+	'role_exists',
+	'role_in_use',
+	'role_built_in',
+	'role_name_invalid',
+	'role_last_admin',
+	'role_beyond_yours',
+	'permission_unknown',
 	// what signing in refuses: the codes of brace-auth
 	'invalid',
 	'invalid_credentials',

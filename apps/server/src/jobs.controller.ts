@@ -4,6 +4,7 @@ import { Controller, Get, HttpCode, type Input, inject, Post, Sse, sse } from 'h
 import { z } from 'zod';
 import { Artifacts } from './executors.js';
 import { JobService } from './jobs.service.js';
+import { Can } from './permissions.js';
 import { notFound } from './problems.js';
 
 const byId = { params: z.object({ id: z.uuid() }) };
@@ -54,12 +55,14 @@ export class JobController {
 		});
 	}
 
+	@Can('runs.start')
 	@Post(':id/pause', byId)
 	@HttpCode(204)
 	pause({ params }: Input<typeof byId>) {
 		this.jobs.pause(params.id);
 	}
 
+	@Can('runs.start')
 	@Post(':id/resume', byId)
 	@HttpCode(204)
 	resume({ params }: Input<typeof byId>) {
@@ -67,12 +70,14 @@ export class JobController {
 	}
 
 	/** New words for the step a try of a draft is waiting on. The try goes on with them. */
+	@Can('runs.start')
 	@Post(':id/steps/:stepId', reword)
 	@HttpCode(204)
 	reword({ params, body }: Input<typeof reword>) {
 		this.jobs.reword(params.id, params.stepId, body.do);
 	}
 
+	@Can('runs.start')
 	@Post(':id/stop', byId)
 	@HttpCode(204)
 	stop({ params }: Input<typeof byId>) {

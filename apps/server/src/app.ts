@@ -7,7 +7,7 @@ import { Env } from './env.js';
 import { GroupController } from './groups.controller.js';
 import { HostCheck } from './host.js';
 import { JobController } from './jobs.controller.js';
-import { InviteController, SessionController, UserController } from './people.controller.js';
+import { InviteController, RoleController, SessionController, UserController } from './people.controller.js';
 import { ProjectController } from './projects.controller.js';
 import { StatusController } from './status.controller.js';
 
@@ -22,6 +22,7 @@ export const options = {
 		SessionController,
 		UserController,
 		InviteController,
+		RoleController,
 	],
 	// The dashboard is served from the same origin (a proxy in development), under /api.
 	prefix: 'api',
@@ -33,7 +34,8 @@ export const options = {
 		// request. With a cookie session it also refuses what another site started.
 		braceAuthPlugin({
 			auth: () => makeAuth(inject(Database).sql, inject(Env)),
-			roles: (user) => [user.role],
+			// a route asks for a permission, and a role is a set of them: see `permissions.ts`
+			roles: (user) => user.permissions,
 			// a refusal has a `code`, like every other of this API
 			problems: true,
 		}),

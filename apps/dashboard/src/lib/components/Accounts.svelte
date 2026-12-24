@@ -8,7 +8,8 @@
 	import { explain } from '#lib/say.js';
 
 	/** `inbox`: the config has a test inbox, so an account may log in with what the app sends by e-mail. */
-	let { projectId, inbox }: { projectId: string; inbox: boolean } = $props();
+	/** `editable`: this person's role lets them save and remove accounts. Everyone sees which roles have one. */
+	let { projectId, inbox, editable }: { projectId: string; inbox: boolean; editable: boolean } = $props();
 
 	/** One form per role. What is typed is sent once and then forgotten: the server never gives a secret back. */
 	type Entry = AccountInfo & { name: string; password: string; totp: string; address: string; error: string; saved: boolean };
@@ -96,35 +97,37 @@
 							}
 						}
 					}
-					form class="mt-3 grid gap-3 sm:grid-cols-3" onsubmit={(event) => save(item, event)} {
-						label class="grid gap-1 text-sm" {
-							'{m.account_username()}'
-							input bind:value={item.name} required autocomplete=off class={field}
-						}
-						label class="grid gap-1 text-sm" {
-							'{m.account_password()}'
-							input type=password bind:value={item.password} required={!inbox && !(item.source == 'stored' && item.hasPassword)} autocomplete=new-password placeholder={item.source == 'stored' && item.hasPassword ? m.account_unchanged() : inbox ? m.account_password_optional() : ''} class={field}
-						}
-						label class="grid gap-1 text-sm" {
-							'{m.account_totp()}'
-							input type=password bind:value={item.totp} autocomplete=off placeholder={item.source == 'stored' && item.hasTotp ? m.account_unchanged() : m.account_totp_optional()} class={field}
-						}
-						if inbox {
+					if editable {
+						form class="mt-3 grid gap-3 sm:grid-cols-3" onsubmit={(event) => save(item, event)} {
 							label class="grid gap-1 text-sm" {
-								'{m.account_email()}'
-								input type=email bind:value={item.address} autocomplete=off placeholder={m.account_email_optional()} class={field}
+								'{m.account_username()}'
+								input bind:value={item.name} required autocomplete=off class={field}
 							}
-						}
-						div class="flex items-center gap-2 sm:col-span-3" {
-							Button type=submit size=sm '{m.save()}'
-							if item.source == 'stored' {
-								Button type=button size=sm variant=outline onclick={() => remove(item)} '{m.remove_line()}'
+							label class="grid gap-1 text-sm" {
+								'{m.account_password()}'
+								input type=password bind:value={item.password} required={!inbox && !(item.source == 'stored' && item.hasPassword)} autocomplete=new-password placeholder={item.source == 'stored' && item.hasPassword ? m.account_unchanged() : inbox ? m.account_password_optional() : ''} class={field}
 							}
-							if item.saved {
-								span class="text-sm text-muted-foreground" role=status '{m.account_saved()}'
+							label class="grid gap-1 text-sm" {
+								'{m.account_totp()}'
+								input type=password bind:value={item.totp} autocomplete=off placeholder={item.source == 'stored' && item.hasTotp ? m.account_unchanged() : m.account_totp_optional()} class={field}
 							}
-							if item.error {
-								span class="text-sm text-destructive" role=alert '{item.error}'
+							if inbox {
+								label class="grid gap-1 text-sm" {
+									'{m.account_email()}'
+									input type=email bind:value={item.address} autocomplete=off placeholder={m.account_email_optional()} class={field}
+								}
+							}
+							div class="flex items-center gap-2 sm:col-span-3" {
+								Button type=submit size=sm '{m.save()}'
+								if item.source == 'stored' {
+									Button type=button size=sm variant=outline onclick={() => remove(item)} '{m.remove_line()}'
+								}
+								if item.saved {
+									span class="text-sm text-muted-foreground" role=status '{m.account_saved()}'
+								}
+								if item.error {
+									span class="text-sm text-destructive" role=alert '{item.error}'
+								}
 							}
 						}
 					}

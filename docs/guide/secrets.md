@@ -13,7 +13,7 @@
 |---|---|---|
 | Claude API key | The `ANTHROPIC_API_KEY` environment variable, or `apps/server/.env` (git ignores it) | In `.qa-gard`, in a flow, in the dashboard |
 | Test accounts: user name, password, TOTP secret | **Test accounts** on the project's page (kept in the server's data folder), or `QA_GARD_ACCOUNT_<ROLE>_…` in the environment | In `.qa-gard/config.yml` or a flow file, which are committed |
-| App environment of a git project | On the project's page, by an owner (kept in the server's data folder) | In the repository or its address |
+| App environment of a git project | On the project's page, by who manages git projects (kept in the server's data folder) | In the repository or its address |
 | Codes and links by e-mail | The memory of the [test inbox](login.md#codes-and-links-by-e-mail), during one login | On disk, in an event, a flow or a report |
 
 ## App environment

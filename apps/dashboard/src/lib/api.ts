@@ -67,11 +67,31 @@ export type BreakTable = {
 };
 export type JobDetails = { job: Job; events: JobEvent[] };
 
-/** Someone who signs in to qa-gard itself. */
-export type Person = { id: string; email: string; role: 'owner' | 'member' };
+/** What a role may let someone do beyond reading. The server's list: `apps/server/src/permissions.ts`. */
+export type Permission =
+	| 'people.manage'
+	| 'projects.add'
+	| 'projects.remove'
+	| 'git.manage'
+	| 'accounts.manage'
+	| 'settings.manage'
+	| 'flows.edit'
+	| 'runs.start';
+/** Someone who signs in to qa-gard itself. `role` is `admin`, `member`, `viewer` or a role made here. */
+export type Person = { id: string; email: string; role: string };
+/** A role: a name for a set of permissions. A built-in one cannot be changed. */
+export type RoleInfo = { name: string; permissions: Permission[]; builtIn: boolean; users: number };
+export type RoleList = { permissions: Permission[]; roles: RoleInfo[] };
 export type PersonDetails = Person & { createdAt: string; twoFactor: boolean };
 /** `required` is false when the server runs without sign-in; `user` is then the person at the machine. */
-export type Session = { required: boolean; setupRequired: boolean; user: Person | null };
+export type Session = {
+	required: boolean;
+	setupRequired: boolean;
+	user: (Person & { permissions: Permission[] }) | null;
+};
+/** Whether the person of this session may do something. With sign-in off, everyone may do everything. */
+export const can = (session: Session | null | undefined, permission: Permission) =>
+	session?.user?.permissions.includes(permission) ?? false;
 /** The end of a sign-in, or the step before it: a code from the authenticator app. */
 export type SignedIn = { user: Person } | { twoFactor: true; ticket: string };
 export type TwoFactorSetup = { secret: string; uri: string; qr: string | null };
@@ -81,7 +101,7 @@ export type TwoFactor = {
 	backupCodes: number;
 	setup: TwoFactorSetup | null;
 };
-export type OpenInvite = { id: string; email: string; role: 'owner' | 'member'; reset: boolean; expiresAt: string };
+export type OpenInvite = { id: string; email: string; role: string; reset: boolean; expiresAt: string };
 /** A link for one person, shown once: only its maker can hand it over. */
 export type InviteLink = { id: string; email: string; expiresAt: string; token: string };
 
@@ -110,17 +130,25 @@ export const api = (fetcher: Fetch = fetch) => ({
 		remove: (id: string) => call<void>(fetcher, `/users/${id}`, { method: 'DELETE' }),
 		reset: (id: string) => call<InviteLink>(fetcher, `/users/${id}/reset`, post()),
 		invites: () => call<OpenInvite[]>(fetcher, '/invites'),
-		invite: (email: string, role: 'owner' | 'member') => call<InviteLink>(fetcher, '/invites', post({ email, role })),
+		invite: (email: string, role: string) => call<InviteLink>(fetcher, '/invites', post({ email, role })),
+		setRole: (id: string, role: string) =>
+			call<PersonDetails>(fetcher, `/users/${id}`, { ...post({ role }), method: 'PATCH' }),
+		roles: () => call<RoleList>(fetcher, '/roles'),
+		createRole: (name: string, permissions: Permission[]) =>
+			call<RoleInfo>(fetcher, '/roles', post({ name, permissions })),
+		updateRole: (name: string, permissions: Permission[]) =>
+			call<RoleInfo>(fetcher, `/roles/${encodeURIComponent(name)}`, { ...post({ permissions }), method: 'PUT' }),
+		removeRole: (name: string) => call<void>(fetcher, `/roles/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 		revoke: (id: string) => call<void>(fetcher, `/invites/${id}`, { method: 'DELETE' }),
 	},
 	projects: {
 		list: () => call<Project[]>(fetcher, '/projects'),
 		add: (path: string) => call<Project>(fetcher, '/projects', post({ path })),
-		/** A git project: a repository qa-gard clones itself. Only an owner may. */
+		/** A git project: a repository qa-gard clones itself. Needs the permission for it. */
 		addGit: (url: string, description: string) =>
 			call<Project>(fetcher, '/projects/git', post({ url, ...(description ? { description } : {}) })),
 		/** The names of the variables of a git project's app. The server never gives their values. */
-		/** The branches a git project's repository has now. Only an owner may ask. */
+		/** The branches a git project's repository has now. For who manages git projects. */
 		branches: (id: string) => call<{ branches: string[] }>(fetcher, `/projects/${id}/branches`),
 		envNames: (id: string) => call<{ names: string[] }>(fetcher, `/projects/${id}/env`),
 		/** Replaces all variables; an empty text takes them away. */
@@ -128,7 +156,7 @@ export const api = (fetcher: Fetch = fetch) => ({
 			call<{ names: string[] }>(fetcher, `/projects/${id}/env`, { ...post({ text }), method: 'PUT' }),
 		get: (id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
 		spend: (id: string) => call<Spend>(fetcher, `/projects/${id}/spend`),
-		/** Sets what a set of runs may spend; null for no limit. Only an owner may. */
+		/** Sets what a set of runs may spend; null for no limit. Needs the permission for it. */
 		setLimit: (id: string, limit: number | null) =>
 			call<LimitedProject>(fetcher, `/projects/${id}`, { ...post({ limit }), method: 'PATCH' }),
 		/** Sets when the suite starts by itself (`schedule`) or where the end of a set is told (`notify`); null takes it away. */

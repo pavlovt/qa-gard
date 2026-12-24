@@ -863,7 +863,7 @@ const send = (method: string, headers: Record<string, string>, body?: unknown) =
 	...(body ? { body: JSON.stringify(body) } : {}),
 });
 
-test('with sign-in on, nothing answers a stranger, and the first person makes the owner account', async () => {
+test('with sign-in on, nothing answers a stranger, and the first person makes the admin account', async () => {
 	const api = await app(undefined, undefined, 'on');
 	for (const path of ['/api/projects', '/api/status', '/api/users', '/api/jobs/x', '/api/nope']) {
 		expect((await api.request(path)).status, path).toBe(401);
@@ -877,13 +877,13 @@ test('with sign-in on, nothing answers a stranger, and the first person makes th
 	const set = setup.headers.get('set-cookie') ?? '';
 	expect(set).toMatch(/^qa_gard_session=[\w-]{43}; /);
 	for (const part of ['HttpOnly', 'SameSite=Strict', 'Path=/api']) expect(set).toContain(part);
-	expect(await json(setup)).toEqual({ user: { id: expect.any(String), email: ana.email, role: 'owner' } });
+	expect(await json(setup)).toEqual({ user: { id: expect.any(String), email: ana.email, role: 'admin' } });
 
 	const me = cookieOf(setup);
 	expect((await api.request('/api/projects', { headers: me })).status).toBe(200);
 	expect(await json(await api.request('/api/session', { headers: me }))).toMatchObject({
 		setupRequired: false,
-		user: { email: ana.email, role: 'owner' },
+		user: { email: ana.email, role: 'admin', permissions: expect.arrayContaining(['people.manage', 'runs.start']) },
 	});
 	// a second setup is refused, with a code like every refusal of this API
 	const again = await api.request('/api/auth/setup', post({ ...ana, email: 'eve@example.com' }));
@@ -917,15 +917,15 @@ test('a request that another site started is refused, whoever is signed in', asy
 	await api.close();
 });
 
-test('an owner invites a member with a link, and only an owner may', async () => {
+test('an admin invites a member with a link, and a member may not', async () => {
 	const api = await app(undefined, undefined, 'on');
-	const owner = cookieOf(await api.request('/api/auth/setup', post(ana)));
+	const admin = cookieOf(await api.request('/api/auth/setup', post(ana)));
 
-	const invited = await api.request('/api/invites', send('POST', owner, { email: 'Bo@Example.com' }));
+	const invited = await api.request('/api/invites', send('POST', admin, { email: 'Bo@Example.com' }));
 	expect(invited.status).toBe(201);
 	const { token, ...invite } = await json(invited);
 	expect(invite).toMatchObject({ email: 'bo@example.com', role: 'member' });
-	expect(await json(await api.request('/api/invites', { headers: owner }))).toEqual([
+	expect(await json(await api.request('/api/invites', { headers: admin }))).toEqual([
 		{ id: invite.id, email: 'bo@example.com', role: 'member', reset: false, expiresAt: invite.expiresAt },
 	]);
 	// the link is opened by someone who is not signed in
@@ -941,11 +941,11 @@ test('an owner invites a member with a link, and only an owner may', async () =>
 	const bo = cookieOf(joined);
 	// it worked once
 	expect((await api.request(`/api/auth/invite/${token}`)).status).toBe(404);
-	expect(await json(await api.request('/api/invites', { headers: owner }))).toEqual([]);
+	expect(await json(await api.request('/api/invites', { headers: admin }))).toEqual([]);
 
 	const people = await json(await api.request('/api/users', { headers: bo }));
 	expect(people.map((person: { email: string; role: string }) => [person.email, person.role])).toEqual([
-		[ana.email, 'owner'],
+		[ana.email, 'admin'],
 		['bo@example.com', 'member'],
 	]);
 	const boId = people[1].id;
@@ -957,12 +957,12 @@ test('an owner invites a member with a link, and only an owner may', async () =>
 	expect((await api.request(`/api/users/${boId}/reset`, send('POST', bo))).status).toBe(403);
 
 	// someone with an account is not invited again
-	const twice = await api.request('/api/invites', send('POST', owner, { email: 'bo@example.com' }));
+	const twice = await api.request('/api/invites', send('POST', admin, { email: 'bo@example.com' }));
 	expect(twice.status).toBe(409);
 	expect(await json(twice)).toMatchObject({ code: 'user_exists' });
 
-	// a lost password: the owner makes a link, which sets a new one and ends the old sessions
-	const reset = await json(await api.request(`/api/users/${boId}/reset`, send('POST', owner)));
+	// a lost password: the admin makes a link, which sets a new one and ends the old sessions
+	const reset = await json(await api.request(`/api/users/${boId}/reset`, send('POST', admin)));
 	expect((await json(await api.request(`/api/auth/invite/${reset.token}`))).reset).toBe(true);
 	expect((await api.request(`/api/auth/invite/${reset.token}`, post({ password: 'another long one' }))).status).toBe(
 		200,
@@ -974,13 +974,180 @@ test('an owner invites a member with a link, and only an owner may', async () =>
 	);
 	expect(signedIn.status).toBe(200);
 
-	// nobody removes themself, so an owner always remains
-	const self = await api.request(`/api/users/${people[0].id}`, send('DELETE', owner));
+	// nobody removes themself
+	const self = await api.request(`/api/users/${people[0].id}`, send('DELETE', admin));
 	expect(self.status).toBe(409);
 	expect(await json(self)).toMatchObject({ code: 'cannot_remove_yourself' });
-	expect((await api.request(`/api/users/${boId}`, send('DELETE', owner))).status).toBe(204);
+	expect((await api.request(`/api/users/${boId}`, send('DELETE', admin))).status).toBe(204);
 	expect((await api.request('/api/projects', { headers: cookieOf(signedIn) })).status).toBe(401);
 	await api.close();
+});
+
+/** Sign-in on, an admin, and a way to let someone in with a role. */
+async function withPeople() {
+	const api = await app(undefined, undefined, 'on');
+	const admin = cookieOf(await api.request('/api/auth/setup', post(ana)));
+	const join = async (email: string, role?: string) => {
+		const invite = await json(
+			await api.request('/api/invites', send('POST', admin, { email, ...(role ? { role } : {}) })),
+		);
+		const joined = await api.request(`/api/auth/invite/${invite.token}`, post({ password: 'a long enough one' }));
+		return { cookie: cookieOf(joined), id: (await json(joined)).user.id as string };
+	};
+	const as = (who: Record<string, string>, method: string, path: string, body?: unknown) =>
+		api.request(`/api${path}`, send(method, who, body));
+	return { api, admin, join, as };
+}
+
+test('a role is a set of permissions: a member works with flows, a viewer only reads', async () => {
+	const { api, admin, join, as } = await withPeople();
+	const project = await json(await as(admin, 'POST', '/projects', { path: repository() }));
+	const member = (await join('bo@example.com')).cookie;
+	const viewer = (await join('vi@example.com', 'viewer')).cookie;
+
+	expect((await json(await as(viewer, 'GET', '/session'))).user).toMatchObject({ role: 'viewer', permissions: [] });
+	expect((await json(await as(member, 'GET', '/session'))).user.permissions).toEqual([
+		'projects.remove',
+		'flows.edit',
+		'runs.start',
+	]);
+	// what leads to a command of this machine being run, and the test accounts, are not a member's
+	expect((await as(member, 'POST', '/projects', { path: repository() })).status).toBe(403);
+	expect((await as(member, 'PUT', `/projects/${project.id}/accounts/admin`, { username: 'root' })).status).toBe(403);
+	expect((await as(member, 'DELETE', `/projects/${project.id}/accounts/admin`)).status).toBe(403);
+	expect((await as(member, 'POST', `/projects/${project.id}/flows/login/reviewed`)).status).toBe(204);
+	const run = await as(member, 'POST', `/projects/${project.id}/flows/login/runs`);
+	expect(run.status).toBe(201);
+
+	// a viewer reads everything and changes nothing
+	expect((await as(viewer, 'GET', `/projects/${project.id}`)).status).toBe(200);
+	expect((await as(viewer, 'GET', `/jobs/${(await json(run)).id}`)).status).toBe(200);
+	expect((await as(viewer, 'GET', '/roles')).status).toBe(200);
+	for (const [method, path, body] of [
+		['POST', `/projects/${project.id}/flows/login/runs`],
+		['POST', `/projects/${project.id}/suites`, {}],
+		['POST', `/projects/${project.id}/scan`],
+		['POST', `/projects/${project.id}/flows/login/reviewed`],
+		['DELETE', `/projects/${project.id}/flows/login`],
+		['POST', `/jobs/${project.id}/stop`],
+		['DELETE', `/projects/${project.id}`],
+	] as const) {
+		expect((await as(viewer, method, path, body)).status, `${method} ${path}`).toBe(403);
+	}
+	// a member may forget a project that is a folder: nothing is lost with it
+	expect((await as(member, 'DELETE', `/projects/${project.id}`)).status).toBe(204);
+	await api.close();
+});
+
+test('a custom role is made of permissions, given to people, changed, and deleted once nobody has it', async () => {
+	const { api, admin, join, as } = await withPeople();
+	const listed = await json(await as(admin, 'GET', '/roles'));
+	expect(listed.permissions).toContain('accounts.manage');
+	expect(listed.roles.map((role: { name: string; builtIn: boolean }) => [role.name, role.builtIn])).toEqual([
+		['admin', true],
+		['member', true],
+		['viewer', true],
+	]);
+
+	const made = await as(admin, 'POST', '/roles', { name: 'Lead', permissions: ['runs.start', 'accounts.manage'] });
+	expect(made.status).toBe(201);
+	// in the order the permissions are listed in, whatever order they were given in
+	expect(await json(made)).toEqual({
+		name: 'lead',
+		permissions: ['accounts.manage', 'runs.start'],
+		builtIn: false,
+		users: 0,
+	});
+	for (const [body, status, code] of [
+		[{ name: 'lead', permissions: [] }, 409, 'role_exists'],
+		[{ name: 'admin', permissions: [] }, 409, 'role_exists'],
+		[{ name: 'two words', permissions: [] }, 400, 'role_name_invalid'],
+		[{ name: 'other', permissions: ['fly'] }, 400, 'permission_unknown'],
+	] as const) {
+		const refused = await as(admin, 'POST', '/roles', body);
+		expect([refused.status, (await json(refused)).code], body.name).toEqual([status, code]);
+	}
+
+	const project = await json(await as(admin, 'POST', '/projects', { path: repository() }));
+	const bo = await join('bo@example.com', 'lead');
+	const account = () => as(bo.cookie, 'PUT', `/projects/${project.id}/accounts/admin`, { username: 'root' });
+	// the role is let in: what is refused now is that the config names no such account
+	expect(await json(await account())).toMatchObject({ code: 'role_not_declared' });
+	expect((await as(bo.cookie, 'POST', `/projects/${project.id}/flows/login/reviewed`)).status).toBe(403);
+
+	// a change holds at once, for everyone who has the role
+	expect((await as(admin, 'PUT', '/roles/lead', { permissions: ['flows.edit'] })).status).toBe(200);
+	expect((await account()).status).toBe(403);
+	expect((await as(bo.cookie, 'POST', `/projects/${project.id}/flows/login/reviewed`)).status).toBe(204);
+
+	const inUse = await as(admin, 'DELETE', '/roles/lead');
+	expect([inUse.status, (await json(inUse)).code]).toEqual([409, 'role_in_use']);
+	expect((await as(admin, 'PUT', '/roles/member', { permissions: [] })).status).toBe(409);
+	expect((await as(admin, 'DELETE', '/roles/viewer')).status).toBe(409);
+
+	// another role for the person, and the custom one can go
+	const moved = await as(admin, 'PATCH', `/users/${bo.id}`, { role: 'viewer' });
+	expect(await json(moved)).toMatchObject({ email: 'bo@example.com', role: 'viewer' });
+	expect((await as(bo.cookie, 'POST', `/projects/${project.id}/flows/login/reviewed`)).status).toBe(403);
+	expect((await as(admin, 'PATCH', `/users/${bo.id}`, { role: 'nobody' })).status).toBe(404);
+	// an invite that names it keeps it too
+	const invited = await json(await as(admin, 'POST', '/invites', { email: 'cy@example.com', role: 'lead' }));
+	expect((await as(admin, 'DELETE', '/roles/lead')).status).toBe(409);
+	expect((await as(admin, 'DELETE', `/invites/${invited.id}`)).status).toBe(204);
+	expect((await as(admin, 'DELETE', '/roles/lead')).status).toBe(204);
+	expect((await as(admin, 'DELETE', '/roles/lead')).status).toBe(404);
+	await api.close();
+});
+
+test('nobody gives what they do not have, and one admin always remains', async () => {
+	const { api, admin, join, as } = await withPeople();
+	expect((await as(admin, 'POST', '/roles', { name: 'hr', permissions: ['people.manage'] })).status).toBe(201);
+	const hr = await join('hr@example.com', 'hr');
+	const bo = await join('bo@example.com');
+	const people = await json(await as(admin, 'GET', '/users'));
+	const anaId = people[0].id as string;
+
+	// someone who manages people cannot make an admin, of themself or of anyone, nor a role with more than they have
+	for (const [method, path, body] of [
+		['PATCH', `/users/${hr.id}`, { role: 'admin' }],
+		['PATCH', `/users/${bo.id}`, { role: 'admin' }],
+		['POST', '/invites', { email: 'x@example.com', role: 'admin' }],
+		['POST', '/invites', { email: 'x@example.com', role: 'member' }],
+		['POST', '/roles', { name: 'boss', permissions: ['people.manage', 'git.manage'] }],
+		['PUT', '/roles/hr', { permissions: ['people.manage', 'git.manage'] }],
+		// nor take over, or remove, an account that may do more
+		['POST', `/users/${anaId}/reset`],
+		['DELETE', `/users/${anaId}`],
+		['PATCH', `/users/${anaId}`, { role: 'viewer' }],
+		['DELETE', `/users/${bo.id}`],
+	] as const) {
+		const refused = await as(hr.cookie, method, path, body);
+		expect([refused.status, (await json(refused)).code], `${method} ${path}`).toEqual([403, 'role_beyond_yours']);
+	}
+	// what is within their own they may give
+	expect((await as(hr.cookie, 'POST', '/invites', { email: 'vi@example.com', role: 'viewer' })).status).toBe(201);
+	expect((await as(hr.cookie, 'POST', '/roles', { name: 'hr-two', permissions: ['people.manage'] })).status).toBe(201);
+
+	// the only admin stays one
+	const last = await as(admin, 'PATCH', `/users/${anaId}`, { role: 'member' });
+	expect([last.status, (await json(last)).code]).toEqual([409, 'role_last_admin']);
+	expect((await as(admin, 'PATCH', `/users/${bo.id}`, { role: 'admin' })).status).toBe(200);
+	expect((await as(admin, 'PATCH', `/users/${anaId}`, { role: 'member' })).status).toBe(200);
+	expect((await as(admin, 'GET', '/invites')).status).toBe(403);
+	await api.close();
+});
+
+test('an account made when the top role was called owner is an admin', async () => {
+	const data = mkdtempSync(join(tmpdir(), 'qa-gard-data-'));
+	const first = await app(undefined, undefined, 'on', data);
+	const me = cookieOf(await first.request('/api/auth/setup', post(ana)));
+	await first.close();
+	const db = new DatabaseSync(join(data, 'qa-gard.db'));
+	db.prepare("update users set role = 'owner'").run();
+	db.close();
+	const second = await app(undefined, undefined, 'on', data);
+	expect((await json(await second.request('/api/session', { headers: me }))).user).toMatchObject({ role: 'admin' });
+	await second.close();
 });
 
 test('with sign-in off, everyone is the person at this machine', async () => {
@@ -988,7 +1155,7 @@ test('with sign-in off, everyone is the person at this machine', async () => {
 	expect(await json(await api.request('/api/session'))).toEqual({
 		required: false,
 		setupRequired: false,
-		user: { id: 'local', email: 'local', role: 'owner' },
+		user: { id: 'local', email: 'local', role: 'admin', permissions: expect.arrayContaining(['git.manage']) },
 	});
 	expect((await api.request('/api/projects')).status).toBe(200);
 	// what another site starts is still refused
@@ -1459,16 +1626,16 @@ test('a limit is refused for a model without a price, and a set that meets one s
 	await api.close();
 });
 
-test('only an owner changes the spending limit', async () => {
+test('a member does not change the spending limit', async () => {
 	const api = await app(undefined, undefined, 'on');
-	const owner = cookieOf(await api.request('/api/auth/setup', post(ana)));
-	const project = await json(await api.request('/api/projects', send('POST', owner, { path: repository() })));
-	const invite = await json(await api.request('/api/invites', send('POST', owner, { email: 'bo@example.com' })));
+	const admin = cookieOf(await api.request('/api/auth/setup', post(ana)));
+	const project = await json(await api.request('/api/projects', send('POST', admin, { path: repository() })));
+	const invite = await json(await api.request('/api/invites', send('POST', admin, { email: 'bo@example.com' })));
 	const bo = cookieOf(await api.request(`/api/auth/invite/${invite.token}`, post({ password: 'a long enough one' })));
 	const change = (who: Record<string, string>) =>
 		api.request(`/api/projects/${project.id}`, send('PATCH', who, { limit: 5 }));
 	expect((await change(bo)).status).toBe(403);
-	expect((await change(owner)).status).toBe(200);
+	expect((await change(admin)).status).toBe(200);
 	// a member still starts and stops sets
 	const set = await json(await api.request(`/api/projects/${project.id}/suites`, send('POST', bo, {})));
 	expect(set.limit).toBe(5);

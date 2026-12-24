@@ -2,7 +2,6 @@ import Anthropic from '@anthropic-ai/sdk';
 import {
 	type CheckSpec,
 	type CheckResult,
-	CodedError,
 	type Device,
 	screens,
 	type Executor,

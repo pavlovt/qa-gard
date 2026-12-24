@@ -12,7 +12,7 @@ export const envSchema = z.object({
 	 */
 	QA_GARD_DATA: z.string().default(join(homedir(), '.qa-gard-data')),
 	/**
-	 * `on`: people sign in, and the first to open the dashboard makes the owner's account.
+	 * `on`: people sign in, and the first to open the dashboard makes the admin's account.
 	 * `off`: no login, for one person on their own machine. Only allowed on a local address.
 	 */
 	QA_GARD_AUTH: z.enum(['on', 'off']).default('on'),

@@ -6,7 +6,7 @@ settings of a project make it run and report without anyone there:
 - a **schedule**, which starts the suite at a time of day, and
 - a **notification**, which tells an address of yours when a set of runs did not pass.
 
-Both are on the project's page, under **Runs by itself**, and only an owner sets them. They
+Both are on the project's page, under **Runs by itself**, and it takes the permission to change project settings to set them. They
 are kept with the project on the server, not in `config.yml`: the address of a notification
 often holds a secret, and `config.yml` is committed.
 
@@ -93,13 +93,13 @@ What to know about it:
   An answer that is not a 2xx, or none, is shown on the page under the notification, without
   the address.
 - qa-gard sends from the machine the server runs on, so an address inside your network works,
-  and an owner can make the server call any address it can reach. That is one more reason why
-  only an owner sets it.
+  and whoever sets it can make the server call any address it can reach. That is one more
+  reason why it takes a permission.
 - A tool that wants another shape than this body needs a small relay of your own in between.
 
 ## Over the API
 
-Both are fields of `PATCH /api/projects/<id>`, for an owner. `null` takes a setting away:
+Both are fields of `PATCH /api/projects/<id>`, for who may change project settings. `null` takes a setting away:
 
 ```json
 {

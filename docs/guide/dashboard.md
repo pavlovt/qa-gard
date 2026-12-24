@@ -3,10 +3,10 @@
 ## Projects
 
 The list of repositories qa-gard tests. Add one by the full path of its folder on the
-machine the server runs on, or, as an owner, by the address of a git repository. Removing a
+machine the server runs on, or by the address of a git repository; each takes a permission of its own ([Roles](sign-in.md#roles)). Removing a
 project forgets it and its run history; the repository is not touched. The table of
 [flow groups](flow-groups.md) is above the list: each with its branch, state, last result,
-what it spent, and **Start**, **Pause**, **Resume**, **Stop** and, for an owner, **Delete**.
+what it spent, and **Start**, **Pause**, **Resume**, **Stop** and, for who manages git projects, **Delete**.
 
 ## A project
 
@@ -17,7 +17,7 @@ what it spent, and **Start**, **Pause**, **Resume**, **Stop** and, for an owner,
 - **Look for bugs**, beside them, hunts through the whole app with no flow to start from, as
   a visitor or as the role chosen beside it. What it finds becomes drafts. See
   [Looking for bugs in the whole app](break-testing.md#looking-for-bugs-in-the-whole-app).
-- **Runs by itself**, for an owner, has the schedule that starts the suite and the address
+- **Runs by itself**, for who may change project settings, has the schedule that starts the suite and the address
   that is told when a set did not pass. See [Running by itself](automation.md).
 - **Goals** are what the app's users come to do, each covered by a flow or not, with
   **Propose flows**. **Drafts** are flows that are not in the suite yet. See
@@ -48,9 +48,10 @@ what it spent, and **Start**, **Pause**, **Resume**, **Stop** and, for an owner,
   next one; **Resume** goes on; **Stop** ends the set, as stopping its running job does too.
   A paused set keeps the app until it is resumed or stopped. A set does not go on by itself
   after a restart of the server: it is shown as interrupted.
-- **Spending limit for a set of runs**: what such a set may spend, in US dollars. Only an
-  owner sees the field. See [Cost](cost.md#a-spending-limit).
-- **Test accounts** appear when `config.yml` has roles that log in: one form per role.
+- **Spending limit for a set of runs**: what such a set may spend, in US dollars. The
+  field is shown to who may change project settings. See [Cost](cost.md#a-spending-limit).
+- **Test accounts** appear when `config.yml` has roles that log in: one form per role. The
+  forms are shown to who may manage test accounts; everyone sees which roles have one.
   See [Logging in](login.md).
 - **Spend** is what the project's calls to a model cost, in all, today and by day, drafting
   included, at list prices.
@@ -99,5 +100,5 @@ be mistaken for a real one.
 ## Account
 
 Your email in the header opens **Account**: two-factor login for yourself, and the people
-who can sign in. An owner invites someone with a link, makes a link for a new password and
-removes people. See [Signing in](sign-in.md). The page says so when sign-in is off.
+who can sign in, and the roles. Whoever manages people invites someone with a link, gives
+people a role, makes a link for a new password, removes people and makes roles. See [Signing in](sign-in.md). The page says so when sign-in is off.

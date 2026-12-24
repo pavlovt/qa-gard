@@ -1,5 +1,5 @@
 import { type MessageCode, type MessageParams, message } from '@qa-gard/core';
-import { BadRequestException, ConflictException, NotFoundException } from 'hinojs';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from 'hinojs';
 
 // A refusal carries its code and parameters beside the English `detail`, so that the
 // dashboard can say it in the reader's language and anything else can still read it.
@@ -11,3 +11,5 @@ export const badRequest = (code: MessageCode, detail: string, params?: MessagePa
 	new BadRequestException(fields(code, detail, params));
 export const conflict = (code: MessageCode, detail: string, params?: MessageParams) =>
 	new ConflictException(fields(code, detail, params));
+export const forbidden = (code: MessageCode, detail: string, params?: MessageParams) =>
+	new ForbiddenException(fields(code, detail, params));

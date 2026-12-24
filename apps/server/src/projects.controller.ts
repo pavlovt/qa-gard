@@ -1,16 +1,4 @@
-import {
-	Controller,
-	Delete,
-	ForbiddenException,
-	Get,
-	HttpCode,
-	type Input,
-	inject,
-	Patch,
-	Post,
-	Put,
-	Roles,
-} from 'hinojs';
+import { Controller, Delete, ForbiddenException, Get, HttpCode, type Input, inject, Patch, Post, Put } from 'hinojs';
 import type { Context } from 'hono';
 import { Device, Notify, Schedule } from '@qa-gard/core';
 import { z } from 'zod';
@@ -19,6 +7,7 @@ import { CurrentUser } from './auth.js';
 import { GroupService } from './groups.service.js';
 import { AutomationService } from './automation.service.js';
 import { JobService } from './jobs.service.js';
+import { Can, type Permission } from './permissions.js';
 import { badRequest } from './problems.js';
 import { ProjectService } from './projects.service.js';
 
@@ -100,13 +89,14 @@ export class ProjectController {
 		return this.projects.list();
 	}
 
+	@Can('projects.add')
 	@Post('', add)
 	add({ body }: Input<typeof add>) {
 		return this.projects.add(body.path);
 	}
 
 	/** A git project: a repository qa-gard clones itself. Its flows and runs are those of its groups. */
-	@Roles('owner')
+	@Can('git.manage')
 	@Post('git', addGit)
 	addGit({ body }: Input<typeof addGit>) {
 		return this.groups.addProject(body.url, body.description);
@@ -131,7 +121,7 @@ export class ProjectController {
 	}
 
 	/** Changes what qa-gard keeps about a project: its description, and its spending limit for a set of runs. */
-	@Roles('owner')
+	@Can('settings.manage')
 	@Patch(':id', change)
 	change({ params, body }: Input<typeof change>) {
 		// a schedule spends with nobody watching: its limit cannot be taken away from under it
@@ -150,7 +140,7 @@ export class ProjectController {
 	}
 
 	/** The branches of a git project's repository, for the one who makes its groups. */
-	@Roles('owner')
+	@Can('git.manage')
 	@Get(':id/branches', byId)
 	async branches({ params }: Input<typeof byId>) {
 		return { branches: await this.groups.branches(params.id) };
@@ -162,7 +152,7 @@ export class ProjectController {
 		return { names: this.groups.envNames(params.id) };
 	}
 
-	@Roles('owner')
+	@Can('git.manage')
 	@Put(':id/env', appEnv)
 	saveEnv({ params, body }: Input<typeof appEnv>) {
 		this.groups.setEnv(params.id, body.text);
@@ -170,30 +160,34 @@ export class ProjectController {
 	}
 
 	/**
-	 * Forgets a path project as anyone signed in may. A git project or a flow group has files
-	 * that are lost with it, and only an owner removes one.
+	 * Forgets a path project, which loses nothing on disk. A git project or a flow group has
+	 * files that are lost with it: removing one is for who manages git projects.
 	 */
 	@Delete(':id', byId)
 	@HttpCode(204)
 	async remove({ params }: Input<typeof byId>, c: Context) {
 		const project = this.projects.get(params.id);
 		const own = project.url !== undefined || project.parentId !== undefined;
-		if (own && CurrentUser.get(c).role !== 'owner') throw new ForbiddenException();
+		const needed: Permission = own ? 'git.manage' : 'projects.remove';
+		if (!CurrentUser.get(c).permissions.includes(needed)) throw new ForbiddenException();
 		await this.jobs.remove(params.id);
 	}
 
 	/** Reads the repository into an app model and a list of questions. A job. */
+	@Can('runs.start')
 	@Post(':id/scan', byId)
 	scan({ params }: Input<typeof byId>) {
 		return this.jobs.startScan(params.id);
 	}
 
 	/** Walks the running app, corrects the app model and proposes flows. A job. */
+	@Can('runs.start')
 	@Post(':id/explore', byId)
 	explore({ params }: Input<typeof byId>) {
 		return this.jobs.startExplore(params.id);
 	}
 
+	@Can('flows.edit')
 	@Post(':id/questions/:questionId/answer', answer)
 	@HttpCode(204)
 	answer({ params, body }: Input<typeof answer>) {
@@ -201,34 +195,40 @@ export class ProjectController {
 	}
 
 	/** Drafts a flow from a goal, with the model. Nothing is saved: the answer goes to the editor. */
+	@Can('runs.start')
 	@Post(':id/draft', draftGoal)
 	draftFlow({ params, body, signal }: Input<typeof draftGoal>) {
 		return this.jobs.draft(params.id, body.goal, signal);
 	}
 
 	/** Proposes flows from the code, or from what changed in it since the last scan. A job. */
+	@Can('runs.start')
 	@Post(':id/propose', propose)
 	propose({ params, body }: Input<typeof propose>) {
 		return this.jobs.startPropose(params.id, body.changes);
 	}
 
 	/** Saves a draft: a flow that is not part of the suite yet. */
+	@Can('flows.edit')
 	@Post(':id/drafts', saveDraft)
 	saveDraft({ params, body }: Input<typeof saveDraft>) {
 		return this.projects.writeDraft(this.projects.editable(params.id), body.flow, body.goal);
 	}
 
 	/** Tries a draft against the app. A job in which a step that fails can be reworded. */
+	@Can('runs.start')
 	@Post(':id/drafts/:flowId/try', tryOn)
 	try({ params, query }: Input<typeof tryOn>) {
 		return this.jobs.startTry(params.id, params.flowId, query.device);
 	}
 
+	@Can('flows.edit')
 	@Post(':id/drafts/:flowId/accept', draft)
 	accept({ params }: Input<typeof draft>) {
 		return this.projects.accept(this.projects.editable(params.id), params.flowId);
 	}
 
+	@Can('flows.edit')
 	@Post(':id/drafts/:flowId/reject', reject)
 	@HttpCode(204)
 	reject({ params, body }: Input<typeof reject>) {
@@ -236,11 +236,13 @@ export class ProjectController {
 	}
 
 	/** Saves a flow of the suite: a changed one, or, with `draft`, a draft that is accepted as edited. */
+	@Can('flows.edit')
 	@Post(':id/flows', saveFlow)
 	saveFlow({ params, body }: Input<typeof saveFlow>) {
 		return this.projects.saveFlow(this.projects.editable(params.id), body.flow, body.draft);
 	}
 
+	@Can('flows.edit')
 	@Delete(':id/flows/:flowId', run)
 	@HttpCode(204)
 	deleteFlow({ params }: Input<typeof run>) {
@@ -248,6 +250,7 @@ export class ProjectController {
 	}
 
 	/** The flow has been looked at after a change in the code. */
+	@Can('flows.edit')
 	@Post(':id/flows/:flowId/reviewed', run)
 	@HttpCode(204)
 	reviewed({ params }: Input<typeof run>) {
@@ -261,6 +264,7 @@ export class ProjectController {
 		return this.accounts.list(project, this.projects.files(project).config);
 	}
 
+	@Can('accounts.manage')
 	@Put(':id/accounts/:role', saveAccount)
 	saveAccount({ params, body }: Input<typeof saveAccount>) {
 		const project = this.projects.get(params.id);
@@ -274,6 +278,7 @@ export class ProjectController {
 		return this.accounts.list(project, config);
 	}
 
+	@Can('accounts.manage')
 	@Delete(':id/accounts/:role', account)
 	@HttpCode(204)
 	removeAccount({ params }: Input<typeof account>) {
@@ -287,28 +292,33 @@ export class ProjectController {
 	}
 
 	/** Writes break attempts for the cells of the table that have none. A job. */
+	@Can('runs.start')
 	@Post(':id/flows/:flowId/breaks', run)
 	writeBreaks({ params }: Input<typeof run>) {
 		return this.jobs.startBreaks(params.id, params.flowId);
 	}
 
 	/** Looks for bugs around the flow with no script, within a budget of turns. A job. */
+	@Can('runs.start')
 	@Post(':id/flows/:flowId/breaks/hunt', hunt)
 	hunt({ params, body }: Input<typeof hunt>) {
 		return this.jobs.startHunt(params.id, params.flowId, body.turns);
 	}
 
 	/** Runs every break attempt on the flow, one after the other. */
+	@Can('runs.start')
 	@Post(':id/flows/:flowId/breaks/runs', runOn)
 	runBreaks({ params, query }: Input<typeof runOn>) {
 		return this.jobs.startVariants(params.id, params.flowId, query.device);
 	}
 
+	@Can('runs.start')
 	@Post(':id/flows/:flowId/breaks/:variantId/runs', variantOn)
 	runVariant({ params, query }: Input<typeof variantOn>) {
 		return this.jobs.startVariant(params.id, params.flowId, params.variantId, undefined, query.device);
 	}
 
+	@Can('flows.edit')
 	@Delete(':id/flows/:flowId/breaks/:variantId', variant)
 	@HttpCode(204)
 	deleteVariant({ params }: Input<typeof variant>) {
@@ -322,6 +332,7 @@ export class ProjectController {
 	}
 
 	/** Runs the suite: every flow, or the ones named, one after the other. */
+	@Can('runs.start')
 	@Post(':id/suites', suite)
 	runSuite({ params, body }: Input<typeof suite>) {
 		return this.jobs.startSuite(params.id, body.flows, body.devices);
@@ -333,18 +344,21 @@ export class ProjectController {
 		return this.jobs.suite(params.id, params.suiteId);
 	}
 
+	@Can('runs.start')
 	@Post(':id/suites/:suiteId/pause', suiteId)
 	@HttpCode(204)
 	pauseSuite({ params }: Input<typeof suiteId>) {
 		this.jobs.pauseSuite(params.id, params.suiteId);
 	}
 
+	@Can('runs.start')
 	@Post(':id/suites/:suiteId/resume', suiteId)
 	@HttpCode(204)
 	resumeSuite({ params }: Input<typeof suiteId>) {
 		this.jobs.resumeSuite(params.id, params.suiteId);
 	}
 
+	@Can('runs.start')
 	@Post(':id/suites/:suiteId/stop', suiteId)
 	@HttpCode(204)
 	async stopSuite({ params }: Input<typeof suiteId>) {
@@ -352,12 +366,14 @@ export class ProjectController {
 	}
 
 	/** Looks for bugs in the whole app, with no flow to start from. What it finds becomes drafts. */
+	@Can('runs.start')
 	@Post(':id/hunt', huntApp)
 	huntApp({ params, body }: Input<typeof huntApp>) {
 		return this.jobs.startAppHunt(params.id, body.turns, body.role);
 	}
 
 	/** Runs one flow several times over, to see whether it gives the same verdict each time. */
+	@Can('runs.start')
 	@Post(':id/flows/:flowId/repeats', repeat)
 	repeat({ params, body }: Input<typeof repeat>) {
 		return this.jobs.startRepeat(params.id, params.flowId, body.times, body.device);
@@ -369,6 +385,7 @@ export class ProjectController {
 		return this.jobs.history(params.id);
 	}
 
+	@Can('runs.start')
 	@Post(':id/flows/:flowId/runs', runOn)
 	run({ params, query }: Input<typeof runOn>) {
 		return this.jobs.startRun(params.id, params.flowId, undefined, query.device);

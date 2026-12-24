@@ -11,7 +11,7 @@ with no sandbox.** Anyone who can push to the branch can run code there. Read
 ## Add a git project
 
 On the **Projects** page, choose **Git repository**, give its address and, if you like, a
-description. Only an owner can. The address is one of:
+description. It takes the permission to manage git projects. The address is one of:
 
 ```text
 https://github.com/owner/shop.git
@@ -29,7 +29,7 @@ Git projects need a data folder: with `QA_GARD_DATA=:memory:` they are refused.
 
 ## Make a group
 
-On the page of the git project, an owner gives:
+On the page of the git project, whoever manages git projects gives:
 
 - **Name**: unique within the project.
 - **Branch**: one the repository has now. The field suggests them, and a name it does not have
@@ -62,7 +62,7 @@ groups spent, those that were deleted since included. Test accounts and the app 
 belong to the git project, and its groups share them.
 
 Everything else works as for any project, on the group's page: scan, explore, propose, write
-and try flows, break testing and runs. An owner edits the group's `config.yml` there.
+and try flows, break testing and runs. Whoever manages git projects edits the group's `config.yml` there.
 
 ## The app
 
@@ -84,7 +84,7 @@ line or of the environment, runs, tries, explorations and hunts are refused unti
 or **Start** has run it. See [Starting the app](configuration.md#starting-the-app).
 
 **App environment**, on the git project's page, holds what is not in git, one `KEY=VALUE` per
-line: an owner saves it, and only the names are ever shown again. It is added to the
+line: whoever manages git projects saves it, and only the names are ever shown again. It is added to the
 environment of `setup` and `command`. No file is written into the checkout, so an app that
 reads only a `.env` file does not get it.
 
@@ -134,10 +134,12 @@ deleted once it has no groups.
 
 ## Who may do what
 
-With sign-in on, only an **owner** adds or deletes a git project, creates, updates and deletes
-groups, edits a group's `config.yml`, the app environment and the spending limit. Anyone signed
-in can start, pause, resume and stop, and edit flows. With `QA_GARD_AUTH=off`, you are the
-owner.
+With sign-in on, it takes the permission to **manage git projects** to add or delete a git
+project, to create, update and delete groups, and to edit a group's `config.yml` and the app
+environment; the spending limit takes the permission to **change project settings**. An admin
+has both, a member neither: see [Roles](sign-in.md#roles). Whoever may start runs can start,
+pause, resume and stop, and whoever may edit flows edits them. With `QA_GARD_AUTH=off`, you
+are an admin.
 
 [Over MCP](mcp.md), a model can list the groups, work on their flows and start them, but not
 create or configure them.

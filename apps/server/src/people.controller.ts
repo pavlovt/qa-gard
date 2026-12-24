@@ -1,18 +1,26 @@
-import { Controller, Delete, Get, HttpCode, type Input, inject, Post, Public, Roles } from 'hinojs';
+import { Controller, Delete, Get, HttpCode, type Input, inject, Patch, Post, Public, Put } from 'hinojs';
 import { Auth } from 'hinojs/auth';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { CurrentUser } from './auth.js';
 import { Env } from './env.js';
 import { PeopleService } from './people.service.js';
+import { Can, MEMBER } from './permissions.js';
+import { roleName } from './roles.js';
 
 const byId = { params: z.object({ id: z.uuid() }) };
+const role = z.string().regex(roleName).max(40);
 const invite = {
 	body: z.object({
 		email: z.email().trim().toLowerCase().max(254),
-		role: z.enum(['owner', 'member']).default('member'),
+		role: role.default(MEMBER),
 	}),
 };
+const setRole = { ...byId, body: z.object({ role }) };
+const permissions = z.array(z.string().min(1).max(100)).max(100);
+const newRole = { body: z.object({ name: z.string().trim().toLowerCase().min(1).max(40), permissions }) };
+const byName = { params: z.object({ name: role }) };
+const changeRole = { ...byName, body: z.object({ permissions }) };
 
 /** What the dashboard asks first: whether it has to sign in, and who is signed in. */
 @Controller('session')
@@ -27,14 +35,15 @@ export class SessionController {
 		return {
 			/** False when sign-in is turned off: there is no login page to show. */
 			required: this.required,
-			/** No account exists yet: the first person makes the owner's. */
+			/** No account exists yet: the first person makes the admin's. */
 			setupRequired: this.required && this.people.empty,
+			/** With `permissions`: what this person's role lets them do. */
 			user: (await this.auth.find(c, CurrentUser)) ?? null,
 		};
 	}
 }
 
-/** The people who sign in to qa-gard. Everyone sees who they are; an owner invites and removes. */
+/** The people who sign in to qa-gard. Everyone sees who they are; who manages people invites, removes and gives roles. */
 @Controller('users')
 export class UserController {
 	private people = inject(PeopleService);
@@ -44,7 +53,13 @@ export class UserController {
 		return this.people.list();
 	}
 
-	@Roles('owner')
+	@Can('people.manage')
+	@Patch(':id', setRole)
+	setRole({ params, body }: Input<typeof setRole>, c: Context) {
+		return this.people.setRole(params.id, body.role, CurrentUser.get(c));
+	}
+
+	@Can('people.manage')
 	@Delete(':id', byId)
 	@HttpCode(204)
 	remove({ params }: Input<typeof byId>, c: Context) {
@@ -52,7 +67,7 @@ export class UserController {
 	}
 
 	/** A link that lets someone set a new password. */
-	@Roles('owner')
+	@Can('people.manage')
 	@Post(':id/reset', byId)
 	reset({ params }: Input<typeof byId>, c: Context) {
 		return this.people.reset(params.id, CurrentUser.get(c));
@@ -60,7 +75,7 @@ export class UserController {
 }
 
 @Controller('invites')
-@Roles('owner')
+@Can('people.manage')
 export class InviteController {
 	private people = inject(PeopleService);
 
@@ -78,5 +93,35 @@ export class InviteController {
 	@HttpCode(204)
 	revoke({ params }: Input<typeof byId>) {
 		this.people.revoke(params.id);
+	}
+}
+
+/** The roles: what each lets someone do. Everyone may read them; who manages people makes and changes the custom ones. */
+@Controller('roles')
+export class RoleController {
+	private people = inject(PeopleService);
+
+	@Get('')
+	list() {
+		return this.people.roles();
+	}
+
+	@Can('people.manage')
+	@Post('', newRole)
+	create({ body }: Input<typeof newRole>, c: Context) {
+		return this.people.createRole(body.name, body.permissions, CurrentUser.get(c));
+	}
+
+	@Can('people.manage')
+	@Put(':name', changeRole)
+	change({ params, body }: Input<typeof changeRole>, c: Context) {
+		return this.people.updateRole(params.name, body.permissions, CurrentUser.get(c));
+	}
+
+	@Can('people.manage')
+	@Delete(':name', byName)
+	@HttpCode(204)
+	remove({ params }: Input<typeof byName>, c: Context) {
+		this.people.removeRole(params.name, CurrentUser.get(c));
 	}
 }

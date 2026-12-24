@@ -1,7 +1,8 @@
-import { Controller, Delete, Get, HttpCode, type Input, inject, Post, Put, Roles } from 'hinojs';
+import { Controller, Delete, Get, HttpCode, type Input, inject, Post, Put } from 'hinojs';
 import { z } from 'zod';
 import { GroupService } from './groups.service.js';
 import { JobService } from './jobs.service.js';
+import { Can } from './permissions.js';
 
 const byId = { params: z.object({ id: z.uuid() }) };
 const add = {
@@ -31,7 +32,7 @@ export class GroupController {
 	}
 
 	/** Adds a group, and starts to prepare its checkout. */
-	@Roles('owner')
+	@Can('git.manage')
 	@Post('', add)
 	async add({ body }: Input<typeof add>) {
 		const { limit, ...input } = body;
@@ -41,7 +42,7 @@ export class GroupController {
 	}
 
 	/** Stops what is going on for the group, and removes it with its flows and its history. */
-	@Roles('owner')
+	@Can('git.manage')
 	@Delete(':id', byId)
 	@HttpCode(204)
 	async remove({ params }: Input<typeof byId>) {
@@ -50,20 +51,20 @@ export class GroupController {
 	}
 
 	/** Brings the checkout to the tip of the branch. A job. */
-	@Roles('owner')
+	@Can('git.manage')
 	@Post(':id/update', byId)
 	update({ params }: Input<typeof byId>) {
 		return this.jobs.startPrepare(params.id);
 	}
 
-	@Roles('owner')
+	@Can('git.manage')
 	@Get(':id/config', byId)
 	config({ params }: Input<typeof byId>) {
 		return { text: this.groups.config(this.groups.get(params.id)) };
 	}
 
-	/** The config names the commands that are run, so only an owner writes it. */
-	@Roles('owner')
+	/** The config names the commands that are run, so only who manages git projects writes it. */
+	@Can('git.manage')
 	@Put(':id/config', config)
 	saveConfig({ params, body }: Input<typeof config>) {
 		const group = this.groups.get(params.id);

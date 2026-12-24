@@ -522,7 +522,7 @@ test('a link in the branch is not copied into the group', async () => {
 	await app.api.close();
 });
 
-test('only an owner adds git projects and groups, changes what they run, and removes them', async () => {
+test('only who manages git projects adds git projects and groups, changes what they run, and removes them', async () => {
 	const from = await remote({ setup: false });
 	const app = await server({ auth: 'on' });
 	const cookie = (response: { headers: Headers }) => ({
@@ -531,17 +531,17 @@ test('only an owner adds git projects and groups, changes what they run, and rem
 			.map((line) => line.split(';')[0])
 			.join('; '),
 	});
-	const owner = cookie(
+	const admin = cookie(
 		await app.send('POST', '/auth/setup', { email: 'ana@example.com', password: 'a long enough one' }),
 	);
-	const invite = (await app.send('POST', '/invites', { email: 'bo@example.com' }, owner)).body;
+	const invite = (await app.send('POST', '/invites', { email: 'bo@example.com' }, admin)).body;
 	const bo = cookie(await app.send('POST', `/auth/invite/${invite.token}`, { password: 'a long enough one' }));
 
 	expect((await app.send('POST', '/projects/git', { url: from.url }, bo)).status).toBe(403);
-	const project = (await app.send('POST', '/projects/git', { url: from.url }, owner)).body;
+	const project = (await app.send('POST', '/projects/git', { url: from.url }, admin)).body;
 	const input = { projectId: project.id, name: 'one', branch: 'main' };
 	expect((await app.send('POST', '/groups', input, bo)).status).toBe(403);
-	const made = (await app.send('POST', '/groups', input, owner)).body as Group;
+	const made = (await app.send('POST', '/groups', input, admin)).body as Group;
 	await expect.poll(async () => (await app.send('GET', '/groups', undefined, bo)).body[0].state, wait).toBe('idle');
 
 	for (const [method, path, body] of [
@@ -567,8 +567,8 @@ test('only an owner adds git projects and groups, changes what they run, and rem
 			wait,
 		)
 		.toBe(true);
-	expect((await app.send('DELETE', `/groups/${made.id}`, undefined, owner)).status).toBe(204);
-	expect((await app.send('DELETE', `/projects/${project.id}`, undefined, owner)).status).toBe(204);
+	expect((await app.send('DELETE', `/groups/${made.id}`, undefined, admin)).status).toBe(204);
+	expect((await app.send('DELETE', `/projects/${project.id}`, undefined, admin)).status).toBe(204);
 	await app.api.close();
 });
 

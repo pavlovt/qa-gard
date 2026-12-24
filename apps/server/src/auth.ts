@@ -3,14 +3,22 @@ import { createTables } from 'brace-auth';
 import { cookieSession, createAuth } from 'brace-auth/hono';
 import { braceAuthToken, userKey } from 'hinojs/brace-auth';
 import type { Env } from './env.js';
+import { ADMIN, builtInRoles, MEMBER, type Permission, permissions } from './permissions.js';
+import { createRoles } from './roles.js';
 
-/** `owner` invites and removes people; `member` does everything else. */
-export type Role = 'owner' | 'member';
+/** The name of a role: `admin`, `member`, `viewer`, or one that was made here. See `permissions.ts`. */
+export type Role = string;
 /** Someone who signs in to qa-gard itself. Not a test account of a tested app: those are `accounts`. */
 export type User = { id: string; email: string; role: Role };
+/** The person of a request, with what their role lets them do at this moment. */
+export type Caller = User & { permissions: Permission[] };
 
 /** Who everybody is when sign-in is off: the one person at this machine. */
-export const localUser: User = { id: 'local', email: 'local', role: 'owner' };
+export const localUser: Caller = { id: 'local', email: 'local', role: ADMIN, permissions: [...permissions] };
+
+/** The role an invite carries, as it is known now. Before 0.20.0 the role that may do everything was `owner`. */
+export const invitedRole = (data: Record<string, unknown>) =>
+	data.role === 'owner' ? ADMIN : typeof data.role === 'string' ? data.role : MEMBER;
 
 /**
  * Sign-in for qa-gard itself, kept by brace-auth in the same database as the run history.
@@ -21,17 +29,21 @@ export function makeAuth(db: DatabaseSync, env: Pick<Env, 'QA_GARD_AUTH' | 'QA_G
 	createTables(db);
 	const columns = (db.prepare('pragma table_info(users)').all() as { name: string }[]).map((column) => column.name);
 	if (!columns.includes('role')) db.exec("alter table users add column role text not null default 'member'");
+	// before 0.20.0 the role that may do everything was `owner`
+	db.prepare('update users set role = ? where role = ?').run(ADMIN, 'owner');
+	const roles = createRoles(db, { permissions, builtIn: builtInRoles });
 
 	const auth = createAuth<User>(db, {
 		issuer: 'qa-gard',
 		columns: ['role'],
-		// the first account is the owner's; after that only an invite makes one
-		newAccount: (how) =>
-			how.via === 'setup'
-				? { role: 'owner' }
-				: how.via === 'invite'
-					? { role: how.data.role === 'owner' ? 'owner' : 'member' }
-					: null,
+		// the first account is an admin's; after that only an invite makes one. A role that was
+		// deleted since the invite was made gives the least there is.
+		newAccount: (how) => {
+			if (how.via === 'setup') return { role: ADMIN };
+			if (how.via !== 'invite') return null;
+			const role = invitedRole(how.data);
+			return { role: roles.has(role) ? role : 'viewer' };
+		},
 		me: () => ({}),
 		session: cookieSession({
 			name: 'qa_gard_session',
@@ -40,10 +52,15 @@ export function makeAuth(db: DatabaseSync, env: Pick<Env, 'QA_GARD_AUTH' | 'QA_G
 			origins: env.QA_GARD_ORIGIN ? [env.QA_GARD_ORIGIN] : [],
 		}),
 	});
-	if (env.QA_GARD_AUTH === 'on') return auth;
+	// what the role allows is read with every request: a change to a role holds at once
+	const userOf = (c: Parameters<typeof auth.userOf>[0]): Caller | undefined => {
+		const user = auth.userOf(c);
+		return user && { ...user, permissions: roles.permissionsOf(user.role) };
+	};
+	if (env.QA_GARD_AUTH === 'on') return { ...auth, userOf, roles };
 	// Sign-in is off: every request is the person at this machine. The check against requests
 	// that other sites start stays, as it needs no session.
-	return { ...auth, userOf: (): User | undefined => localUser };
+	return { ...auth, userOf: (): Caller | undefined => localUser, roles };
 }
 
 export type AuthInstance = ReturnType<typeof makeAuth>;

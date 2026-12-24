@@ -4,7 +4,7 @@
 	import type { Topic } from '@qa-gard/core/model';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api } from '#lib/api.js';
+	import { api, can } from '#lib/api.js';
 	import Accounts from '#lib/components/Accounts.svelte';
 	import Automation from '#lib/components/Automation.svelte';
 	import GitProject from '#lib/components/GitProject.svelte';
@@ -93,8 +93,9 @@
 	const control = (verb: 'pause' | 'resume' | 'stop') =>
 		change(() => api().projects.controlSuite(data.project.id, suite!.id, verb));
 
-	// only an owner changes the limit; with sign-in off, everyone is the owner
-	let owner = $derived(data.session?.user?.role === 'owner');
+	// what this person's role lets them do here; with sign-in off, everything
+	let gitManager = $derived(can(data.session, 'git.manage'));
+	let settings = $derived(can(data.session, 'settings.manage'));
 	// in a step of its own: a reload while a set is going must not undo what is being typed
 	let savedLimit = $derived(data.project.limit);
 	let limit = $derived<number | null>(savedLimit);
@@ -196,8 +197,10 @@
 		return change(() => api().projects.reject(data.project.id, flowId, reason.trim() || undefined));
 	}
 
-	// removing what has files of its own, a git project or a group, is for an owner
-	let removable = $derived(owner || (data.project.url === undefined && !data.group));
+	// removing what has files of its own, a git project or a group, is for who manages those
+	let removable = $derived(
+		data.project.url === undefined && !data.group ? can(data.session, 'projects.remove') : gitManager,
+	);
 
 	async function remove() {
 		error = '';
@@ -236,7 +239,7 @@
 		if error {
 			p role=alert class="mt-4 text-sm text-destructive" '{error}'
 		}
-		GitProject projectId={data.project.id} groups={data.groups} envNames={data.envNames} owner={owner}
+		GitProject projectId={data.project.id} groups={data.groups} envNames={data.envNames} owner={gitManager}
 		if data.spend.days.length {
 			p class="mt-10 text-sm" '{m.spend_total_groups({ total: amount(data.spend.total), today: amount(data.spend.today) })}'
 			details class="mt-1 text-sm" {
@@ -250,7 +253,7 @@
 		}
 	} else {
 		if data.group {
-			GroupPanel group={data.group} config={data.config} owner={owner} busy={following}
+			GroupPanel group={data.group} config={data.config} owner={gitManager} busy={following}
 		}
 
 		if data.group?.state === 'not_ready' && failedPrepare {
@@ -436,7 +439,7 @@
 				Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
 			}
 		}
-		if owner {
+		if settings {
 			form class="mt-3 flex flex-wrap items-center gap-2 text-sm" onsubmit={saveLimit} {
 				label for=set-limit '{m.set_limit()}'
 				input id=set-limit type=number min=0.01 step=0.01 bind:value={limit} aria-describedby=set-limit-hint class="w-28 rounded-md border bg-background px-3 py-1.5"
@@ -549,7 +552,7 @@
 		}
 
 		if data.files.config?.login?.roles.length {
-			Accounts projectId={data.project.id} inbox={Boolean(data.files.config.login.inbox)}
+			Accounts projectId={data.project.id} inbox={Boolean(data.files.config.login.inbox)} editable={can(data.session, 'accounts.manage')}
 		}
 
 		if data.spend.days.length {

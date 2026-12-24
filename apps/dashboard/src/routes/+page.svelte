@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api } from '#lib/api.js';
+	import { api, can } from '#lib/api.js';
 	import GroupTable from '#lib/components/GroupTable.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -20,9 +20,10 @@
 	let error = $state('');
 	let busy = $state(false);
 
-	// only an owner adds a git project; with sign-in off, everyone is the owner
-	let owner = $derived(data.session?.user?.role === 'owner');
-	let git = $derived(owner && kind === 'git');
+	// a folder and a git project are each for those whose role lets them add one
+	let mayAddFolder = $derived(can(data.session, 'projects.add'));
+	let mayGit = $derived(can(data.session, 'git.manage'));
+	let git = $derived(mayGit && (kind === 'git' || !mayAddFolder));
 
 	async function add(event: SubmitEvent) {
 		event.preventDefault();
@@ -49,40 +50,42 @@
 	h1 class="text-2xl font-semibold tracking-tight" '{m.projects_title()}'
 	p class="mt-1 max-w-2xl text-muted-foreground" '{m.projects_intro()}'
 
-	form onsubmit={add} class="mt-6 grid gap-3" {
-		if owner {
-			fieldset class="flex flex-wrap gap-x-5 gap-y-1 text-sm" {
-				legend class="sr-only" '{m.add_kind()}'
-				label class="flex items-center gap-2" {
-					input type=radio name="{id}-kind" value=folder bind:group={kind}
-					'{m.add_folder()}'
-				}
-				label class="flex items-center gap-2" {
-					input type=radio name="{id}-kind" value=git bind:group={kind}
-					'{m.add_git()}'
+	if mayAddFolder || mayGit {
+		form onsubmit={add} class="mt-6 grid gap-3" {
+			if mayAddFolder && mayGit {
+				fieldset class="flex flex-wrap gap-x-5 gap-y-1 text-sm" {
+					legend class="sr-only" '{m.add_kind()}'
+					label class="flex items-center gap-2" {
+						input type=radio name="{id}-kind" value=folder bind:group={kind}
+						'{m.add_folder()}'
+					}
+					label class="flex items-center gap-2" {
+						input type=radio name="{id}-kind" value=git bind:group={kind}
+						'{m.add_git()}'
+					}
 				}
 			}
-		}
-		div class="flex flex-wrap items-end gap-3" {
+			div class="flex flex-wrap items-end gap-3" {
+				if git {
+					div class="grid min-w-0 grow basis-72 gap-1" {
+						Label for="{id}-url" class="text-xs" '{m.git_url()}'
+						Input id="{id}-url" bind:value={url} placeholder="https://github.com/owner/shop.git" required autocapitalize=off spellcheck=false
+					}
+					div class="grid min-w-0 grow basis-52 gap-1" {
+						Label for="{id}-description" class="text-xs" '{m.git_description()}'
+						Input id="{id}-description" bind:value={description} maxlength={500}
+					}
+				} else {
+					div class="grid grow gap-1" {
+						Label for="{id}-path" class="text-xs" '{m.project_path()}'
+						Input id="{id}-path" bind:value={path} placeholder={m.project_path_example()} required
+					}
+				}
+				Button type=submit disabled={busy} '{m.add_project()}'
+			}
 			if git {
-				div class="grid min-w-0 grow basis-72 gap-1" {
-					Label for="{id}-url" class="text-xs" '{m.git_url()}'
-					Input id="{id}-url" bind:value={url} placeholder="https://github.com/owner/shop.git" required autocapitalize=off spellcheck=false
-				}
-				div class="grid min-w-0 grow basis-52 gap-1" {
-					Label for="{id}-description" class="text-xs" '{m.git_description()}'
-					Input id="{id}-description" bind:value={description} maxlength={500}
-				}
-			} else {
-				div class="grid grow gap-1" {
-					Label for="{id}-path" class="text-xs" '{m.project_path()}'
-					Input id="{id}-path" bind:value={path} placeholder="D:\work\brace-cms" required
-				}
+				p class="max-w-2xl text-sm text-muted-foreground" '{m.code_runs_warning()}'
 			}
-			Button type=submit disabled={busy} '{m.add_project()}'
-		}
-		if git {
-			p class="max-w-2xl text-sm text-muted-foreground" '{m.code_runs_warning()}'
 		}
 	}
 	if error {
@@ -92,7 +95,7 @@
 	if data.groups.length {
 		section class="mt-8" {
 			h2 class="text-lg font-semibold" '{m.flow_groups()}'
-			GroupTable groups={data.groups} owner={owner} withProject
+			GroupTable groups={data.groups} owner={mayGit} withProject
 		}
 		h2 class="mt-8 text-lg font-semibold" '{m.all_projects()}'
 	}
