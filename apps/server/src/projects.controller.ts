@@ -1,5 +1,6 @@
-import { Controller, Delete, Get, HttpCode, type Input, inject, Post } from 'hinojs';
+import { Controller, Delete, Get, HttpCode, type Input, inject, Post, Put } from 'hinojs';
 import { z } from 'zod';
+import { AccountService } from './accounts.service.js';
 import { JobService } from './jobs.service.js';
 import { ProjectService } from './projects.service.js';
 
@@ -19,12 +20,23 @@ const draftGoal = { ...byId, body: z.object({ goal: z.string().trim().min(3).max
 const propose = { ...byId, body: z.object({ changes: z.boolean().default(false) }) };
 const run = { params: z.object({ id: z.uuid(), flowId }) };
 const hunt = { ...run, body: z.object({ turns: z.number().int().min(5).max(120).default(40) }) };
+const role = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+const account = { params: z.object({ id: z.uuid(), role }) };
+const saveAccount = {
+	...account,
+	body: z.object({
+		username: z.string().trim().min(1).max(200),
+		password: z.string().max(1000).optional(),
+		totp: z.string().max(200).optional(),
+	}),
+};
 const variant = { params: z.object({ id: z.uuid(), flowId, variantId: flowId }) };
 
 @Controller('projects')
 export class ProjectController {
 	private projects = inject(ProjectService);
 	private jobs = inject(JobService);
+	private accounts = inject(AccountService);
 
 	@Get('')
 	list() {
@@ -119,6 +131,31 @@ export class ProjectController {
 	@HttpCode(204)
 	reviewed({ params }: Input<typeof run>) {
 		this.projects.reviewed(this.projects.get(params.id), params.flowId);
+	}
+
+	/** The test accounts of the roles the config logs in for. Never a password or a TOTP secret. */
+	@Get(':id/accounts', byId)
+	listAccounts({ params }: Input<typeof byId>) {
+		const project = this.projects.get(params.id);
+		return this.accounts.list(project, this.projects.files(project).config);
+	}
+
+	@Put(':id/accounts/:role', saveAccount)
+	saveAccount({ params, body }: Input<typeof saveAccount>) {
+		const project = this.projects.get(params.id);
+		const config = this.projects.files(project).config;
+		this.accounts.save(project, config, params.role, {
+			username: body.username,
+			...(body.password ? { password: body.password } : {}),
+			...(body.totp === undefined ? {} : { totp: body.totp }),
+		});
+		return this.accounts.list(project, config);
+	}
+
+	@Delete(':id/accounts/:role', account)
+	@HttpCode(204)
+	removeAccount({ params }: Input<typeof account>) {
+		this.accounts.remove(this.projects.get(params.id), params.role);
 	}
 
 	/** The break attempts on a flow: its variants, the table of strategy by step, and the last run of each. */

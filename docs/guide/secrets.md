@@ -10,26 +10,36 @@
 | Secret | Where | Never |
 |---|---|---|
 | Claude API key | The `ANTHROPIC_API_KEY` environment variable, or `apps/server/.env` (git ignores it) | In `.qa-gard`, in a flow, in the dashboard |
-| Test account passwords | Not supported yet: see below | In `.qa-gard/config.yml` or a flow file, which are committed |
-| TOTP secrets | Not supported yet | Anywhere in the repository |
+| Test accounts: user name, password, TOTP secret | **Test accounts** on the project's page (kept in the server's data folder), or `QA_GARD_ACCOUNT_<ROLE>_…` in the environment | In `.qa-gard/config.yml` or a flow file, which are committed |
 
-## Logging in, today
+## Test accounts
 
-qa-gard does not log in for you yet. A flow that needs a logged-in user has to do it in a
-step, and a step is plain text in a committed file. So until test accounts are supported:
+A flow that needs a logged-in user says `role: admin`, and qa-gard logs in before the
+first step with the account you gave that role. See [Logging in](login.md) for how.
 
-- Test flows that need a login only against a local copy of the app whose accounts are
-  throwaway and seeded, the kind whose password is already in the repository's seed data.
-- Never write a real password, or a password that also works anywhere else, in a step.
+- Use accounts made for testing, in a test copy of the app, with data nobody would miss.
+  Never your own account, and never a password that works anywhere else.
+- The password and the TOTP secret are not given to the model. They are typed into the
+  page for it, and removed from the page text it reads afterwards.
+- They are not written to a flow, an event, a note or a report.
+- A saved account is not sent back to the dashboard. The form shows whether there is a
+  password and a TOTP secret, not what they are.
 
-What the model types into a password field is shown to it afterwards as dots, but the step
-text that told it what to type is sent to the model, kept in the run history, and shown in
-the dashboard.
+### Where saved accounts are
 
-## What is planned
+In the server's SQLite file, in the folder `QA_GARD_DATA` (by default `.qa-gard-data` in
+your home folder), as plain text. That folder is outside every repository. Anyone who can
+read your files can read it, so treat that folder as you treat the file with your API
+key, and do not copy it to a shared place.
 
-Test accounts per role, kept outside the repository beside the run history, with TOTP
-codes made at the moment of login. A flow will then say only `role: admin`, and no
-password will appear in a flow, an event or a screenshot note.
+A TOTP secret is as good as the second factor itself: with it, anyone can make the codes.
+That is one more reason for the account to be a throwaway in a test copy.
+
+### Still never in a step
+
+A step is plain text in a committed file, sent to the model and kept in the run history.
+Do not write a password in one. If a flow has to log in as a second user in the middle,
+that is not supported yet: use a local copy of the app whose seeded accounts are already
+in its own repository.
 
 See also [Security](security.md).

@@ -1,0 +1,21 @@
+{
+	"name": "@qa-gard/ci",
+	"version": "0.8.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"start": "tsx --env-file-if-exists=../../apps/server/.env src/main.ts",
+		"test": "vitest run",
+		"check": "tsc -p ."
+	},
+	"dependencies": {
+		"@qa-gard/browser": "workspace:*",
+		"@qa-gard/core": "workspace:*"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.12",
+		"tsx": "^4.20.0",
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.2"
+	}
+}

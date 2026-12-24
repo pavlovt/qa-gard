@@ -44,8 +44,9 @@ A check may also have a `source`, and in a draft `guess: true`; a draft may have
 A model writes these when it drafts a flow: see
 [Where a check comes from](authoring.md#where-a-check-comes-from).
 
-`role` and `needs` are recorded and told to the model, but qa-gard does not act on them
-yet: it does not log in for you or create data. Until it does, make logging in a step.
+A flow whose `role` is one the project logs in for starts logged in: see
+[Logging in](login.md). `needs` is recorded and told to the model, but qa-gard does not
+create data for you yet.
 
 ## Writing steps
 

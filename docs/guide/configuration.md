@@ -26,6 +26,7 @@ language: en
 | `models` | no | A Claude model per job. Any model that supports the browser tool works for `steps` and `checks`. |
 | `language` | no | A language tag such as `en` or `bg`. What the model writes for you is in this language. Flows are never translated, and the tested app can be in any language. |
 | `environment` | no | `test` or `production`. Break attempts run only against a test environment. Left out, an app on this machine counts as one and anything else does not. See [Where break attempts may run](break-testing.md#where-break-attempts-may-run). |
+| `login` | no | `url`, `roles` and `hint`: which roles start a run logged in. The accounts are not in this file. See [Logging in](login.md). |
 | `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. Recorded, not acted on yet. |
 
 There are no secrets in this file: it is committed.

@@ -1,0 +1,181 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+	type Account,
+	type AttemptOutcome,
+	type Executor,
+	type Fact,
+	type Fault,
+	type Flow,
+	isTestEnvironment,
+	type JobEventData,
+	layout,
+	loginFor,
+	needsAccount,
+	parseAppModel,
+	parseBreaks,
+	parseFlow,
+	type ProjectConfig,
+	parseProjectConfig,
+	RunControl,
+	runFlow,
+	totalCost,
+	type Usage,
+	variantFlow,
+} from '@qa-gard/core';
+import { plain, type SuiteResult } from './report.js';
+
+/** One thing to run: a flow, or a break attempt on one. */
+export type SuiteItem = { flow: Flow; variant?: string; faults?: Fault[] };
+
+export type Suite = { config: ProjectConfig; facts: Fact[]; items: SuiteItem[] };
+
+const isYaml = (file: string) => /\.ya?ml$/.test(file);
+const isBreaks = (file: string) => /\.breaks\.ya?ml$/.test(file);
+
+/**
+ * Reads what a repository's `.qa-gard` folder gives to run. A file that cannot be read is
+ * an error here, not a line in a list: in CI a flow that silently does not run is worse
+ * than a red build.
+ */
+export function loadSuite(root: string, options: { flows?: string[]; breaks?: boolean; baseUrl?: string } = {}): Suite {
+	const read = (path: string) => readFileSync(join(root, path), 'utf8');
+	if (!existsSync(join(root, layout.config))) throw new Error(`${join(root, layout.config)} does not exist`);
+	const config = parseProjectConfig(read(layout.config));
+	if (options.baseUrl) config.baseUrl = new URL(options.baseUrl).toString().replace(/\/$/, '');
+	const facts = existsSync(join(root, layout.model)) ? parseAppModel(read(layout.model)).facts : [];
+
+	const dir = join(root, layout.flows);
+	const files = existsSync(dir) ? readdirSync(dir).filter(isYaml).sort() : [];
+	const parsed = <T>(file: string, parse: (text: string) => T): T => {
+		try {
+			return parse(read(`${layout.flows}/${file}`));
+		} catch (error) {
+			throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	};
+	let flows = files.filter((file) => !isBreaks(file)).map((file) => parsed(file, parseFlow));
+	if (options.flows?.length) {
+		const missing = options.flows.filter((id) => !flows.some((flow) => flow.id === id));
+		if (missing.length) throw new Error(`There is no flow ${missing.map((id) => `'${id}'`).join(', ')}`);
+		flows = flows.filter((flow) => options.flows?.includes(flow.id));
+	}
+
+	const items: SuiteItem[] = flows.map((flow) => ({ flow }));
+	if (options.breaks) {
+		if (!isTestEnvironment(config)) {
+			throw new Error(
+				`Break attempts run only against a test environment, and ${config.baseUrl} is not marked as one (environment: test in config.yml)`,
+			);
+		}
+		for (const file of files.filter(isBreaks)) {
+			const breaks = parsed(file, parseBreaks);
+			const flow = flows.find((candidate) => candidate.id === breaks.flow);
+			if (!flow) continue; // the attempts of a flow that was not asked for
+			for (const variant of breaks.variants) {
+				items.push({ flow: variantFlow(flow, variant), variant: variant.id, faults: variant.faults });
+			}
+		}
+	}
+	return { config, facts, items };
+}
+
+export type RunSuiteOptions = {
+	/** A fresh executor for each run. `onUsage` is told what each model call used. */
+	executor: (item: SuiteItem, onUsage: (usage: Usage) => void) => Executor;
+	/** The test account of a role, or null when there is none. */
+	account: (role: string) => Account | null;
+	log?: (line: string) => void;
+	signal?: AbortSignal;
+};
+
+const oracleNames: Record<string, string> = {
+	'no-server-error': 'No request was answered with a server error (5xx)',
+	'no-page-error': 'No uncaught error in the page',
+	'no-blank-page': 'The page is not blank',
+	'no-endless-spinner': 'Nothing is left loading',
+};
+
+/** Runs the items one after the other, each in a browser of its own. */
+export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<SuiteResult[]> {
+	const { config } = suite;
+	const log = options.log ?? (() => {});
+	const results: SuiteResult[] = [];
+
+	for (const item of suite.items) {
+		if (options.signal?.aborted) break;
+		const { flow } = item;
+		const name = item.variant ? `${flow.id} / ${item.variant}` : flow.id;
+		const base = { flow: flow.id, title: flow.title, ...(item.variant ? { variant: item.variant } : {}) };
+		const account = flow.role ? options.account(flow.role) : null;
+		if (needsAccount(config, flow.role, account)) {
+			log(`${name}: no test account for the role '${flow.role}'`);
+			results.push({
+				...base,
+				status: 'error',
+				failed: [],
+				reason: plain({ code: 'account_missing', params: { role: flow.role ?? '' } }),
+				cost: 0,
+				seconds: 0,
+			});
+			continue;
+		}
+
+		log(`${name}: running`);
+		const started = Date.now();
+		const events: JobEventData[] = [];
+		const usages: Usage[] = [];
+		const control = new RunControl();
+		const stop = () => control.stop();
+		options.signal?.addEventListener('abort', stop, { once: true });
+		const status = await runFlow({
+			flow,
+			executor: options.executor(item, (usage) => usages.push(usage)),
+			baseUrl: config.baseUrl,
+			control,
+			emit: (event) => events.push(event),
+			login: loginFor(config, flow.role, account),
+			...(item.faults?.length ? { faults: item.faults } : {}),
+		});
+		options.signal?.removeEventListener('abort', stop);
+
+		const failed = events.flatMap((event) => {
+			if (event.type !== 'check' || event.passed) return [];
+			const kind = event.kind ?? ('check' as const);
+			const expect =
+				kind === 'oracle'
+					? (oracleNames[event.checkId] ?? event.checkId)
+					: ((kind === 'never' ? flow.never : flow.checks).find((check) => check.id === event.checkId)?.expect ??
+						event.checkId);
+			return [{ id: event.checkId, kind, expect, evidence: plain(event.evidence) }];
+		});
+		const stuck = events.findLast((event) => event.type === 'step' && event.state === 'failed');
+		const last = events.findLast((event) => event.type === 'status');
+		const outcome: AttemptOutcome | undefined = !item.variant
+			? undefined
+			: status === 'passed'
+				? 'held'
+				: status !== 'failed'
+					? undefined
+					: failed.length
+						? 'broke'
+						: 'stuck';
+		const result: SuiteResult = {
+			...base,
+			status,
+			...(outcome ? { outcome } : {}),
+			failed,
+			...(status === 'failed' && stuck?.type === 'step'
+				? { stopped: { step: stuck.stepId, note: plain(stuck.note) } }
+				: {}),
+			...(status !== 'passed' && status !== 'failed' && last?.type === 'status' && last.reason
+				? { reason: plain(last.reason) }
+				: {}),
+			cost: totalCost(usages),
+			seconds: (Date.now() - started) / 1000,
+		};
+		results.push(result);
+		log(`${name}: ${outcome ?? status}${failed.length ? ` (${failed.map((check) => check.id).join(', ')})` : ''}`);
+	}
+	return results;
+}

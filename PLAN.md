@@ -342,7 +342,10 @@ of the project it is measured on.
    `config.yml`, guide `break-testing.md`.
 7. Break testing 5: free exploration. Done: `huntFlow` in `packages/browser`, a budget of
    turns, findings saved as break attempts with what was seen.
-8. TOTP login, a CI hook that posts results on a PR.
+8. TOTP login, a CI hook that posts results on a PR. Done: `login` in `config.yml`, test
+   accounts kept by the server or read from the environment, TOTP codes, `pnpm suite`
+   (`packages/ci`) with a Markdown report and a workflow that comments on a PR in
+   `docs/guide/ci.md`.
 
 Each step from 2 on includes its guides and its help entries in the dashboard.
 

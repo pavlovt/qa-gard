@@ -7,9 +7,11 @@
 5. [The app model](app-model.md): the scan, the questions, exploring.
 6. [Writing flows in the dashboard](authoring.md): the editor, drafts, trying, proposals, goals.
 7. [Break testing](break-testing.md): `never` rules, strategies, coverage, break attempts, free exploration.
-8. [The dashboard](dashboard.md): each screen; pause, resume and stop.
-9. [Measuring](measuring.md): seeded bugs, false passes and false fails.
-10. [Cost](cost.md): what a run costs, and how to make it cheaper.
-11. [Secrets](secrets.md): what is never committed.
-12. [Security](security.md): what a run may do, and what the model sees.
-13. [Troubleshooting](troubleshooting.md): what each error means.
+8. [Logging in](login.md): roles that log in, test accounts, one-time codes.
+9. [The dashboard](dashboard.md): each screen; pause, resume and stop.
+10. [Measuring](measuring.md): seeded bugs, false passes and false fails.
+11. [Running in CI](ci.md): one command, exit codes, a report for a pull request.
+12. [Cost](cost.md): what a run costs, and how to make it cheaper.
+13. [Secrets](secrets.md): what is never committed.
+14. [Security](security.md): what a run may do, and what the model sees.
+15. [Troubleshooting](troubleshooting.md): what each error means.

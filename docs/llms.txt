@@ -12,8 +12,10 @@
 - [The app model](guide/app-model.md): scanning the repository, questions, exploring the running app
 - [Writing flows in the dashboard](guide/authoring.md): the editor, drafts, trying a draft and rewording a step, proposed flows, guesses, goals
 - [Break testing](guide/break-testing.md): `never` rules, the generic checks, the strategy table and coverage, break attempts in `.qa-gard/flows/<id>.breaks.yml`, faults, free exploration with a budget, where they may run
+- [Logging in](guide/login.md): `login` in `config.yml`, a test account per role, TOTP codes, what the model can and cannot see
 - [The dashboard](guide/dashboard.md): each screen; pause, resume and stop
 - [Measuring](guide/measuring.md): seeded bugs, false passes and false fails, `.qa-gard/measure.yml`
+- [Running in CI](guide/ci.md): `pnpm suite`, exit codes, options, the Markdown report, a GitHub Actions workflow that comments on a pull request
 - [Cost](guide/cost.md): what a run costs, per model, and how to make it cheaper
 - [Secrets](guide/secrets.md): what is never committed
 - [Security](guide/security.md): what a run may do, and what the model sees

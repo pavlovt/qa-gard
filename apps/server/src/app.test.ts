@@ -572,3 +572,110 @@ test('a break attempt is refused when the app is not a test environment', async 
 	// an ordinary run of the flow is not a break attempt, and is allowed
 	expect((await api.request(`/api/projects/${project.id}/flows/login/runs`, post())).status).toBe(201);
 });
+
+test('a test account is kept by the server, never given back, and logs a run in', async () => {
+	// values that exist only in this test
+	const password = 'only-for-this-test-4K';
+	const secret = 'JBSWY3DPEHPK3PXP';
+	const logins: { username: string; password: string; code: string }[] = [];
+	const executor: Executor = {
+		name: 'literal',
+		open: async (context) => {
+			if (!context.login) return;
+			logins.push({
+				username: context.login.username,
+				password: await context.login.secret('password'),
+				code: await context.login.secret('totp'),
+			});
+		},
+		act: async () => ({ ok: true }),
+		check: async () => ({ passed: true, evidence: 'seen' }),
+		close: async () => {},
+	};
+	const dir = repository();
+	writeFileSync(
+		join(dir, '.qa-gard', 'config.yml'),
+		'baseUrl: http://localhost:4000\nlogin:\n  url: /sign-in\n  roles: [admin, editor]\n',
+	);
+	const flow = join(dir, '.qa-gard', 'flows', 'login.yml');
+	writeFileSync(flow, `${readFileSync(flow, 'utf8')}\nrole: admin\n`);
+	const api = await app(executor);
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const accounts = `/api/projects/${project.id}/accounts`;
+	const put = (role: string, body: unknown) =>
+		api.request(`${accounts}/${role}`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+
+	expect(await json(await api.request(accounts))).toEqual([
+		{ role: 'admin', username: null, hasPassword: false, hasTotp: false, source: 'none' },
+		{ role: 'editor', username: null, hasPassword: false, hasTotp: false, source: 'none' },
+	]);
+	// a flow of a role that logs in is not run without its account
+	const refused = await api.request(`/api/projects/${project.id}/flows/login/runs`, post());
+	expect(refused.status).toBe(400);
+	expect(await json(refused)).toMatchObject({ code: 'account_missing', params: { role: 'admin' } });
+
+	const saved = await put('admin', { username: 'root', password, totp: secret });
+	const text = await saved.text();
+	expect(JSON.parse(text)[0]).toEqual({
+		role: 'admin',
+		username: 'root',
+		hasPassword: true,
+		hasTotp: true,
+		source: 'stored',
+	});
+	expect(text).not.toContain(password);
+	expect(text).not.toContain(secret);
+
+	const job = await json(await api.request(`/api/projects/${project.id}/flows/login/runs`, post()));
+	const done = await ended_(api, job.id);
+	expect(done.job.status).toBe('passed');
+	expect(logins).toHaveLength(1);
+	expect(logins[0]).toMatchObject({ username: 'root', password });
+	expect(logins[0]?.code).toMatch(/^\d{6}$/);
+	// the run says who it logged in as, and nothing of the job holds a secret
+	expect(done.events.find((event: JobEvent) => event.type === 'log')).toMatchObject({
+		message: { code: 'login_done', params: { role: 'admin', username: 'root' } },
+	});
+	const record = JSON.stringify(done);
+	expect(record).not.toContain(password);
+	expect(record).not.toContain(secret);
+	expect(record).not.toContain(logins[0]?.code);
+
+	// a change of the name alone keeps the password; an empty TOTP secret removes it
+	expect((await json(await put('admin', { username: 'chief', totp: '' })))[0]).toMatchObject({
+		username: 'chief',
+		hasPassword: true,
+		hasTotp: false,
+	});
+	// what is wrong is named by its field, not by what was typed
+	const invalid = await put('admin', { username: 'chief', totp: 'not base32 !' });
+	expect(invalid.status).toBe(400);
+	const reason = await invalid.text();
+	expect(JSON.parse(reason)).toMatchObject({ code: 'account_invalid', params: { field: 'totp' } });
+	expect(reason).not.toContain('not base32 !');
+	expect((await json(await put('visitor', { username: 'x', password: 'y' }))).code).toBe('role_not_declared');
+
+	// an account can come from the environment instead, as in CI
+	process.env.QA_GARD_ACCOUNT_EDITOR_USERNAME = 'ed';
+	process.env.QA_GARD_ACCOUNT_EDITOR_PASSWORD = password;
+	try {
+		expect((await json(await api.request(accounts)))[1]).toEqual({
+			role: 'editor',
+			username: 'ed',
+			hasPassword: true,
+			hasTotp: false,
+			source: 'environment',
+		});
+	} finally {
+		delete process.env.QA_GARD_ACCOUNT_EDITOR_USERNAME;
+		delete process.env.QA_GARD_ACCOUNT_EDITOR_PASSWORD;
+	}
+
+	expect((await api.request(`${accounts}/admin`, { method: 'DELETE' })).status).toBe(204);
+	expect((await api.request(`${accounts}/admin`, { method: 'DELETE' })).status).toBe(404);
+	expect((await json(await api.request(accounts)))[0].source).toBe('none');
+});

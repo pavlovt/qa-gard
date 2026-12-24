@@ -75,3 +75,18 @@ These are the generic checks: the browser saw an error the page did not catch, o
 request answered with a status of 500 or more, at some point in the run. The evidence
 names them. They fail a run even when every check you wrote passes, because a user would
 have met the same error.
+
+## "There is no test account for the role …"
+
+The flow's `role` is one that `config.yml` logs in for, and no account was given for it.
+Add it under **Test accounts** on the project's page, or set
+`QA_GARD_ACCOUNT_<ROLE>_USERNAME` and `_PASSWORD` in the server's environment. See
+[Logging in](login.md).
+
+## A run ends with "Logging in as … did not work"
+
+The login was tried and the app did not let the account in. The reason is what the app
+said. Check the user name and the password by logging in yourself. If the app asked for a
+one-time code: check that the TOTP secret is the base32 key of that account, and that the
+clock of this machine is right, because a code depends on the time. If the login form is
+unusual, describe it in `login.hint` in `config.yml`.

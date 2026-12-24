@@ -1,3 +1,4 @@
+import type { Login } from './accounts.js';
 import type { Fault, OracleId } from './breaks.js';
 import type { Check, Step } from './flow.js';
 import type { Text } from './message.js';
@@ -36,6 +37,8 @@ export type ExecutorContext = {
 	signal: AbortSignal;
 	/** What is wrong with the environment in this run: a slow network, failing requests. */
 	faults?: Fault[];
+	/** How to log in before the first step, when the run's role has a test account. */
+	login?: Login;
 };
 
 /**

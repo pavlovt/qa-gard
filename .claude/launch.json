@@ -38,6 +38,14 @@
         "dev"
       ],
       "port": 4312
+    },
+    {
+      "name": "login-app",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "examples/login/app.mjs"
+      ],
+      "port": 4401
     }
   ]
 }

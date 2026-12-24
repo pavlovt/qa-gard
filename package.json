@@ -1,6 +1,6 @@
 {
 	"name": "qa-gard-monorepo",
-	"version": "0.7.0",
+	"version": "0.8.0",
 	"private": true,
 	"type": "module",
 	"packageManager": "pnpm@10.28.0",
@@ -12,7 +12,8 @@
 		"lint": "biome lint .",
 		"format": "biome format --write .",
 		"format:check": "biome format .",
-		"measure": "pnpm --filter @qa-gard/measure start"
+		"measure": "pnpm --filter @qa-gard/measure start",
+		"suite": "pnpm --filter @qa-gard/ci start"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.11"

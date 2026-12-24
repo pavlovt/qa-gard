@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.0
+
+- **Logging in.** `login` in `config.yml` names the roles that log in. A flow with one of
+  those roles starts logged in with that role's test account, with a one-time code when
+  the account has a TOTP secret. The password and the code are typed into the page for the
+  model and never given to it.
+- **Test accounts.** A form per role on the project's page. Accounts are kept in the
+  server's data folder, outside every repository, and are never sent back; or they come
+  from `QA_GARD_ACCOUNT_<ROLE>_USERNAME`, `_PASSWORD` and `_TOTP` in the environment.
+- **`pnpm suite`.** Runs a project's flows without the dashboard, for CI: exit code 0, 1
+  or 2, a Markdown report, `--flows`, `--breaks`, `--base-url`, `--out`. The guide has a
+  GitHub Actions workflow that posts the report on a pull request.
+- **A second example.** `examples/login` is a tiny app with a password and a one-time
+  code, to try logging in on.
+
 ## 0.7.0
 
 - **Break testing.** A flow's *Break testing* page has the model write break attempts:

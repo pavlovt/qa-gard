@@ -67,6 +67,7 @@ pnpm test    # core, browser (opens a headless Chromium) and server tests
 pnpm check   # TypeScript everywhere; the dashboard through `braceml check`
 pnpm lint
 pnpm measure examples/sample   # real runs against seeded bugs; needs the API key, costs about $0.50
+pnpm suite examples/sample     # the flows without the dashboard, for CI; exit code 0, 1 or 2
 ```
 
 The dashboard's words live in `apps/dashboard/messages/en.json`, never in a component, and
@@ -79,5 +80,5 @@ pnpm --filter @qa-gard/dashboard messages   # compile the message files after ch
 
 ## What is not built yet
 
-- Logging in for a flow by its role, TOTP and a test inbox, and a CI hook.
+- A test inbox for codes sent by e-mail, and logging in while scanning or exploring.
 - Serving the built dashboard from the server, for one process and one port.

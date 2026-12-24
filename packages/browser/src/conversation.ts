@@ -38,7 +38,19 @@ export type Conversation<T> = {
 	beforeTurn?: () => Promise<void>;
 	/** Told what the model says in words between its tool calls. */
 	onText?: (text: string) => void;
+	/** Applied to every text the browser shows the model: the place to take a secret out of it. */
+	redact?: ((text: string) => string) | undefined;
 };
+
+/** A tool result with its texts passed through `redact`. Pictures are left as they are. */
+function redacted(result: ToolResult, redact: (text: string) => string): ToolResult {
+	if (typeof result.content === 'string') return { ...result, content: redact(result.content) };
+	if (!Array.isArray(result.content)) return result;
+	return {
+		...result,
+		content: result.content.map((part) => (part.type === 'text' ? { ...part, text: redact(part.text) } : part)),
+	};
+}
 
 const NOT_EXECUTED = 'Not executed: an earlier action in this turn failed.';
 
@@ -101,7 +113,7 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 				} else {
 					const result = await browser.toolResult(call);
 					failed = result.is_error === true;
-					results.push(result);
+					results.push(options.redact ? redacted(result, options.redact) : result);
 				}
 			} else if (options.tools.some((tool) => tool.name === call.name)) {
 				const answer = await options.onTool(call.name, (call.input ?? {}) as Record<string, unknown>);

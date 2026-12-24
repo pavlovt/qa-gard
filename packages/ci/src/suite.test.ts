@@ -1,0 +1,187 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Executor } from '@qa-gard/core';
+import { expect, test } from 'vitest';
+import { exitCode, markdown, plain, type SuiteResult } from './report.js';
+import { loadSuite, runSuite, type SuiteItem } from './suite.js';
+
+function repository(config = 'baseUrl: http://localhost:4000\n') {
+	const dir = mkdtempSync(join(tmpdir(), 'qa-gard-ci-'));
+	mkdirSync(join(dir, '.qa-gard', 'flows'), { recursive: true });
+	writeFileSync(join(dir, '.qa-gard', 'config.yml'), config);
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'add.yml'),
+		`id: add
+title: Add an item
+goal: Put something on the list
+steps:
+  - { id: add, do: Add "milk" }
+checks:
+  - { id: listed, expect: milk is on the list }
+never:
+  - { id: no-double, expect: milk is on the list twice }
+`,
+	);
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'admin.yml'),
+		`id: admin
+title: Clear the list
+goal: An admin empties the list
+role: admin
+steps:
+  - { id: clear, do: Press Clear }
+checks:
+  - { id: empty, expect: The list is empty }
+`,
+	);
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'add.breaks.yml'),
+		`flow: add
+variants:
+  - id: add-twice
+    title: Adding twice lists it once
+    strategy: sequence-double-submit
+    step: add
+    steps: [{ id: add, do: Add "milk" twice }]
+    checks: [{ id: once, expect: milk is listed once }]
+  - id: add-lost
+    title: An attempt that cannot be made
+    strategy: sequence-back
+    step: add
+    steps: [{ id: back, do: Cannot be found }]
+    checks: [{ id: once, expect: milk is listed once }]
+    faults: [{ kind: offline }]
+`,
+	);
+	return dir;
+}
+
+/** An executor that fails the checks named, and cannot do a step that says "Cannot". */
+function executor(failing: string[], opened: string[]) {
+	return (item: SuiteItem): Executor => ({
+		name: 'table',
+		open: async (context) => {
+			opened.push(
+				`${item.variant ?? item.flow.id}${context.login ? ` as ${context.login.username}` : ''}${context.faults ? ` with ${context.faults[0]?.kind}` : ''}`,
+			);
+		},
+		act: async (step) => (step.do.includes('Cannot') ? { ok: false, note: 'No such control' } : { ok: true }),
+		check: async (check) => ({ passed: !failing.includes(check.id), evidence: `saw ${check.id}` }),
+		oracles: async () => [
+			{
+				id: 'no-server-error',
+				passed: !failing.includes('no-server-error'),
+				evidence: { code: 'oracle_server_error', params: { count: 1, detail: '500 POST /add' } },
+			},
+		],
+		close: async () => {},
+	});
+}
+const admin = (role: string) => (role === 'admin' ? { username: 'root', password: 'only-for-this-test' } : null);
+
+test('the suite is the flows, and with --breaks their break attempts too', () => {
+	const dir = repository('baseUrl: http://localhost:4000\nlogin:\n  roles: [admin]\n');
+	expect(loadSuite(dir).items.map((item) => item.variant ?? item.flow.id)).toEqual(['add', 'admin']);
+	expect(loadSuite(dir, { breaks: true }).items.map((item) => item.variant ?? item.flow.id)).toEqual([
+		'add',
+		'admin',
+		'add-twice',
+		'add-lost',
+	]);
+	expect(loadSuite(dir, { flows: ['admin'], breaks: true }).items.map((item) => item.flow.id)).toEqual(['admin']);
+	expect(loadSuite(dir, { baseUrl: 'http://127.0.0.1:5000/' }).config.baseUrl).toBe('http://127.0.0.1:5000');
+	expect(() => loadSuite(dir, { flows: ['nope'] })).toThrow("no flow 'nope'");
+	// break attempts are not run against what is not a test environment
+	expect(() => loadSuite(dir, { breaks: true, baseUrl: 'https://shop.example.com' })).toThrow('test environment');
+	// a flow that cannot be read stops the suite instead of being left out
+	writeFileSync(join(dir, '.qa-gard', 'flows', 'bad.yml'), 'id: bad\n');
+	expect(() => loadSuite(dir)).toThrow('bad.yml');
+});
+
+test('a suite where everything holds ends with 0, and logs in where the role has an account', async () => {
+	const opened: string[] = [];
+	const suite = loadSuite(repository('baseUrl: http://localhost:4000\nlogin:\n  roles: [admin]\n'), { breaks: true });
+	suite.items = suite.items.filter((item) => item.variant !== 'add-lost');
+	const results = await runSuite(suite, { executor: executor([], opened), account: admin });
+	expect(opened).toEqual(['add', 'admin as root', 'add-twice']);
+	expect(results.map((result) => [result.variant ?? result.flow, result.status, result.outcome])).toEqual([
+		['add', 'passed', undefined],
+		['admin', 'passed', undefined],
+		['add-twice', 'passed', 'held'],
+	]);
+	expect(exitCode(results)).toBe(0);
+	const report = markdown(results, { baseUrl: suite.config.baseUrl });
+	expect(report).toContain('## qa-gard: all passed');
+	expect(report).toContain('2 of 2 flows passed; 1 of 1 break attempts held, 0 broke.');
+	expect(report).not.toContain('What went wrong');
+	expect(JSON.stringify(results)).not.toContain('only-for-this-test');
+});
+
+test('a failed check ends with 1 and is reported with what was seen', async () => {
+	const suite = loadSuite(repository(), { breaks: true });
+	const results = await runSuite(suite, {
+		executor: executor(['no-double', 'no-server-error', 'once'], []),
+		account: () => null,
+	});
+	expect(results.map((result) => [result.variant ?? result.flow, result.status, result.outcome])).toEqual([
+		['add', 'failed', undefined],
+		// its role is not one the config logs in for: it runs as it is
+		['admin', 'failed', undefined],
+		['add-twice', 'failed', 'broke'],
+		['add-lost', 'failed', 'stuck'],
+	]);
+	expect(results[0]?.failed).toEqual([
+		{ id: 'no-double', kind: 'never', expect: 'milk is on the list twice', evidence: 'saw no-double' },
+		{
+			id: 'no-server-error',
+			kind: 'oracle',
+			expect: 'No request was answered with a server error (5xx)',
+			evidence: '1 server errors: 500 POST /add',
+		},
+	]);
+	expect(results[3]?.stopped).toEqual({ step: 'back', note: 'No such control' });
+	expect(exitCode(results)).toBe(1);
+	const report = markdown(results, { baseUrl: suite.config.baseUrl });
+	expect(report).toContain('## qa-gard: something failed');
+	expect(report).toContain('| ❌ | Adding twice lists it once (break attempt on `add`) | BROKE |');
+	expect(report).toContain('| ⚠️ | An attempt that cannot be made (break attempt on `add`) | could not be tried |');
+	expect(report).toContain('- Never: milk is on the list twice\n  - saw no-double');
+	expect(report).toContain('- Stopped at the step `back`: No such control');
+});
+
+test('a run without a verdict ends with 2: a missing account, an attempt that could not be made, nothing to run', async () => {
+	const suite = loadSuite(repository('baseUrl: http://localhost:4000\nlogin:\n  roles: [admin]\n'), {
+		flows: ['admin'],
+	});
+	const opened: string[] = [];
+	const results = await runSuite(suite, { executor: executor([], opened), account: () => null });
+	expect(opened).toEqual([]);
+	expect(results[0]).toMatchObject({
+		status: 'error',
+		reason: expect.stringContaining('no test account for the role "admin"'),
+	});
+	expect(exitCode(results)).toBe(2);
+	expect(markdown(results, { baseUrl: 'http://x.test' })).toContain('- No verdict: There is no test account');
+
+	const stuck: SuiteResult = {
+		flow: 'add',
+		title: 'x',
+		variant: 'v',
+		status: 'failed',
+		outcome: 'stuck',
+		failed: [],
+		cost: 0,
+		seconds: 1,
+	};
+	expect(exitCode([stuck])).toBe(2);
+	expect(exitCode([])).toBe(2);
+});
+
+test("qa-gard's own sentences are said in English, and the model's are left as they are", () => {
+	expect(plain('The list shows milk.')).toBe('The list shows milk.');
+	expect(plain({ code: 'app_unreachable', params: { url: 'http://x.test', detail: 'refused' } })).toContain(
+		'http://x.test',
+	);
+	expect(plain(undefined)).toBe('');
+});

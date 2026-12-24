@@ -25,6 +25,14 @@ create table if not exists jobs (
 	variant_id text
 );
 create index if not exists jobs_project on jobs(project_id, created_at);
+create table if not exists accounts (
+	project_id text not null references projects(id) on delete cascade,
+	role text not null,
+	username text not null,
+	password text not null,
+	totp text,
+	primary key (project_id, role)
+);
 create table if not exists job_events (
 	job_id text not null references jobs(id) on delete cascade,
 	seq integer not null,

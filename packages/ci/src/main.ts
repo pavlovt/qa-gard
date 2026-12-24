@@ -1,0 +1,98 @@
+// Runs a project's flows without the dashboard, for CI: one after the other, each in a
+// headless browser, and ends with an exit code a pipeline can act on.
+//
+//   pnpm suite <repository> [--flows a,b] [--breaks] [--base-url <url>] [--out <folder>]
+//
+// It needs ANTHROPIC_API_KEY and spends real tokens. Test accounts come from the
+// environment: QA_GARD_ACCOUNT_<ROLE>_USERNAME, _PASSWORD and _TOTP.
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { ClaudeExecutor } from '@qa-gard/browser';
+import { accountFromEnv, factLines } from '@qa-gard/core';
+import { exitCode, markdown } from './report.js';
+import { loadSuite, runSuite } from './suite.js';
+
+const { values, positionals } = parseArgs({
+	allowPositionals: true,
+	options: {
+		flows: { type: 'string' },
+		breaks: { type: 'boolean', default: false },
+		'base-url': { type: 'string' },
+		out: { type: 'string' },
+	},
+});
+// pnpm runs a script in its package's folder; INIT_CWD is where the command was typed
+const from = process.env.INIT_CWD ?? process.cwd();
+const root = resolve(from, positionals[0] ?? '.');
+const out = values.out ? resolve(from, values.out) : null;
+
+/** Ends with a message and the code for "no verdict". */
+function fail(reason: string): never {
+	console.error(`qa-gard: ${reason}`);
+	process.exit(2);
+}
+
+if (!process.env.ANTHROPIC_API_KEY) fail('ANTHROPIC_API_KEY is not set');
+
+const suite = (() => {
+	try {
+		return loadSuite(root, {
+			breaks: values.breaks,
+			...(values.flows
+				? {
+						flows: values.flows
+							.split(',')
+							.map((id) => id.trim())
+							.filter(Boolean),
+					}
+				: {}),
+			...(values['base-url'] ? { baseUrl: values['base-url'] } : {}),
+		});
+	} catch (error) {
+		return fail(error instanceof Error ? error.message : String(error));
+	}
+})();
+if (suite.items.length === 0) fail(`${root} has no flow to run`);
+
+const stopping = new AbortController();
+process.once('SIGINT', () => stopping.abort());
+process.once('SIGTERM', () => stopping.abort());
+
+const results = await runSuite(suite, {
+	signal: stopping.signal,
+	log: (line) => console.log(line),
+	account: (role) => accountFromEnv(role, process.env),
+	executor: (item, onUsage) => {
+		const dir = out ? join(out, item.variant ? `${item.flow.id}--${item.variant}` : item.flow.id) : null;
+		return new ClaudeExecutor({
+			models: suite.config.models,
+			language: suite.config.language,
+			knowledge: factLines(suite.facts),
+			onUsage,
+			...(dir
+				? {
+						saveScreenshot: async (name: string, jpeg: Buffer) => {
+							mkdirSync(dir, { recursive: true });
+							writeFileSync(join(dir, name), jpeg);
+							return name;
+						},
+					}
+				: {}),
+		});
+	},
+});
+
+const report = markdown(results, { baseUrl: suite.config.baseUrl });
+console.log(`\n${report}`);
+if (out) {
+	mkdirSync(out, { recursive: true });
+	writeFileSync(join(out, 'report.md'), report);
+	writeFileSync(
+		join(out, 'report.json'),
+		`${JSON.stringify({ baseUrl: suite.config.baseUrl, results }, null, '\t')}\n`,
+	);
+}
+// GitHub shows this file on the page of the workflow run
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
+process.exit(exitCode(results));

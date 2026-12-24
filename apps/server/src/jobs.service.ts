@@ -25,6 +25,7 @@ import {
 } from '@qa-gard/core';
 import { Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
 import { Database } from './db.js';
+import { AccountService } from './accounts.service.js';
 import { Agents, Executors } from './executors.js';
 import { badRequest, conflict, notFound } from './problems.js';
 import { ProjectService } from './projects.service.js';
@@ -77,6 +78,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private projects = inject(ProjectService);
 	private executors = inject(Executors);
 	private agents = inject(Agents);
+	private accounts = inject(AccountService);
 	private live = new Map<string, Live>();
 	private closing = false;
 
@@ -133,11 +135,12 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				flow: flowId,
 			});
 
+		const login = this.accounts.login(project, config, flow.role);
 		return this.start('run', projectId, { flow }, (id, emit) => {
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
-				work: (control) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit }),
+				work: (control) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login }),
 			};
 		});
 	}
@@ -154,6 +157,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const flow = files.drafts.find((f) => f.id === draftId);
 		if (!flow) throw notFound('draft_not_found', `${project.name} has no draft '${draftId}'`, { flow: draftId });
 
+		const login = this.accounts.login(project, config, flow.role);
 		return this.start('run', projectId, { flow, draft: true }, (id, emit, live) => {
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
@@ -165,6 +169,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						baseUrl: config.baseUrl,
 						control,
 						emit,
+						login,
 						retry: (step) =>
 							new Promise((resolve) => {
 								emit({ type: 'status', status: 'paused', reason: message('step_waiting', { step: step.id }) });
@@ -299,11 +304,13 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			});
 		}
 		const flow = variantFlow(base, variant);
+		const login = this.accounts.login(project, config, flow.role);
 		return this.start('run', projectId, { flow, variantId }, (id, emit) => {
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
-				work: (control) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults }),
+				work: (control) =>
+					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults, login }),
 			};
 		});
 	}

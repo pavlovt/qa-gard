@@ -19,6 +19,8 @@ repository is not touched.
   that cannot be read is listed with what is wrong in it. **New flow** and **Edit** open
   the editor; **Run** starts a job; **Break testing** opens the flow's break attempts,
   their coverage and free exploration. See [Break testing](break-testing.md).
+- **Test accounts** appear when `config.yml` has roles that log in: one form per role.
+  See [Logging in](login.md).
 - **Latest jobs** are the last fifty, newest first, each with the executor that ran it.
 
 ## A job

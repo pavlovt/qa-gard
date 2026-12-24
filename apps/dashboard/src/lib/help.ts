@@ -14,6 +14,7 @@ export const help = {
 	drafts: { label: m.help_drafts_label, text: m.help_drafts_text },
 	never: { label: m.help_never_label, text: m.help_never_text },
 	breaks: { label: m.help_breaks_label, text: m.help_breaks_text },
+	accounts: { label: m.help_accounts_label, text: m.help_accounts_text },
 	hunt: { label: m.help_hunt_label, text: m.help_hunt_text },
 	coverage: { label: m.help_coverage_label, text: m.help_coverage_text },
 	goals: { label: m.help_goals_label, text: m.help_goals_text },

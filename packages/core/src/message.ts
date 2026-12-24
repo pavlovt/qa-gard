@@ -29,6 +29,9 @@ export const messageCodes = [
 	'propose_flagged',
 	'propose_gave_up',
 	'draft_gave_up',
+	// logging in before a run
+	'login_done',
+	'login_failed',
 	// the generic oracles, and what a break job reports
 	'oracle_ok',
 	'oracle_server_error',
@@ -60,6 +63,10 @@ export const messageCodes = [
 	'checks_unconfirmed',
 	'step_not_waiting',
 	'variant_not_found',
+	'account_missing',
+	'role_not_declared',
+	'account_invalid',
+	'account_from_environment',
 	'not_test_environment',
 	'not_a_git_repository',
 	'flow_exists',

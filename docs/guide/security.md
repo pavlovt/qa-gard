@@ -54,6 +54,7 @@ leave the app, upload a file or run a script.
 
 ## Secrets
 
-`.qa-gard/config.yml` and the flow files are committed, so never put a password in them.
-The API key belongs in the environment or in `apps/server/.env`, which git ignores. A way
-to give a run test accounts and TOTP secrets without committing them is not built yet.
+Your API key and the test accounts of the tested app are never in the repository. Test
+accounts are kept in the server's data folder or the environment; their passwords and
+TOTP secrets are typed into the page for the model and never given to it. See
+[Secrets](secrets.md) and [Logging in](login.md).

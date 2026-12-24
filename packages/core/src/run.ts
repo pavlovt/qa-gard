@@ -1,5 +1,6 @@
 import type { Executor, StepResult } from './executor.js';
 import { CodedError, type Message, message } from './message.js';
+import type { Login } from './accounts.js';
 import type { Fault } from './breaks.js';
 import type { Flow, Step } from './flow.js';
 import type { JobEventData, JobStatus } from './job.js';
@@ -67,6 +68,8 @@ export type RunOptions = {
 	retry?: (step: Step, result: StepResult) => Promise<Step | null>;
 	/** What is wrong with the environment in this run, for the executor to apply. */
 	faults?: Fault[];
+	/** How to log in before the first step. */
+	login?: Login | null;
 };
 
 /**
@@ -86,6 +89,7 @@ export async function runFlow({
 	emit,
 	retry,
 	faults,
+	login,
 }: RunOptions): Promise<JobStatus> {
 	const end = (status: JobStatus, reason?: Message) => {
 		emit({ type: 'status', status, ...(reason ? { reason } : {}) });
@@ -120,8 +124,10 @@ export async function runFlow({
 				signal: control.signal,
 				...(flow.role ? { role: flow.role } : {}),
 				...(faults?.length ? { faults } : {}),
+				...(login ? { login } : {}),
 			}),
 		);
+		if (login) emit({ type: 'log', message: message('login_done', { role: login.role, username: login.username }) });
 
 		steps: for (const planned of flow.steps) {
 			let step = planned;

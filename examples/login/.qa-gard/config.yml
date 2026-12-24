@@ -1,0 +1,8 @@
+# The login example: start it with `node examples/login/app.mjs`.
+baseUrl: http://localhost:4401
+
+# A flow with `role: staff` starts logged in. The account itself is not in this file:
+# add it under Test accounts in the dashboard, or in the environment.
+login:
+  url: /login
+  roles: [staff]

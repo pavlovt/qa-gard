@@ -48,6 +48,19 @@ export const ProjectConfig = z.object({
 	 */
 	environment: z.enum(['test', 'production']).optional(),
 	/**
+	 * Logging in before a run. A flow whose `role` is one of `roles` starts logged in with
+	 * that role's test account. The accounts themselves are secrets and are not in this file.
+	 */
+	login: z
+		.object({
+			/** The login page: a path of the app, or a whole address. */
+			url: z.string().min(1).default('/login'),
+			roles: z.array(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)).default([]),
+			/** What is particular about logging in to this app: "Choose the Staff tab first". */
+			hint: z.string().min(1).optional(),
+		})
+		.optional(),
+	/**
 	 * The language the model writes in for people (notes, evidence, questions), as a tag
 	 * like `en` or `bg`. Flows are never translated: they stay as they were written.
 	 */

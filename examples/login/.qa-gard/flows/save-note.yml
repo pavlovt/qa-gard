@@ -1,0 +1,17 @@
+id: save-note
+title: Save a staff note
+goal: A member of staff leaves a note for the others
+role: staff
+steps:
+  - id: open-notes
+    do: Open /notes
+  - id: save
+    do: Type "Order more oat milk" into the Note field and press Save
+checks:
+  - id: signed-in
+    expect: The page says "Signed in as staff"
+  - id: listed
+    expect: '"Order more oat milk" is in the list of notes'
+never:
+  - id: no-login-page
+    expect: The page shows the login form

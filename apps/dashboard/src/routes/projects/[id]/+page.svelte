@@ -3,6 +3,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.js';
+	import Accounts from '#lib/components/Accounts.svelte';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -304,6 +305,10 @@
 	}
 	each data.files.flowErrors as bad (bad.file) {
 		p role=alert class="mt-2 text-sm text-destructive" '{bad.file}: {bad.error}'
+	}
+
+	if data.files.config?.login?.roles.length {
+		Accounts projectId={data.project.id}
 	}
 
 	h2 class="mt-10 text-lg font-semibold" '{m.latest_jobs()}'
