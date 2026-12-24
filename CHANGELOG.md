@@ -5,11 +5,11 @@
 - **One process.** The server also serves the built dashboard, on the same port as `/api`.
   `pnpm start` builds it and starts the server, and prints the address to open.
   `QA_GARD_DASHBOARD` points at another build, or `off` serves only the API.
-
 - **Starting the app.** With `start` in `config.yml`, a job that opens the tested app in a
   browser, and `pnpm suite`, run `start.command` when nothing answers at `readyUrl` (by
   default `baseUrl`), wait for it, and end it with everything it started afterwards. Jobs at
   the same time share it. The command does not get the `ANTHROPIC_*` and `QA_GARD_*` variables.
+  A config that already has `start` was only recorded until now, and is run from this version.
   A repository's config can now make the qa-gard machine run a command: see
   [Security](docs/guide/security.md).
 - **Exploring logged in.** After the visitor's walk, an exploration walks the app once more
