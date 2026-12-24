@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { parseFlow } from './flow.js';
+import { parseMeasure } from './measure.js';
 import { parseProjectConfig } from './project.js';
 
 // The guides and the sample are read by the real schemas, so they cannot go out of date
@@ -13,7 +14,7 @@ const guides = join(root, 'docs/guide');
 const blocks = readdirSync(guides)
 	.filter((file) => file.endsWith('.md'))
 	.flatMap((file) =>
-		[...readFileSync(join(guides, file), 'utf8').matchAll(/```yaml (flow|config)\r?\n([\s\S]*?)```/g)].map(
+		[...readFileSync(join(guides, file), 'utf8').matchAll(/```yaml (flow|config|measure)\r?\n([\s\S]*?)```/g)].map(
 			(match, index) => ({ name: `${file} #${index + 1}`, kind: match[1], text: match[2] ?? '' }),
 		),
 	);
@@ -25,6 +26,7 @@ test('the guides have examples to check', () => {
 
 test.each(blocks)('the $kind example in $name is valid', ({ kind, text }) => {
 	if (kind === 'flow') parseFlow(text);
+	else if (kind === 'measure') parseMeasure(text);
 	else parseProjectConfig(text);
 });
 
@@ -36,8 +38,12 @@ test('the defaults the configuration guide shows are the real ones', () => {
 test('the sample project is valid', () => {
 	const sample = join(root, 'examples/sample/.qa-gard');
 	parseProjectConfig(readFileSync(join(sample, 'config.yml'), 'utf8'));
+	const measure = parseMeasure(readFileSync(join(sample, 'measure.yml'), 'utf8'));
 	const flows = readdirSync(join(sample, 'flows')).map((file) =>
 		parseFlow(readFileSync(join(sample, 'flows', file), 'utf8')),
 	);
 	expect(flows.map((flow) => flow.id).sort()).toEqual(['add-item', 'no-duplicates']);
+	// a bug can only be caught by a flow that exists
+	const ids = new Set(flows.map((flow) => flow.id));
+	for (const bug of measure.bugs) for (const flow of bug.caughtBy) expect(ids, `${bug.id}: ${flow}`).toContain(flow);
 });

@@ -1,4 +1,5 @@
 import type { Text } from './message.js';
+import type { Usage } from './prices.js';
 /**
  * A job is anything the dashboard starts and follows: a scan of a repository, an
  * exploration of the running app, or a run of a flow. Only `run` exists so far.
@@ -22,7 +23,7 @@ export type JobEventData =
 	| { type: 'check'; checkId: string; passed: boolean; evidence: Text; screenshot?: string }
 	| { type: 'log'; message: string }
 	/** What one call to a model used, to add up what a run cost. */
-	| { type: 'usage'; model: string; inputTokens: number; outputTokens: number };
+	| ({ type: 'usage' } & Usage);
 
 export type JobEvent = JobEventData & {
 	/** 1, 2, 3… within the job, so a client can ask for what it has not seen. */

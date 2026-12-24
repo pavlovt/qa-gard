@@ -10,6 +10,8 @@
 - [Flows](guide/flows.md): the flow file, field by field, and how to write steps and checks
 - [Configuration](guide/configuration.md): `.qa-gard/config.yml` and the server's environment
 - [The dashboard](guide/dashboard.md): each screen; pause, resume and stop
+- [Measuring](guide/measuring.md): seeded bugs, false passes and false fails, `.qa-gard/measure.yml`
+- [Cost](guide/cost.md): what a run costs, per model, and how to make it cheaper
 - [Secrets](guide/secrets.md): what is never committed
 - [Security](guide/security.md): what a run may do, and what the model sees
 - [Troubleshooting](guide/troubleshooting.md): what each error means

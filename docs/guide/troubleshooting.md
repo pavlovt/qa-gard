@@ -28,3 +28,6 @@ app really spans two hosts, that is not supported yet.
 
 **A flow is missing from the project page.** Its file could not be read; the page lists
 the file with the reason, usually a missing field or an `id` with capitals or spaces.
+
+**`pnpm measure` says something already answers at the base URL.** Every measured run
+starts the app itself, clean. End the copy you started by hand.

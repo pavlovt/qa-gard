@@ -7,3 +7,5 @@ export { layout, Models, ProjectConfig, parseProjectConfig } from './project.js'
 export type { RunOptions } from './run.js';
 export { RunControl, runFlow } from './run.js';
 export * from './message.js';
+export * from './measure.js';
+export * from './prices.js';

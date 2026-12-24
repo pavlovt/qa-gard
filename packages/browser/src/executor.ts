@@ -7,6 +7,7 @@ import {
 	type ExecutorContext,
 	message,
 	type Step,
+	type Usage,
 	type StepResult,
 } from '@qa-gard/core';
 import { type Browser, chromium } from 'playwright';
@@ -23,8 +24,6 @@ export type ModelClient = {
 		options?: { signal?: AbortSignal },
 	): Promise<Pick<Anthropic.Beta.BetaMessage, 'content' | 'usage'>>;
 };
-
-export type Usage = { model: string; inputTokens: number; outputTokens: number };
 
 export type ClaudeExecutorOptions = {
 	/** The model that drives the browser, and the one that judges the checks. */
@@ -46,8 +45,6 @@ export type ClaudeExecutorOptions = {
 };
 
 const NOT_EXECUTED = 'Not executed: an earlier action in this turn failed.';
-/** Older screenshots are taken out of a conversation: only the latest ones say what the page looks like now. */
-const KEPT_IMAGES = 2;
 
 const system = (
 	baseUrl: string,
@@ -212,6 +209,9 @@ export class ClaudeExecutor implements Executor {
 				{
 					model,
 					max_tokens: 2048,
+					// the tools and the system prompt are the same in every call, and the conversation only grows:
+					// the prompt cache holds all of it but the newest turn, at a twentieth of the price
+					cache_control: { type: 'ephemeral' },
 					system: system(this.#baseUrl, this.#options.language ?? 'en'),
 					tools: [browser.toJSON(), report],
 					messages,
@@ -222,6 +222,8 @@ export class ClaudeExecutor implements Executor {
 				model,
 				inputTokens: response.usage?.input_tokens ?? 0,
 				outputTokens: response.usage?.output_tokens ?? 0,
+				cacheReadTokens: response.usage?.cache_read_input_tokens ?? 0,
+				cacheWriteTokens: response.usage?.cache_creation_input_tokens ?? 0,
 			});
 			messages.push({ role: 'assistant', content: response.content });
 
@@ -258,8 +260,9 @@ export class ClaudeExecutor implements Executor {
 					results.push(result);
 				}
 			}
+			// the history is never changed afterwards: the prompt cache and the model's own signed
+			// thinking both depend on every earlier message staying exactly as it was sent
 			messages.push({ role: 'user', content: results });
-			dropOldImages(messages);
 		}
 		return null;
 	}
@@ -272,22 +275,6 @@ export class ClaudeExecutor implements Executor {
 			return await this.#options.saveScreenshot(file, await this.#browser.capture());
 		} catch {
 			return undefined; // evidence is worth having, but a run does not fail for the lack of it
-		}
-	}
-}
-
-/** Replaces all but the latest screenshots in the tool results with a line of text. */
-function dropOldImages(messages: Message[]) {
-	let kept = 0;
-	for (const message of [...messages].reverse()) {
-		if (message.role !== 'user' || !Array.isArray(message.content)) continue;
-		for (const block of [...message.content].reverse()) {
-			if (block.type !== 'tool_result' || !Array.isArray(block.content)) continue;
-			block.content = block.content.map((part) =>
-				part.type === 'image' && ++kept > KEPT_IMAGES
-					? { type: 'text' as const, text: '(an earlier screenshot, removed)' }
-					: part,
-			);
 		}
 	}
 }

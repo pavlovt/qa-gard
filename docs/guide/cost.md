@@ -1,0 +1,57 @@
+# Cost
+
+## What is billed
+
+Every step and every check is a conversation with a model, and each call in it is billed
+by its tokens, under your own Claude API key. A step takes about three calls: look at the
+page, act, report. A check takes about two.
+
+Each call sends the definition of the browser tool again, about 6,600 tokens, plus the
+conversation so far. That is where most of the input goes, and it is why a flow of two
+steps and two checks uses about 50,000 input tokens for about 1,000 of output.
+
+## What a run costs
+
+Measured on the sample app (see [Measuring](measuring.md)), per run of one flow:
+
+| Steps | Checks | Cost per run |
+|---|---|---|
+| claude-sonnet-5-6 | claude-sonnet-5-6 | $0.039 |
+| claude-haiku-5-5 | claude-sonnet-5-6 | $0.032 |
+| claude-haiku-5-5 | claude-haiku-5-5 | $0.003 |
+
+The job page shows the cost of a job so far, and the tokens per model. It is an estimate
+at list prices; your invoice is what counts.
+
+List prices, in US dollars per million tokens, read on 2026-12-24:
+
+| Model | Input | Cache write | Cache read | Output |
+|---|---|---|---|---|
+| claude-opus-5-6 | 4 | 5 | 0.20 | 20 |
+| claude-sonnet-5-6 | 2 | 2.50 | 0.10 | 10 |
+| claude-haiku-5-5 | 0.10 | 0.125 | 0.01 | 0.50 |
+
+Haiku 5.5 costs five times as much for a prompt over 100,000 tokens. A step or a check
+stays far below that.
+
+## What qa-gard already does to keep it low
+
+- **The prompt cache.** The tool definition, the system prompt and the earlier turns of a
+  conversation are read from the cache at a twentieth of the input price (a tenth for
+  Haiku). The job page shows how much of the input came from the cache.
+- **A conversation per step.** The model is told in a few lines what earlier steps did,
+  and does not carry their whole history, so the cost of a step does not grow with the
+  length of the flow.
+- **Text before pictures.** The model reads the page as text and takes a screenshot only
+  when the look matters.
+
+## How to make it cheaper
+
+- **Choose the models per job** in [`config.yml`](configuration.md). The checks decide the
+  verdict, so keep the stronger model there, and [measure](measuring.md) before you move
+  the checks to a cheaper one.
+- **Write decidable checks.** A vague check makes the model look around, and every look is
+  a call.
+- **One action per step.** A step that hides three actions takes more calls than three
+  steps, and fails less clearly.
+- **Run what changed.** A flow costs the same whether or not the code it covers changed.

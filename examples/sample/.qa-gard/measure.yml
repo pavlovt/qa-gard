@@ -1,0 +1,24 @@
+# Bugs put into the sample app on purpose, to measure whether its flows catch them.
+#   pnpm measure examples/sample
+start: node app.mjs
+bugs:
+  - id: count-off-by-one
+    what: The count is one more than the number of items
+    env: { SAMPLE_BUG: count-off-by-one }
+    caughtBy: [add-item]
+  - id: duplicate-allowed
+    what: The same item can be added twice
+    env: { SAMPLE_BUG: duplicate-allowed }
+    caughtBy: [no-duplicates]
+  - id: error-but-added
+    what: A duplicate is refused in words, and added all the same
+    env: { SAMPLE_BUG: error-but-added }
+    caughtBy: [no-duplicates]
+  - id: add-lost
+    what: A new item is accepted and not saved
+    env: { SAMPLE_BUG: add-lost }
+    caughtBy: [add-item, no-duplicates]
+  - id: item-cut
+    what: Only the first five characters of an item are kept
+    env: { SAMPLE_BUG: item-cut }
+    caughtBy: [add-item]

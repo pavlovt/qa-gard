@@ -324,6 +324,9 @@ of the project it is measured on.
    and token counts in the dashboard, the first guides in `docs/guide`, the theme switch,
    the message files and the server's codes.
 3. Seeded-bug measurement. Then the site (see [Site and documentation](#site-and-documentation)).
+   Done for the sample app: `pnpm measure`, `docs/measurements`, `apps/site`, Bulgarian.
+   Not done: the same measurement on brace-cms and kvesto, which needs their bugs behind
+   switches and a way to log in.
 4. App model: scan, questions, browser verification.
 5. Flow authoring in the dashboard, then generated flows (see
    [Generated flows](#generated-flows)): authoring first, because drafts are reviewed in

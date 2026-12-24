@@ -1,0 +1,38 @@
+# Changelog
+
+## 0.4.0
+
+- **Measuring.** `pnpm measure <repository>` runs every flow against the app with no bug in
+  it and with each seeded bug of `.qa-gard/measure.yml`, and reports false passes, false
+  fails, time and cost. The sample app has five seeded bugs.
+- **Cost.** A job shows what it cost so far, at the list price of each model.
+- **Cheaper runs.** Model calls use the prompt cache.
+- **The site** (`apps/site`): home, tour, the guides with search, this changelog,
+  `llms.txt` and `sitemap.xml`, with a theme switch and a language switch.
+- **Bulgarian** for the dashboard and the site.
+- Fixed: a run could end with "Invalid signature in thinking block" when the model took
+  more than two screenshots in one step.
+
+## 0.3.0
+
+- **Dark theme.** A theme switch in the dashboard: system, light or dark.
+- **Message files.** Every sentence of the dashboard is in `messages/en.json`, ready for
+  more languages.
+- **Codes, not sentences.** Run endings, executor notes and the server's refusals are
+  codes with parameters, and the dashboard says them in the reader's language. The
+  `reason` of a status event is now a code, not a string.
+- `language` in `.qa-gard/config.yml`: the language the model writes in.
+
+## 0.2.0
+
+- **Real runs.** Flows run in a real browser: Playwright drives Chromium, and Claude does
+  each step and judges each check through its browser tool. The browser may only open
+  pages of the tested app.
+- A screenshot after every step and check, and the tokens each job used, in the dashboard.
+- The sample is a small runnable app with two flows.
+- The first guides, in `docs/guide`.
+
+## 0.1.0
+
+- The scaffold: flows as files in `.qa-gard`, jobs with events, pause, resume and stop, a
+  Hino server and a SvelteKit dashboard, with a demo executor.

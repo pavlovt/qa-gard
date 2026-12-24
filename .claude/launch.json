@@ -28,6 +28,16 @@
         "examples/sample/app.mjs"
       ],
       "port": 4400
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@qa-gard/site",
+        "dev"
+      ],
+      "port": 4312
     }
   ]
 }

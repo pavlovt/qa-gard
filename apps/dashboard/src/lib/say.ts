@@ -33,3 +33,6 @@ export const dateTime = (iso: string) =>
 export const time = (iso: string) =>
 	new Intl.DateTimeFormat(getLocale(), { timeStyle: 'medium' }).format(new Date(iso));
 export const count = (value: number) => new Intl.NumberFormat(getLocale()).format(value);
+/** A cost in US dollars: tenths of a cent matter at this size. */
+export const money = (dollars: number) =>
+	new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'USD', minimumFractionDigits: 3 }).format(dollars);

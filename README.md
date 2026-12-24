@@ -15,6 +15,9 @@ pass or fail with evidence. A dashboard starts, follows, pauses, resumes and sto
 | `packages/core` | The flow and config formats (Zod), the `Executor` interface, and `runFlow`: the step loop with pause, resume and stop. No server or browser code. |
 | `apps/server` | The API: [Hino](https://github.com/pavlovt/hino) controllers on Node, run history in SQLite through `node:sqlite`, job events as server-sent events. |
 | `apps/dashboard` | The dashboard: SvelteKit (a single-page app), [BraceML](https://github.com/pavlovt/braceml) templates, Tailwind v4, shadcn-svelte. |
+| `apps/site` | The site: home, tour, the guides of `docs/guide` with search, changelog. Static, in English and Bulgarian. |
+| `packages/browser` | The Playwright driver for Claude's browser tool, and the executor that runs a flow with it. |
+| `packages/measure` | `pnpm measure`: runs the flows against seeded bugs and counts false passes and false fails. |
 | `examples/sample` | A folder with a `.qa-gard` directory, to try the dashboard with. |
 | `vendor` | Hino as a packed tarball, until it is on npm. |
 
@@ -60,6 +63,7 @@ The server listens on this machine only. It has no login, so do not expose it.
 pnpm test    # core, browser (opens a headless Chromium) and server tests
 pnpm check   # TypeScript everywhere; the dashboard through `braceml check`
 pnpm lint
+pnpm measure examples/sample   # real runs against seeded bugs; needs the API key, costs about $0.50
 ```
 
 The dashboard's words live in `apps/dashboard/messages/en.json`, never in a component, and
@@ -74,5 +78,5 @@ pnpm --filter @qa-gard/dashboard messages   # compile the message files after ch
 
 - Scanning a repository into an app model, and the question list.
 - Creating and editing flows in the dashboard.
-- Logging in for a flow by its role, TOTP and a test inbox, the seeded-bug measurement, and a CI hook.
+- Logging in for a flow by its role, TOTP and a test inbox, and a CI hook.
 - Serving the built dashboard from the server, for one process and one port.

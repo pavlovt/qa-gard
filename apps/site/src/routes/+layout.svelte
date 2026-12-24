@@ -1,0 +1,80 @@
+<script lang="ts">
+	import { ModeWatcher, setMode, userPrefersMode } from 'mode-watcher';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { m } from '#lib/paraglide/messages.js';
+	import { deLocalizeHref, getLocale, locales, localizeHref } from '#lib/paraglide/runtime.js';
+	import { origin } from '#lib/site.js';
+	import './layout.css';
+	import type { LayoutProps } from './$types';
+
+	let { children }: LayoutProps = $props();
+
+	const nav = [
+		{ href: resolve('/docs/[[slug]]', {}), label: m.nav_docs },
+		{ href: resolve('/tour'), label: m.nav_tour },
+		{ href: resolve('/changelog'), label: m.nav_changelog },
+	];
+	const modes = ['system', 'light', 'dark'] as const;
+	const modeNames = { system: m.theme_system, light: m.theme_light, dark: m.theme_dark };
+	/** A language's own name for itself: "български", not "Bulgarian". */
+	const languageName = (locale: string) => new Intl.DisplayNames(locale, { type: 'language' }).of(locale) ?? locale;
+
+	let current = $derived(deLocalizeHref(page.url.pathname));
+	// a guide describes itself with its intro
+	let description = $derived((page.data as { guide?: { intro?: string } | null }).guide?.intro || m.site_description());
+	const isCurrent = (href: string) => current === href || current.startsWith(href.replace(/\/?$/, '/'));
+</script>
+
+<template lang="braceml">
+	svelte:head {
+		meta name=description content={description}
+		link rel=canonical href="{origin}{page.url.pathname}"
+		each locales as locale (locale) {
+			link rel=alternate hreflang={locale} href="{origin}{localizeHref(page.url.pathname, { locale })}"
+		}
+	}
+
+	ModeWatcher
+
+	div class="flex min-h-dvh flex-col bg-background text-foreground" {
+		header class="border-b" {
+			nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3" aria-label={m.nav_main()} {
+				a href={localizeHref(resolve('/'))} class="font-semibold tracking-tight" 'qa-gard'
+				each nav as item (item.href) {
+					a(
+						href={localizeHref(item.href)}
+						class="text-sm text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+						aria-current={isCurrent(item.href) ? 'page' : undefined}
+					) '{item.label()}'
+				}
+				div class="ms-auto flex items-center gap-2" {
+					nav aria-label={m.language()} class="flex gap-1 text-sm" {
+						each locales as locale (locale) {
+							a(
+								href={localizeHref(page.url.pathname, { locale })}
+								hreflang={locale}
+								lang={locale}
+								class="rounded px-2 py-1 text-muted-foreground hover:text-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
+								aria-current={locale === getLocale()}
+							) '{languageName(locale)}'
+						}
+					}
+					select aria-label={m.theme()} class="h-8 rounded-md border bg-background px-2 text-sm text-foreground" value={userPrefersMode.current} onchange={(event) => setMode(event.currentTarget.value as (typeof modes)[number])} {
+						each modes as mode (mode) {
+							option value={mode} '{modeNames[mode]()}'
+						}
+					}
+				}
+			}
+		}
+
+		main class="flex flex-1 flex-col" {
+			@render children()
+		}
+
+		footer class="border-t" {
+			p class="mx-auto max-w-6xl px-4 py-6 text-sm text-muted-foreground" '{m.footer_note()}'
+		}
+	}
+</template>

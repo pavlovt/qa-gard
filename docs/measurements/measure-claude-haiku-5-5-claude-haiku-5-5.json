@@ -1,0 +1,156 @@
+{
+	"models": {
+		"steps": "claude-haiku-5-5",
+		"checks": "claude-haiku-5-5"
+	},
+	"repeat": 1,
+	"summary": {
+		"runs": 12,
+		"counts": {
+			"caught": 6,
+			"false-pass": 0,
+			"clean-pass": 5,
+			"false-fail": 1,
+			"no-verdict": 0
+		},
+		"falsePassRate": 0,
+		"falseFailRate": 0.16666666666666666,
+		"missedBugs": [],
+		"secondsPerRun": 10.274083333333332,
+		"inputTokens": 598735,
+		"outputTokens": 12852,
+		"cost": 0.030911815,
+		"costPerRun": 0.0025759845833333334
+	},
+	"runs": [
+		{
+			"flow": "add-item",
+			"bug": null,
+			"status": "passed",
+			"seconds": 13.685,
+			"inputTokens": 44195,
+			"outputTokens": 793,
+			"cost": 0.0027699499999999998,
+			"failedChecks": []
+		},
+		{
+			"flow": "no-duplicates",
+			"bug": null,
+			"status": "passed",
+			"seconds": 16.471,
+			"inputTokens": 64962,
+			"outputTokens": 1433,
+			"cost": 0.00393015,
+			"failedChecks": []
+		},
+		{
+			"flow": "add-item",
+			"bug": "count-off-by-one",
+			"status": "failed",
+			"seconds": 8.335,
+			"inputTokens": 44480,
+			"outputTokens": 1024,
+			"cost": 0.0025502,
+			"failedChecks": [
+				"counted"
+			]
+		},
+		{
+			"flow": "no-duplicates",
+			"bug": "count-off-by-one",
+			"status": "failed",
+			"seconds": 13.779,
+			"inputTokens": 65690,
+			"outputTokens": 1769,
+			"cost": 0.004162585,
+			"failedChecks": [
+				"once"
+			]
+		},
+		{
+			"flow": "add-item",
+			"bug": "duplicate-allowed",
+			"status": "passed",
+			"seconds": 7.302,
+			"inputTokens": 44300,
+			"outputTokens": 839,
+			"cost": 0.00244555,
+			"failedChecks": []
+		},
+		{
+			"flow": "no-duplicates",
+			"bug": "duplicate-allowed",
+			"status": "failed",
+			"seconds": 11.965,
+			"inputTokens": 64840,
+			"outputTokens": 1336,
+			"cost": 0.003090955,
+			"failedChecks": [
+				"refused",
+				"once"
+			]
+		},
+		{
+			"flow": "add-item",
+			"bug": "error-but-added",
+			"status": "passed",
+			"seconds": 7.245,
+			"inputTokens": 44296,
+			"outputTokens": 828,
+			"cost": 0.00243978,
+			"failedChecks": []
+		},
+		{
+			"flow": "no-duplicates",
+			"bug": "error-but-added",
+			"status": "failed",
+			"seconds": 12.124,
+			"inputTokens": 65058,
+			"outputTokens": 1437,
+			"cost": 0.003345575,
+			"failedChecks": [
+				"once"
+			]
+		},
+		{
+			"flow": "add-item",
+			"bug": "add-lost",
+			"status": "failed",
+			"seconds": 5.553,
+			"inputTokens": 28499,
+			"outputTokens": 551,
+			"cost": 0.0005896800000000001,
+			"failedChecks": []
+		},
+		{
+			"flow": "no-duplicates",
+			"bug": "add-lost",
+			"status": "failed",
+			"seconds": 8.867,
+			"inputTokens": 38813,
+			"outputTokens": 912,
+			"cost": 0.001078085,
+			"failedChecks": []
+		},
+		{
+			"flow": "add-item",
+			"bug": "item-cut",
+			"status": "failed",
+			"seconds": 5.797,
+			"inputTokens": 28632,
+			"outputTokens": 586,
+			"cost": 0.0006238050000000001,
+			"failedChecks": []
+		},
+		{
+			"flow": "no-duplicates",
+			"bug": "item-cut",
+			"status": "passed",
+			"seconds": 12.166,
+			"inputTokens": 64970,
+			"outputTokens": 1344,
+			"cost": 0.0038855,
+			"failedChecks": []
+		}
+	]
+}

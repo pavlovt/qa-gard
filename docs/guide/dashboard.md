@@ -21,7 +21,8 @@ The page follows the job live.
   note and a screenshot of the page after the step.
 - **Checks** show ✓ or ✗ with the evidence and a screenshot. Click a screenshot for the
   full picture.
-- **Tokens used** is what the models have used so far, per model.
+- **Cost** is what the job has cost so far at list prices, with the tokens per model and
+  how many of them came from the prompt cache. See [Cost](cost.md).
 - **Events** is the raw record, in order.
 
 ### Pause, resume, stop
@@ -39,8 +40,8 @@ the flow again.
 The header has a theme switch: system (the default), light or dark. The choice is kept in
 your browser.
 
-The dashboard's own words are in message files, one per language; English is the only one
-so far, and a language switch appears in the header once there is a second. What the model
+The dashboard's own words are in message files, one per language; English and
+Bulgarian so far, with a language switch in the header. What the model
 writes (notes and evidence) is in the project's [`language`](configuration.md).
 
 ## Demo mode

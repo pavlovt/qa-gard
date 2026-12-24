@@ -9,6 +9,7 @@ export const help = {
 	flows: { label: m.help_flows_label, text: m.help_flows_text },
 	steps: { label: m.help_steps_label, text: m.help_steps_text },
 	checks: { label: m.help_checks_label, text: m.help_checks_text },
+	cost: { label: m.help_cost_label, text: m.help_cost_text },
 } as const satisfies Record<string, { label: () => string; text: () => string }>;
 
 export type HelpTopic = keyof typeof help;

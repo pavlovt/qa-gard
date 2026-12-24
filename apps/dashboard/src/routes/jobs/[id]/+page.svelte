@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { JobEvent, JobStatus } from '@qa-gard/core';
 	import { isFinal } from '@qa-gard/core/job';
+	import { totalCost } from '@qa-gard/core/prices';
 	import { resolve } from '$app/paths';
 	import { api, follow } from '#lib/api.js';
 	import InfoTip from '#lib/components/InfoTip.svelte';
@@ -8,7 +9,7 @@
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { count, explain, say, status as statusName, time } from '#lib/say.js';
+	import { count, explain, money, say, status as statusName, time } from '#lib/say.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -49,16 +50,21 @@
 		})),
 	);
 
-	/** What the models of this job used so far, per model. */
+	/** What the models of this job used so far, per model, and what that cost. */
+	let calls = $derived(events.filter((event) => event.type === 'usage'));
 	let usage = $derived.by(() => {
-		const totals = new Map<string, { input: number; output: number }>();
-		for (const event of events) {
-			if (event.type !== 'usage') continue;
-			const total = totals.get(event.model) ?? { input: 0, output: 0 };
-			totals.set(event.model, { input: total.input + event.inputTokens, output: total.output + event.outputTokens });
+		const totals = new Map<string, { input: number; cached: number; output: number }>();
+		for (const call of calls) {
+			const total = totals.get(call.model) ?? { input: 0, cached: 0, output: 0 };
+			const cached = call.cacheReadTokens ?? 0;
+			total.input += call.inputTokens + cached + (call.cacheWriteTokens ?? 0);
+			total.cached += cached;
+			total.output += call.outputTokens;
+			totals.set(call.model, total);
 		}
 		return [...totals].map(([model, total]) => ({ model, ...total }));
 	});
+	let cost = $derived(totalCost(calls));
 
 	const marks = { waiting: '○', started: '…', done: '✓', failed: '✗' } as const;
 	const stateNames = { waiting: m.step_waiting, started: m.step_started, done: m.step_done, failed: m.step_failed };
@@ -68,7 +74,7 @@
 		if (event.type === 'status') return `status ${statusName(event.status)}`;
 		if (event.type === 'step') return `step ${event.stepId} ${stateNames[event.state]()}`;
 		if (event.type === 'check') return `check ${event.checkId} ${event.passed ? m.check_passed() : m.check_not_passed()}`;
-		if (event.type === 'usage') return m.tokens_line({ model: event.model, input: count(event.inputTokens), output: count(event.outputTokens) });
+		if (event.type === 'usage') return `${event.model} ${count(event.inputTokens + (event.cacheReadTokens ?? 0) + (event.cacheWriteTokens ?? 0))} + ${count(event.outputTokens)}`;
 		return event.message;
 	}
 
@@ -162,10 +168,14 @@
 	}
 
 	if usage.length {
-		h2 class="mt-8 text-lg font-semibold" '{m.tokens_used()}'
-		ul class="mt-3 text-sm text-muted-foreground" {
+		div class="mt-8 flex items-center gap-1" {
+			h2 class="text-lg font-semibold" '{m.cost()}'
+			InfoTip topic=cost
+		}
+		p class="mt-3" '{cost === null ? m.cost_unknown() : m.cost_total({ cost: money(cost) })}'
+		ul class="mt-1 text-sm text-muted-foreground" {
 			each usage as total (total.model) {
-				li '{m.tokens_line({ model: total.model, input: count(total.input), output: count(total.output) })}'
+				li '{m.tokens_line({ model: total.model, input: count(total.input), cached: count(total.cached), output: count(total.output) })}'
 			}
 		}
 	}

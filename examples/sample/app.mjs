@@ -1,9 +1,19 @@
 // A tiny app to try qa-gard on: a shopping list kept in memory. No dependencies.
 //   node examples/sample/app.mjs        http://localhost:4400
+//
+// SAMPLE_BUG puts one bug in, to measure whether the flows catch it (.qa-gard/measure.yml):
+//   count-off-by-one   the count is one more than the number of items
+//   duplicate-allowed  the same item can be added twice
+//   error-but-added    a duplicate is refused in words, and added all the same
+//   add-lost           a new item is accepted and not saved
+//   item-cut           only the first five characters of an item are kept
 import { createServer } from 'node:http';
 
 const items = [];
+const bug = process.env.SAMPLE_BUG ?? '';
 const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+const count = () => items.length + (bug === 'count-off-by-one' ? 1 : 0);
 
 const page = (error = '') => `<!doctype html>
 <html lang="en">
@@ -22,7 +32,7 @@ const page = (error = '') => `<!doctype html>
     <button>Add</button>
   </form>
   ${error ? `<p role="alert">${escape(error)}</p>` : ''}
-  <p id="count">${items.length === 1 ? '1 item' : `${items.length} items`}</p>
+  <p id="count">${count() === 1 ? '1 item' : `${count()} items`}</p>
   <ul>
     ${items.map((item, index) => `<li>${escape(item)} <form method="post" action="/remove"><input type="hidden" name="index" value="${index}"><button aria-label="Remove ${escape(item)}">Remove</button></form></li>`).join('\n    ')}
   </ul>
@@ -41,8 +51,11 @@ createServer(async (request, response) => {
 	if (request.method === 'POST' && request.url === '/add') {
 		const item = ((await body(request)).get('item') ?? '').trim();
 		if (!item) return html(page('Type an item first.'), 422);
-		if (items.includes(item)) return html(page(`${item} is already on the list.`), 422);
-		items.push(item);
+		if (items.includes(item) && bug !== 'duplicate-allowed') {
+			if (bug === 'error-but-added') items.push(item);
+			return html(page(`${item} is already on the list.`), 422);
+		}
+		if (bug !== 'add-lost') items.push(bug === 'item-cut' ? item.slice(0, 5) : item);
 		return back();
 	}
 	if (request.method === 'POST' && request.url === '/remove') {

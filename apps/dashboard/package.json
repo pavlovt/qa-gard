@@ -1,6 +1,6 @@
 {
 	"name": "@qa-gard/dashboard",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"private": true,
 	"type": "module",
 	"imports": {
@@ -14,7 +14,7 @@
 		"check": "pnpm messages && braceml check",
 		"prepare": "svelte-kit sync || echo ''",
 		"messages": "paraglide-js compile --silent --project ./project.inlang --outdir ./src/lib/paraglide --strategy localStorage preferredLanguage baseLocale",
-		"test": "vitest run"
+		"test": "vitest run --dir src"
 	},
 	"devDependencies": {
 		"@braceml/cli": "^0.8.1",
