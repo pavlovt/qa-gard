@@ -10,7 +10,7 @@ follow, pause and stop.
 | --- | --- | --- |
 | **Scan the repository** | A model reads the code and records what a tester needs | `.qa-gard/knowledge/app.yml`, `.qa-gard/questions.yml` |
 | **Answer the questions** | You fill in what the code does not say | the answer, and a fact from it |
-| **Explore the running app** | A model walks the app in a browser, corrects the facts and proposes flows | `app.yml`, `.qa-gard/proposed/*.yml` |
+| **Explore the running app** | A model walks the app in a browser, corrects the facts and proposes flows | `app.yml`, `.qa-gard/drafts/*.yml` |
 
 Everything is a file in your repository: read it, edit it, review it, commit it.
 
@@ -108,9 +108,10 @@ environment, not production.
 
 ## Proposed flows
 
-A proposed flow is shown on the project's page with its steps and checks. **Accept**
-moves it to `.qa-gard/flows`, where it is a [flow](flows.md) like any other: run it, edit
-it. **Reject** deletes it. Nothing proposed is ever run before you accept it.
+A flow the exploration proposes becomes a **draft**: it is listed on the project's page,
+opened in the editor, tried, and then added to the suite or rejected. Nothing proposed is
+ever run with the suite before you accept it. See
+[Writing flows in the dashboard](authoring.md).
 
 Read a proposal before you accept it. The model proposes what can be done in the app as
 it is today; whether that is what the app *should* do is yours to say, and the checks are

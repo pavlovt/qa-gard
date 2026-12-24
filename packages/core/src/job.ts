@@ -1,10 +1,11 @@
+import type { Flow } from './flow.js';
 import type { Text } from './message.js';
 import type { Usage } from './prices.js';
 /**
  * A job is anything the dashboard starts and follows: a scan of a repository, an
- * exploration of the running app, or a run of a flow. Only `run` exists so far.
+ * exploration of the running app, a proposal of flows, or a run of a flow.
  */
-export type JobKind = 'scan' | 'explore' | 'run';
+export type JobKind = 'scan' | 'explore' | 'propose' | 'run';
 
 /**
  * - `passed`, `failed`: the run ended and its checks decided.
@@ -38,6 +39,10 @@ export type Job = {
 	projectId: string;
 	/** The flow of a `run`. */
 	flowId: string | null;
+	/** The flow of a `run` as it was when the run started: the file may have changed since. */
+	flow: Flow | null;
+	/** A run that tries a draft. Its steps can be reworded when they fail, and it is not part of the suite's history. */
+	draft: boolean;
 	status: JobStatus;
 	/** The executor that did the work, so that a result is never mistaken for another kind's. */
 	executor: string;

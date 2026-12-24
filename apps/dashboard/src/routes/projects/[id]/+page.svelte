@@ -55,10 +55,14 @@
 	let demo = $derived(data.server?.executor !== 'claude');
 
 	/** Starts a scan or an exploration and goes to its job. */
-	async function start(what: 'scan' | 'explore') {
+	async function start(what: 'scan' | 'explore' | 'propose' | 'changes') {
 		error = '';
 		try {
-			const job = await api().projects[what](data.project.id);
+			const projects = api().projects;
+			const job =
+				what === 'scan' || what === 'explore'
+					? await projects[what](data.project.id)
+					: await projects.propose(data.project.id, what === 'changes');
 			await goto(resolve('/jobs/[id]', { id: job.id }));
 		} catch (e) {
 			error = explain(e);
@@ -80,6 +84,25 @@
 		event.preventDefault();
 		return change(() => api().projects.answer(data.project.id, questionId, answers[questionId] ?? ''));
 	};
+
+	/** The goals, each with the accepted flows that cover it and whether a draft is waiting for it. */
+	let goals = $derived(
+		data.files.goals.map((goal) => {
+			const titles = data.files.flows.filter((flow) => goal.flows.includes(flow.id)).map((flow) => flow.title);
+			return {
+				...goal,
+				titles,
+				covered: titles.length > 0,
+				drafted: data.files.drafts.some((flow) => goal.flows.includes(flow.id)),
+			};
+		}),
+	);
+
+	function reject(flowId: string) {
+		const reason = prompt(m.reject_reason());
+		if (reason === null) return;
+		return change(() => api().projects.reject(data.project.id, flowId, reason.trim() || undefined));
+	}
 
 	async function remove() {
 		if (!confirm(m.remove_confirm({ name: data.project.name }))) return;
@@ -185,56 +208,95 @@
 		}
 	}
 
-	if data.files.proposed.length {
-		div class="mt-10 flex items-center gap-1.5" {
-			h2 class="text-lg font-semibold" '{m.proposed_flows()}'
-			InfoTip topic=proposed
+	div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
+		div class="flex items-center gap-1.5" {
+			h2 class="text-lg font-semibold" '{m.goals()}'
+			InfoTip topic=goals
 		}
+		div class="flex gap-2" {
+			Button size=sm variant=outline disabled={demo || data.files.facts.length == 0} onclick={() => start('propose')} '{m.propose_flows()}'
+			if data.files.commit {
+				Button size=sm variant=outline disabled={demo} onclick={() => start('changes')} '{m.propose_from_changes()}'
+			}
+		}
+	}
+	if data.files.goals.length == 0 {
+		p class="mt-2 text-muted-foreground" '{data.files.facts.length ? m.no_goals() : m.no_goals_no_model()}'
+	} else {
 		ul class="mt-3 divide-y rounded-md border" {
-			each data.files.proposed as flow (flow.id) {
-				li class="px-4 py-3" {
-					div class="flex items-start justify-between gap-4" {
-						div {
-							p class="font-medium" '{flow.title}'
-							p class="text-sm text-muted-foreground" '{flow.goal}'
+			each goals as goal (goal.id) {
+				li class="flex items-center justify-between gap-4 px-4 py-3" {
+					div {
+						p {
+							span class={['me-2', !goal.covered && 'text-destructive']} aria-hidden=true '{goal.covered ? "✓" : "○"}'
+							'{goal.goal}'
 						}
-						div class="flex shrink-0 gap-2" {
-							Button size=sm onclick={() => change(() => api().projects.accept(data.project.id, flow.id))} '{m.accept()}'
-							Button size=sm variant=outline onclick={() => change(() => api().projects.reject(data.project.id, flow.id))} '{m.reject()}'
-						}
+						p class="ps-6 text-sm text-muted-foreground" '{goal.covered ? m.covered_by({ flows: goal.titles.join(", ") }) : goal.drafted ? m.goal_drafted() : m.goal_uncovered()}'
 					}
-					h3 class="mt-3 text-xs font-semibold text-muted-foreground uppercase" '{m.steps()}'
-					ol class="mt-1 list-decimal ps-5 text-sm" {
-						each flow.steps as step (step.id) {
-							li '{step.do}'
-						}
-					}
-					h3 class="mt-3 text-xs font-semibold text-muted-foreground uppercase" '{m.checks()}'
-					ul class="mt-1 list-disc ps-5 text-sm" {
-						each flow.checks as check (check.id) {
-							li '{check.expect}'
-						}
+					if !goal.covered && !goal.drafted {
+						Button size=sm variant=outline href={`${resolve('/projects/[id]/new-flow', { id: data.project.id })}?goal=${goal.id}`} '{m.write_flow()}'
 					}
 				}
 			}
 		}
 	}
 
-	div class="mt-10 flex items-center gap-1.5" {
-		h2 class="text-lg font-semibold" '{m.flows()}'
-		InfoTip topic=flows
+	if data.files.drafts.length {
+		div class="mt-10 flex items-center gap-1.5" {
+			h2 class="text-lg font-semibold" '{m.drafts()}'
+			InfoTip topic=drafts
+		}
+		ul class="mt-3 divide-y rounded-md border" {
+			each data.files.drafts as flow (flow.id) {
+				li class="flex flex-wrap items-center justify-between gap-4 px-4 py-3" {
+					div class="min-w-0" {
+						p class="font-medium" {
+							a href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} class="underline-offset-4 hover:underline" '{flow.title}'
+						}
+						p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
+						if flow.checks.some((check) => check.guess) {
+							p class="text-sm text-destructive" '{m.guess_count({ count: flow.checks.filter((check) => check.guess).length })}'
+						}
+					}
+					div class="flex shrink-0 gap-2" {
+						Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.open()}'
+						Button size=sm disabled={flow.checks.some((check) => check.guess)} onclick={() => change(async () => { await api().projects.accept(data.project.id, flow.id); })} '{m.accept()}'
+						Button size=sm variant=outline onclick={() => reject(flow.id)} '{m.reject()}'
+					}
+				}
+			}
+		}
+	}
+
+	div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
+		div class="flex items-center gap-1.5" {
+			h2 class="text-lg font-semibold" '{m.flows()}'
+			InfoTip topic=flows
+		}
+		Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
 	}
 	if data.files.flows.length == 0 {
 		p class="mt-2 text-muted-foreground" '{m.no_flows()}'
 	} else {
 		ul class="mt-3 divide-y rounded-md border" {
 			each data.files.flows as flow (flow.id) {
-				li class="flex items-center justify-between gap-4 px-4 py-3" {
-					div {
-						p class="font-medium" '{flow.title}'
-						p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
+				li class="px-4 py-3" {
+					div class="flex items-center justify-between gap-4" {
+						div {
+							p class="font-medium" '{flow.title}'
+							p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
+						}
+						div class="flex shrink-0 gap-2" {
+							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.edit()}'
+							Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
+						}
 					}
-					Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
+					each data.files.review.filter((item) => item.flow == flow.id) as item (item.flow) {
+						div class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed p-3 text-sm" {
+							p '{m.review_note()} {item.why}'
+							Button size=sm variant=outline onclick={() => change(() => api().projects.reviewed(data.project.id, flow.id))} '{m.looked_at()}'
+						}
+					}
 				}
 			}
 		}
@@ -261,7 +323,7 @@
 							TableCell class="whitespace-nowrap" {
 								a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateTime(job.createdAt)}'
 							}
-							TableCell '{job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : flowTitle(job.flowId)}'
+							TableCell '{job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : ""}'
 							TableCell class="text-muted-foreground" '{job.executor}'
 							TableCell {
 								StatusBadge status={job.status} kind={job.kind}

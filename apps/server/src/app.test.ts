@@ -160,7 +160,7 @@ test('a stop ends a run that is waiting on a step', async () => {
 });
 
 /** Waits until the job has ended, and returns it with its events. */
-async function ended(api: Awaited<ReturnType<typeof app>>, id: string) {
+async function ended_(api: Awaited<ReturnType<typeof app>>, id: string) {
 	for (let attempt = 0; attempt < 200; attempt++) {
 		const got = await json(await api.request(`/api/jobs/${id}`));
 		if (['passed', 'failed', 'stopped', 'error'].includes(got.job.status)) return got;
@@ -207,7 +207,7 @@ test('a scan writes the app model, an answer is kept across scans, and an explor
 
 	const scan = await json(await api.request(`/api/projects/${project.id}/scan`, post()));
 	expect(scan.kind).toBe('scan');
-	const scanned = await ended(api, scan.id);
+	const scanned = await ended_(api, scan.id);
 	expect(scanned.job.status).toBe('passed');
 	expect(scanned.events.map((event: JobEvent) => event.type)).toEqual(['status', 'log', 'status']);
 	let now = await files();
@@ -226,7 +226,7 @@ test('a scan writes the app model, an answer is kept across scans, and an explor
 		404,
 	);
 	// a second scan keeps the answer, as the question's and as a fact
-	await ended(api, (await json(await api.request(`/api/projects/${project.id}/scan`, post()))).id);
+	await ended_(api, (await json(await api.request(`/api/projects/${project.id}/scan`, post()))).id);
 	now = await files();
 	expect(now.questions).toEqual([expect.objectContaining({ id: 'accounts', answer: 'The seeded admin.' })]);
 	expect(now.facts.map((fact: { source: string }) => fact.source).sort()).toEqual([
@@ -234,20 +234,22 @@ test('a scan writes the app model, an answer is kept across scans, and an explor
 		'file:src/login.ts',
 	]);
 
-	const explored = await ended(api, (await json(await api.request(`/api/projects/${project.id}/explore`, post()))).id);
+	const explored = await ended_(api, (await json(await api.request(`/api/projects/${project.id}/explore`, post()))).id);
 	expect(explored.job.status).toBe('passed');
 	expect(explored.events.at(-2)).toMatchObject({ type: 'log', message: 'Knew 2 facts.' });
 	now = await files();
 	expect(now.facts.find((fact: { id: string }) => fact.id === 'login-page').source).toBe('browser:/signin');
 	expect(now.facts.find((fact: { id: string }) => fact.id === 'answer-accounts').source).toBe('answer:accounts');
-	expect(now.proposed.map((f: { id: string }) => f.id)).toEqual(['open-login', 'second']);
+	expect(now.drafts.map((f: { id: string }) => f.id)).toEqual(['open-login', 'second']);
 	expect(now.flows).toEqual([]);
 
-	expect((await api.request(`/api/projects/${project.id}/proposed/open-login/accept`, post())).status).toBe(204);
-	expect((await api.request(`/api/projects/${project.id}/proposed/second`, { method: 'DELETE' })).status).toBe(204);
-	expect((await api.request(`/api/projects/${project.id}/proposed/..%2Fconfig/accept`, post())).status).toBe(404);
+	expect((await api.request(`/api/projects/${project.id}/drafts/open-login/accept`, post())).status).toBe(201);
+	expect(
+		(await api.request(`/api/projects/${project.id}/drafts/second/reject`, post({ reason: 'Not needed' }))).status,
+	).toBe(204);
+	expect((await api.request(`/api/projects/${project.id}/drafts/nope/accept`, post())).status).toBe(404);
 	now = await files();
-	expect(now.proposed).toEqual([]);
+	expect(now.drafts).toEqual([]);
 	expect(now.flows).toEqual([flow]);
 	expect(existsSync(join(dir, '.qa-gard', 'flows', 'open-login.yml'))).toBe(true);
 });
@@ -258,4 +260,149 @@ test('without a Claude API key a scan is refused, and says why', async () => {
 	const refused = await api.request(`/api/projects/${project.id}/scan`, post());
 	expect(refused.status).toBe(400);
 	expect((await json(refused)).code).toBe('no_api_key');
+});
+
+const typed = {
+	id: 'log-out',
+	title: 'Log out',
+	goal: 'Leave the app',
+	steps: [
+		{ id: 'open', do: 'Open the menu' },
+		{ id: 'leave', do: 'Click the wrong button' },
+	],
+	checks: [
+		{ id: 'out', expect: 'The login page is shown', source: 'file:README.md' },
+		{ id: 'message', expect: 'A message says goodbye', source: 'file:src/logout.ts', guess: true },
+	],
+};
+
+/** Waits until the job waits or has ended. */
+async function settled(api: Awaited<ReturnType<typeof app>>, id: string, status: string) {
+	for (let attempt = 0; attempt < 200; attempt++) {
+		const got = await json(await api.request(`/api/jobs/${id}`));
+		if (got.job.status === status) return got;
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	throw new Error(`The job did not become ${status}`);
+}
+
+test('a draft is tried, a step that fails is reworded, and it joins the suite once its guesses are confirmed', async () => {
+	const done: string[] = [];
+	const executor: Executor = {
+		name: 'literal',
+		open: async () => {},
+		act: async (step) => {
+			done.push(step.do);
+			return step.do.includes('wrong') ? { ok: false, note: 'There is no such button' } : { ok: true };
+		},
+		check: async () => ({ passed: true, evidence: 'seen' }),
+		close: async () => {},
+	};
+	const dir = repository();
+	const api = await app(executor);
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const url = `/api/projects/${project.id}`;
+
+	// a draft cannot take the id of a flow, and has to be a flow
+	expect((await json(await api.request(`${url}/drafts`, post({ flow: { ...typed, id: 'login' } })))).code).toBe(
+		'flow_exists',
+	);
+	expect((await json(await api.request(`${url}/drafts`, post({ flow: { ...typed, steps: [] } })))).code).toBe(
+		'flow_invalid',
+	);
+	expect((await api.request(`${url}/drafts`, post({ flow: typed }))).status).toBe(201);
+	expect((await json(await api.request(url))).files.drafts.map((flow: { id: string }) => flow.id)).toEqual(['log-out']);
+
+	const job = await json(await api.request(`${url}/drafts/log-out/try`, post()));
+	expect(job).toMatchObject({ kind: 'run', draft: true, flowId: 'log-out' });
+	const waiting = await settled(api, job.id, 'paused');
+	expect(waiting.events.at(-1)).toMatchObject({
+		status: 'paused',
+		reason: { code: 'step_waiting', params: { step: 'leave' } },
+	});
+
+	// only the step it waits on can be reworded
+	expect((await api.request(`/api/jobs/${job.id}/steps/open`, post({ do: 'x' }))).status).toBe(409);
+	// trying again as it is fails again, and waits again
+	await api.request(`/api/jobs/${job.id}/resume`, post());
+	await settled(api, job.id, 'paused');
+	expect((await api.request(`/api/jobs/${job.id}/steps/leave`, post({ do: 'Click "Log out"' }))).status).toBe(204);
+	const ended = await ended_(api, job.id);
+	expect(ended.job.status).toBe('passed');
+	expect(done).toEqual(['Open the menu', 'Click the wrong button', 'Click the wrong button', 'Click "Log out"']);
+	// the new words are in the job's copy of the flow and in the draft's file
+	expect(ended.job.flow.steps[1].do).toBe('Click "Log out"');
+	expect(readFileSync(join(dir, '.qa-gard', 'drafts', 'log-out.yml'), 'utf8')).toContain('Click "Log out"');
+
+	// a guess has to be confirmed or reworded first
+	expect((await json(await api.request(`${url}/drafts/log-out/accept`, post()))).code).toBe('checks_unconfirmed');
+	const draft = (await json(await api.request(url))).files.drafts[0];
+	const confirmed = { ...draft, checks: draft.checks.map(({ guess: _guess, ...check }: { guess?: boolean }) => check) };
+	const saved = await api.request(`${url}/flows`, post({ flow: confirmed, draft: 'log-out' }));
+	expect(saved.status).toBe(201);
+	let files = (await json(await api.request(url))).files;
+	expect(files.drafts).toEqual([]);
+	expect(files.flows.map((flow: { id: string }) => flow.id)).toEqual(['log-out', 'login']);
+
+	// an accepted flow is changed in place, and can be removed
+	expect((await api.request(`${url}/flows`, post({ flow: { ...confirmed, title: 'Sign out' } }))).status).toBe(201);
+	files = (await json(await api.request(url))).files;
+	expect(files.flows.find((flow: { id: string }) => flow.id === 'log-out').title).toBe('Sign out');
+	expect((await api.request(`${url}/flows/log-out`, { method: 'DELETE' })).status).toBe(204);
+	expect((await json(await api.request(url))).files.flows).toHaveLength(1);
+});
+
+test('a goal is drafted into a flow, and a proposal keeps goals, drafts, questions and rejections', async () => {
+	const dir = repository();
+	let rejectedSeen: string[] = [];
+	const api = await app(undefined, {
+		draft: async (options) => ({ ...typed, goal: options.goal, needs: [] }) as never,
+		propose: async (options) => {
+			rejectedSeen = options.rejected.map((item) => `${item.id}: ${item.reason}`);
+			return {
+				goals: [
+					{ id: 'get-in', goal: 'Get into the app', flows: ['login'] },
+					{ id: 'get-out', goal: 'Leave the app', flows: [] },
+				],
+				drafts: options.rejected.length ? [] : [{ ...typed, needs: [] } as never],
+				covers: (options.rejected.length ? {} : { 'log-out': 'get-out' }) as Record<string, string>,
+				questions: [
+					{ id: 'timeout', topic: 'login', question: 'When does a session end?', why: 'It decides a check.' },
+				],
+				review: [],
+				summary: 'Done.',
+			};
+		},
+	});
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const url = `/api/projects/${project.id}`;
+
+	const drafted = await json(await api.request(`${url}/draft`, post({ goal: 'Leave the app safely' })));
+	expect(drafted.flow.goal).toBe('Leave the app safely');
+	expect(drafted.cost).toBe(0);
+	expect((await json(await api.request(url))).files.drafts).toEqual([]);
+
+	const job = await json(await api.request(`${url}/propose`, post({})));
+	expect(job.kind).toBe('propose');
+	expect((await ended_(api, job.id)).job.status).toBe('passed');
+	let files = (await json(await api.request(url))).files;
+	expect(files.goals).toEqual([
+		{ id: 'get-in', goal: 'Get into the app', flows: ['login'] },
+		{ id: 'get-out', goal: 'Leave the app', flows: ['log-out'] },
+	]);
+	expect(files.drafts.map((flow: { id: string }) => flow.id)).toEqual(['log-out']);
+	expect(files.questions.map((question: { id: string }) => question.id)).toEqual(['timeout']);
+
+	// a rejected draft is remembered with its reason, and told to the next proposal
+	expect((await api.request(`${url}/drafts/log-out/reject`, post({ reason: 'There is no log out yet' }))).status).toBe(
+		204,
+	);
+	await ended_(api, (await json(await api.request(`${url}/propose`, post({})))).id);
+	expect(rejectedSeen).toEqual(['log-out: There is no log out yet']);
+	files = (await json(await api.request(url))).files;
+	expect(files.drafts).toEqual([]);
+	expect(files.questions).toHaveLength(1);
+
+	// comparing with the last scan needs a scan of a git commit
+	expect((await json(await api.request(`${url}/propose`, post({ changes: true })))).code).toBe('not_a_git_repository');
 });

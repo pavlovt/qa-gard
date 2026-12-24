@@ -153,3 +153,56 @@ checks: [{ id: c, expect: something }]
 `),
 	).toThrow("The id 'a' is used twice");
 });
+
+test('a step that fails can be tried again with new words, and the run goes on', async () => {
+	const done: string[] = [];
+	const executor: Executor = {
+		name: 'literal',
+		open: async () => {},
+		act: async (step) => {
+			done.push(step.do);
+			return { ok: !step.do.includes('wrong') };
+		},
+		check: async () => ({ passed: true, evidence: 'seen' }),
+		close: async () => {},
+	};
+	const flow = parseFlow(
+		'id: f\ntitle: F\ngoal: G\nsteps:\n  - { id: a, do: the wrong thing }\n  - { id: b, do: next }\nchecks:\n  - { id: c, expect: fine }',
+	);
+	const asked: string[] = [];
+	const events: JobEventData[] = [];
+	const status = await runFlow({
+		flow,
+		executor,
+		baseUrl: 'http://x.test',
+		control: new RunControl(),
+		emit: (event) => events.push(event),
+		retry: async (step) => {
+			asked.push(step.do);
+			return { ...step, do: 'the right thing' };
+		},
+	});
+	expect(status).toBe('passed');
+	expect(asked).toEqual(['the wrong thing']);
+	expect(done).toEqual(['the wrong thing', 'the right thing', 'next']);
+	expect(events.filter((event) => event.type === 'step').map((event) => `${event.stepId} ${event.state}`)).toEqual([
+		'a started',
+		'a failed',
+		'a started',
+		'a done',
+		'b started',
+		'b done',
+	]);
+
+	// without new words the step fails the run, as it does in a run of the suite
+	expect(
+		await runFlow({
+			flow,
+			executor,
+			baseUrl: 'http://x.test',
+			control: new RunControl(),
+			emit: () => {},
+			retry: async () => null,
+		}),
+	).toBe('failed');
+});

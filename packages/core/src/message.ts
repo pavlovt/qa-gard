@@ -25,6 +25,13 @@ export const messageCodes = [
 	'explore_flow',
 	'explore_gave_up',
 	'model_said',
+	'propose_goals',
+	'propose_flagged',
+	'propose_gave_up',
+	'draft_gave_up',
+	// a try of a draft waits for a failed step to be reworded
+	'step_waiting',
+	'step_reworded',
 	// what the server answers to a request it refuses
 	'project_not_found',
 	'not_a_folder',
@@ -36,7 +43,11 @@ export const messageCodes = [
 	'job_not_running',
 	'screenshot_not_found',
 	'question_not_found',
-	'proposed_not_found',
+	'draft_not_found',
+	'flow_invalid',
+	'checks_unconfirmed',
+	'step_not_waiting',
+	'not_a_git_repository',
 	'flow_exists',
 	'no_api_key',
 ] as const;

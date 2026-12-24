@@ -5,6 +5,7 @@ import { ClaudeExecutor, type ExploreOptions, type ExploreResult, exploreApp } f
 import {
 	type Check,
 	type Executor,
+	type Flow,
 	type ExecutorContext,
 	type JobEventData,
 	message,
@@ -12,7 +13,16 @@ import {
 	type Step,
 	type TaskContext,
 } from '@qa-gard/core';
-import { type ScanOptions, type ScanResult, scanRepository } from '@qa-gard/scan';
+import {
+	type DraftOptions,
+	draftFlow,
+	type ProposeOptions,
+	type ProposeResult,
+	proposeFlows,
+	type ScanOptions,
+	type ScanResult,
+	scanRepository,
+} from '@qa-gard/scan';
 import { Injectable, inject } from 'hinojs';
 import { Env } from './env.js';
 
@@ -113,6 +123,14 @@ export class Agents {
 
 	scan(options: ScanOptions, task: TaskContext): Promise<ScanResult> {
 		return scanRepository(options, task);
+	}
+
+	draft(options: DraftOptions, task: TaskContext): Promise<Flow> {
+		return draftFlow(options, task);
+	}
+
+	propose(options: ProposeOptions, task: TaskContext): Promise<ProposeResult> {
+		return proposeFlows(options, task);
 	}
 
 	explore(options: ExploreOptions, task: TaskContext): Promise<ExploreResult> {

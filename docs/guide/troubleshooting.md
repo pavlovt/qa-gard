@@ -44,3 +44,13 @@ across scans and the question is not asked again.
 
 **The app model or the questions are not shown, with a message about a field.** The file
 was edited by hand into something that cannot be read. The message names the field.
+
+**"Add to the suite" and "Accept" are off for a draft.** One of its checks is still a
+guess. Open the draft and confirm or reword it: see
+[Where a check comes from](authoring.md#where-a-check-comes-from).
+
+**A try is paused and nothing happens.** A step could not be done, and the run waits for
+you: reword the step on the job's page, try it again as it is, or stop.
+
+**"There is nothing to compare with" on "Propose from what changed".** The repository is
+not under git, or it was scanned before it was. Scan it again.

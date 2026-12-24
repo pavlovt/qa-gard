@@ -5,7 +5,8 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { type JobEventData, RunControl, runTask } from '@qa-gard/core';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { isSecret, Refused, Repository } from './repository.js';
-import { type ScanClient, type ScanResult, scanRepository } from './scan.js';
+import type { ScanClient } from './agent.js';
+import { type ScanResult, scanRepository } from './scan.js';
 
 let root: string;
 const file = (path: string, content: string) => {

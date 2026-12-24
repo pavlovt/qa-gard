@@ -1,5 +1,5 @@
 import { parse } from 'yaml';
-import type { Fact, Question } from './model.js';
+import type { Fact, Goal, Question, Review } from './model.js';
 import { z } from 'zod';
 import type { Flow } from './flow.js';
 
@@ -9,8 +9,14 @@ export const layout = {
 	config: '.qa-gard/config.yml',
 	knowledge: '.qa-gard/knowledge',
 	model: '.qa-gard/knowledge/app.yml',
-	/** Flows a job proposed, until a person accepts or rejects each. */
-	proposed: '.qa-gard/proposed',
+	/** What the app's users are there to do, listed by a proposal job. */
+	goals: '.qa-gard/knowledge/goals.yml',
+	/** Flows that are not part of the suite yet: typed and not accepted, or proposed by a job. */
+	drafts: '.qa-gard/drafts',
+	/** Drafts that were rejected, with the reason, so that they are not proposed again. */
+	rejected: '.qa-gard/rejected.yml',
+	/** Accepted flows a change in the code may have affected. */
+	review: '.qa-gard/review.yml',
 	questions: '.qa-gard/questions.yml',
 	flows: '.qa-gard/flows',
 } as const;
@@ -67,6 +73,12 @@ export type ProjectFiles = {
 	questions: Question[];
 	/** Why the app model or the questions could not be read. */
 	modelError: string | null;
-	/** Flows a job proposed and nobody has accepted or rejected yet. */
-	proposed: Flow[];
+	/** Flows that are not part of the suite yet. */
+	drafts: Flow[];
+	/** What the app's users are there to do, each with the flows that cover it. */
+	goals: Goal[];
+	/** Accepted flows a change in the code may have affected, for a person to look at. */
+	review: Review[];
+	/** The commit the last scan read, when the repository is under git. */
+	commit: string | null;
 };

@@ -11,7 +11,8 @@ export const help = {
 	checks: { label: m.help_checks_label, text: m.help_checks_text },
 	model: { label: m.help_model_label, text: m.help_model_text },
 	questions: { label: m.help_questions_label, text: m.help_questions_text },
-	proposed: { label: m.help_proposed_label, text: m.help_proposed_text },
+	drafts: { label: m.help_drafts_label, text: m.help_drafts_text },
+	goals: { label: m.help_goals_label, text: m.help_goals_text },
 	cost: { label: m.help_cost_label, text: m.help_cost_text },
 } as const satisfies Record<string, { label: () => string; text: () => string }>;
 

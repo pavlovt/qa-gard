@@ -10,10 +10,14 @@ repository is not touched.
 
 - **Tested at** is the `baseUrl` of its [`config.yml`](configuration.md).
 - **App model** is what qa-gard knows about the app, with **Scan the repository** and
-  **Explore the running app**; **Questions** and **Proposed flows** appear when there are
-  any. See [The app model](app-model.md).
+  **Explore the running app**; **Questions** appear when there are any. See
+  [The app model](app-model.md).
+- **Goals** are what the app's users come to do, each covered by a flow or not, with
+  **Propose flows**. **Drafts** are flows that are not in the suite yet. See
+  [Writing flows in the dashboard](authoring.md).
 - **Flows** are the files in `.qa-gard/flows`, read again each time the page loads. A file
-  that cannot be read is listed with what is wrong in it. **Run** starts a job.
+  that cannot be read is listed with what is wrong in it. **New flow** and **Edit** open
+  the editor; **Run** starts a job.
 - **Latest jobs** are the last fifty, newest first, each with the executor that ran it.
 
 ## A job

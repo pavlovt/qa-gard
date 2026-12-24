@@ -36,3 +36,14 @@ and reports every check as not passed. Every job shows which executor ran it.
 
 **Evidence.** For each step and check, a note in the model's words and a screenshot of the
 page as it was left.
+
+## Draft
+
+A flow that is not part of the suite yet: one you are writing in the dashboard, or one a
+job proposed. It lives in `.qa-gard/drafts` and is never run with the suite. See
+[Writing flows in the dashboard](authoring.md).
+
+## App model
+
+What qa-gard knows about the app before it opens it, as facts with their source. See
+[The app model](app-model.md).

@@ -9,8 +9,15 @@ const answer = {
 	params: z.object({ id: z.uuid(), questionId: z.string().min(1) }),
 	body: z.object({ answer: z.string().trim().min(1).max(4000) }),
 };
-const proposed = { params: z.object({ id: z.uuid(), flowId: z.string().min(1) }) };
-const run = { params: z.object({ id: z.uuid(), flowId: z.string().min(1) }) };
+const flowId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
+const draft = { params: z.object({ id: z.uuid(), flowId }) };
+const reject = { ...draft, body: z.object({ reason: z.string().trim().max(1000).optional() }) };
+// the flow itself is checked by the schema the flow files are read with
+const saveDraft = { ...byId, body: z.object({ flow: z.unknown(), goal: z.string().optional() }) };
+const saveFlow = { ...byId, body: z.object({ flow: z.unknown(), draft: flowId.optional() }) };
+const draftGoal = { ...byId, body: z.object({ goal: z.string().trim().min(3).max(2000) }) };
+const propose = { ...byId, body: z.object({ changes: z.boolean().default(false) }) };
+const run = { params: z.object({ id: z.uuid(), flowId }) };
 
 @Controller('projects')
 export class ProjectController {
@@ -58,16 +65,58 @@ export class ProjectController {
 		this.projects.answer(this.projects.get(params.id), params.questionId, body.answer);
 	}
 
-	@Post(':id/proposed/:flowId/accept', proposed)
-	@HttpCode(204)
-	accept({ params }: Input<typeof proposed>) {
-		this.projects.accept(this.projects.get(params.id), params.flowId);
+	/** Drafts a flow from a goal, with the model. Nothing is saved: the answer goes to the editor. */
+	@Post(':id/draft', draftGoal)
+	draftFlow({ params, body, signal }: Input<typeof draftGoal>) {
+		return this.jobs.draft(params.id, body.goal, signal);
 	}
 
-	@Delete(':id/proposed/:flowId', proposed)
+	/** Proposes flows from the code, or from what changed in it since the last scan. A job. */
+	@Post(':id/propose', propose)
+	propose({ params, body }: Input<typeof propose>) {
+		return this.jobs.startPropose(params.id, body.changes);
+	}
+
+	/** Saves a draft: a flow that is not part of the suite yet. */
+	@Post(':id/drafts', saveDraft)
+	saveDraft({ params, body }: Input<typeof saveDraft>) {
+		return this.projects.writeDraft(this.projects.get(params.id), body.flow, body.goal);
+	}
+
+	/** Tries a draft against the app. A job in which a step that fails can be reworded. */
+	@Post(':id/drafts/:flowId/try', draft)
+	try({ params }: Input<typeof draft>) {
+		return this.jobs.startTry(params.id, params.flowId);
+	}
+
+	@Post(':id/drafts/:flowId/accept', draft)
+	accept({ params }: Input<typeof draft>) {
+		return this.projects.accept(this.projects.get(params.id), params.flowId);
+	}
+
+	@Post(':id/drafts/:flowId/reject', reject)
 	@HttpCode(204)
-	reject({ params }: Input<typeof proposed>) {
-		this.projects.reject(this.projects.get(params.id), params.flowId);
+	reject({ params, body }: Input<typeof reject>) {
+		this.projects.reject(this.projects.get(params.id), params.flowId, body.reason || undefined);
+	}
+
+	/** Saves a flow of the suite: a changed one, or, with `draft`, a draft that is accepted as edited. */
+	@Post(':id/flows', saveFlow)
+	saveFlow({ params, body }: Input<typeof saveFlow>) {
+		return this.projects.saveFlow(this.projects.get(params.id), body.flow, body.draft);
+	}
+
+	@Delete(':id/flows/:flowId', run)
+	@HttpCode(204)
+	deleteFlow({ params }: Input<typeof run>) {
+		this.projects.deleteFlow(this.projects.get(params.id), params.flowId);
+	}
+
+	/** The flow has been looked at after a change in the code. */
+	@Post(':id/flows/:flowId/reviewed', run)
+	@HttpCode(204)
+	reviewed({ params }: Input<typeof run>) {
+		this.projects.reviewed(this.projects.get(params.id), params.flowId);
 	}
 
 	@Post(':id/flows/:flowId/runs', run)

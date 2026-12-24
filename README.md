@@ -4,8 +4,9 @@ An agentic QA tool. You describe a user journey through your app as a *flow* (a 
 in plain words, and explicit checks), and qa-gard runs it in a real browser and reports
 pass or fail with evidence. A dashboard starts, follows, pauses, resumes and stops every job.
 
-> Status: early. Flows written by hand run in a real browser, driven by Claude, and the
-> dashboard follows them with screenshots. See [What is not built yet](#what-is-not-built-yet)
+> Status: early. A scan reads your repository into an app model, flows are written or
+> proposed in the dashboard, and they run in a real browser, driven by Claude, with
+> screenshots. See [What is not built yet](#what-is-not-built-yet)
 > and the [guides](docs/guide/README.md).
 
 ## Layout
@@ -16,7 +17,8 @@ pass or fail with evidence. A dashboard starts, follows, pauses, resumes and sto
 | `apps/server` | The API: [Hino](https://github.com/pavlovt/hino) controllers on Node, run history in SQLite through `node:sqlite`, job events as server-sent events. |
 | `apps/dashboard` | The dashboard: SvelteKit (a single-page app), [BraceML](https://github.com/pavlovt/braceml) templates, Tailwind v4, shadcn-svelte. |
 | `apps/site` | The site: home, tour, the guides of `docs/guide` with search, changelog. Static, in English and Bulgarian. |
-| `packages/browser` | The Playwright driver for Claude's browser tool, and the executor that runs a flow with it. |
+| `packages/browser` | The Playwright driver for Claude's browser tool, the executor that runs a flow with it, and the exploration of a running app. |
+| `packages/scan` | The jobs that read a repository: the scan into an app model, drafting a flow, proposing flows. Read-only, and never a secret file. |
 | `packages/measure` | `pnpm measure`: runs the flows against seeded bugs and counts false passes and false fails. |
 | `examples/sample` | A folder with a `.qa-gard` directory, to try the dashboard with. |
 | `vendor` | Hino as a packed tarball, until it is on npm. |
@@ -29,8 +31,9 @@ In each tested repository, in a `.qa-gard` folder that you commit:
 .qa-gard/
   config.yml        base URL, how to start the app, the model of each job
   flows/<id>.yml    one flow per file
-  knowledge/        the app model (not built yet)
-  questions.yml     what the scan could not find out (not built yet)
+  drafts/<id>.yml   flows that are not in the suite yet
+  knowledge/        the app model and the goals of the app's users
+  questions.yml     what the scan could not find out
 ```
 
 Outside the repositories, in the data folder (`QA_GARD_DATA`, by default `.qa-gard-data` in
@@ -76,7 +79,6 @@ pnpm --filter @qa-gard/dashboard messages   # compile the message files after ch
 
 ## What is not built yet
 
-- Scanning a repository into an app model, and the question list.
-- Creating and editing flows in the dashboard.
+- Break testing: attacking a flow with variants, and free exploration for bugs.
 - Logging in for a flow by its role, TOTP and a test inbox, and a CI hook.
 - Serving the built dashboard from the server, for one process and one port.

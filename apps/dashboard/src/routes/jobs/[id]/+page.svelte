@@ -7,6 +7,7 @@
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import Evidence from '#lib/components/Evidence.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { count, explain, money, say, status as statusName, time } from '#lib/say.js';
@@ -36,11 +37,29 @@
 	let stepEvents = $derived(events.filter((event) => event.type === 'step'));
 	let checkEvents = $derived(events.filter((event) => event.type === 'check'));
 
+	let rewordings = $derived(
+		events.flatMap((event) =>
+			event.type === 'log' && typeof event.message !== 'string' && event.message.code === 'step_reworded'
+				? [event.message.params ?? {}]
+				: [],
+		),
+	);
+	/** The step a try of a draft waits on: it could not be done, and can be reworded. */
+	let waitingOn = $derived(
+		status === 'paused' && typeof reason === 'object' && reason.code === 'step_waiting' ? String(reason.params?.step) : null,
+	);
+	let newWords = $state('');
+	$effect(() => {
+		newWords = steps.find((step) => step.id === waitingOn)?.do ?? '';
+	});
+
 	/** The latest state of each step of the flow; a step with no event has not started. */
 	let steps = $derived(
 		(data.flow?.steps ?? []).map((step) => {
 			const last = stepEvents.findLast((event) => event.stepId === step.id);
-			return { ...step, state: last?.state ?? ('waiting' as const), note: last?.note, screenshot: last?.screenshot };
+			// a try of a draft can give a step new words while it runs
+			const reworded = rewordings.findLast((params) => params.step === step.id)?.text;
+			return { ...step, ...(typeof reworded === 'string' ? { do: reworded } : {}), state: last?.state ?? ('waiting' as const), note: last?.note, screenshot: last?.screenshot };
 		}),
 	);
 	let checks = $derived(
@@ -67,7 +86,7 @@
 	let cost = $derived(totalCost(calls));
 
 	let title = $derived(
-		data.job.kind === 'scan' ? m.kind_scan() : data.job.kind === 'explore' ? m.kind_explore() : (data.flow?.title ?? data.job.flowId ?? ''),
+		data.job.kind === 'scan' ? m.kind_scan() : data.job.kind === 'explore' ? m.kind_explore() : data.job.kind === 'propose' ? m.kind_propose() : (data.flow?.title ?? data.job.flowId ?? ''),
 	);
 	let isRun = $derived(data.job.kind === 'run');
 
@@ -81,6 +100,15 @@
 		if (event.type === 'check') return `check ${event.checkId} ${event.passed ? m.check_passed() : m.check_not_passed()}`;
 		if (event.type === 'usage') return `${event.model} ${count(event.inputTokens + (event.cacheReadTokens ?? 0) + (event.cacheWriteTokens ?? 0))} + ${count(event.outputTokens)}`;
 		return say(event.message);
+	}
+
+	async function reword(stepId: string) {
+		error = '';
+		try {
+			await api().jobs.reword(data.job.id, stepId, newWords);
+		} catch (e) {
+			error = explain(e);
+		}
 	}
 
 	async function control(action: 'pause' | 'resume' | 'stop') {
@@ -103,10 +131,15 @@
 		div class="flex items-center gap-3" {
 			h1 class="text-2xl font-semibold tracking-tight" '{title}'
 			StatusBadge status={status} kind={data.job.kind}
+			if data.job.draft {
+				Badge variant=outline '{m.try_of_draft()}'
+			}
 		}
 		if !isFinal(status) {
 			div class="flex gap-2" {
-				if status == 'paused' {
+				if waitingOn {
+					Button variant=outline onclick={() => control('resume')} '{m.try_step_again()}'
+				} else if status == 'paused' {
 					Button onclick={() => control('resume')} '{m.resume()}'
 				} else {
 					Button variant=outline onclick={() => control('pause')} '{m.pause()}'
@@ -120,6 +153,11 @@
 	}
 	if error {
 		p role=alert class="mt-2 text-sm text-destructive" '{error}'
+	}
+	if isRun && data.editable && data.job.flowId {
+		p class="mt-2 text-sm" {
+			a href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: data.job.flowId })} class="underline underline-offset-4" '{data.job.draft ? m.edit_draft() : m.edit_flow()}'
+		}
 	}
 	if data.job.executor == 'demo' {
 		p class="mt-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground" '{m.demo_job()}'
@@ -137,7 +175,7 @@
 			each steps as step (step.id) {
 				li class="flex gap-3 px-4 py-3" {
 					span class={['w-4 text-center', step.state == 'failed' && 'text-destructive']} aria-hidden=true '{marks[step.state]}'
-					div {
+					div class="min-w-0 flex-1" {
 						p '{step.do}'
 						p class="text-sm text-muted-foreground" {
 							span class="sr-only" '{stateNames[step.state]()}. '
@@ -145,6 +183,16 @@
 						}
 						if step.screenshot {
 							Evidence jobId={data.job.id} file={step.screenshot} alt={m.shot_after_step()}
+						}
+						if waitingOn == step.id {
+							form onsubmit={(event) => { event.preventDefault(); reword(step.id); }} class="mt-3 grid gap-2 rounded-md border border-dashed p-3" {
+								label for=new-words class="text-sm font-medium" '{m.reword_label()}'
+								p class="text-sm text-muted-foreground" '{m.reword_hint()}'
+								textarea id=new-words bind:value={newWords} rows=2 required class="rounded-md border bg-background px-3 py-2 text-sm"
+								div {
+									Button type=submit size=sm '{m.reword_go()}'
+								}
+							}
 						}
 					}
 				}

@@ -1,4 +1,4 @@
-import type { Job, JobEvent, Project, ProjectFiles } from '@qa-gard/core';
+import type { Flow, Job, JobEvent, Project, ProjectFiles } from '@qa-gard/core';
 
 import { ApiError } from '#lib/say.js';
 
@@ -34,14 +34,29 @@ export const api = (fetcher: Fetch = fetch) => ({
 		explore: (id: string) => call<Job>(fetcher, `/projects/${id}/explore`, post()),
 		answer: (id: string, questionId: string, answer: string) =>
 			call<void>(fetcher, `/projects/${id}/questions/${questionId}/answer`, post({ answer })),
-		accept: (id: string, flowId: string) => call<void>(fetcher, `/projects/${id}/proposed/${flowId}/accept`, post()),
-		reject: (id: string, flowId: string) =>
-			call<void>(fetcher, `/projects/${id}/proposed/${flowId}`, { method: 'DELETE' }),
+		/** Asks the model for a draft of a flow for a goal. Nothing is saved. */
+		draft: (id: string, goal: string) =>
+			call<{ flow: Flow; cost: number | null }>(fetcher, `/projects/${id}/draft`, post({ goal })),
+		propose: (id: string, changes: boolean) => call<Job>(fetcher, `/projects/${id}/propose`, post({ changes })),
+		saveDraft: (id: string, flow: unknown, goal?: string) =>
+			call<Flow>(fetcher, `/projects/${id}/drafts`, post({ flow, goal })),
+		try: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/drafts/${flowId}/try`, post()),
+		accept: (id: string, flowId: string) => call<Flow>(fetcher, `/projects/${id}/drafts/${flowId}/accept`, post()),
+		reject: (id: string, flowId: string, reason?: string) =>
+			call<void>(fetcher, `/projects/${id}/drafts/${flowId}/reject`, post({ reason })),
+		/** Saves a flow of the suite; with `draft`, the draft of that id is accepted as edited. */
+		saveFlow: (id: string, flow: unknown, draft?: string) =>
+			call<Flow>(fetcher, `/projects/${id}/flows`, post({ flow, draft })),
+		deleteFlow: (id: string, flowId: string) =>
+			call<void>(fetcher, `/projects/${id}/flows/${flowId}`, { method: 'DELETE' }),
+		reviewed: (id: string, flowId: string) => call<void>(fetcher, `/projects/${id}/flows/${flowId}/reviewed`, post()),
 		run: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/flows/${flowId}/runs`, post()),
 	},
 	jobs: {
 		get: (id: string) => call<JobDetails>(fetcher, `/jobs/${id}`),
 		pause: (id: string) => call<void>(fetcher, `/jobs/${id}/pause`, post()),
+		reword: (id: string, stepId: string, text: string) =>
+			call<void>(fetcher, `/jobs/${id}/steps/${stepId}`, post({ do: text })),
 		resume: (id: string) => call<void>(fetcher, `/jobs/${id}/resume`, post()),
 		stop: (id: string) => call<void>(fetcher, `/jobs/${id}/stop`, post()),
 	},

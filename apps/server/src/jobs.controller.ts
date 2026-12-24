@@ -9,6 +9,10 @@ import { notFound } from './problems.js';
 const byId = { params: z.object({ id: z.uuid() }) };
 // a screenshot's name is made by the executor: digits, letters and hyphens, so it cannot leave the job's folder
 const artifact = { params: z.object({ id: z.uuid(), file: z.string().regex(/^[a-z0-9][a-z0-9-]*\.jpg$/) }) };
+const reword = {
+	params: z.object({ id: z.uuid(), stepId: z.string().min(1) }),
+	body: z.object({ do: z.string().trim().min(1).max(2000) }),
+};
 const follow = { ...byId, query: z.object({ after: z.coerce.number().int().min(0).default(0) }) };
 
 @Controller('jobs')
@@ -60,6 +64,13 @@ export class JobController {
 	@HttpCode(204)
 	resume({ params }: Input<typeof byId>) {
 		this.jobs.resume(params.id);
+	}
+
+	/** New words for the step a try of a draft is waiting on. The try goes on with them. */
+	@Post(':id/steps/:stepId', reword)
+	@HttpCode(204)
+	reword({ params, body }: Input<typeof reword>) {
+		this.jobs.reword(params.id, params.stepId, body.do);
 	}
 
 	@Post(':id/stop', byId)

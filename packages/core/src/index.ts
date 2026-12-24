@@ -1,5 +1,5 @@
 export type { CheckResult, Executor, ExecutorContext, StepResult } from './executor.js';
-export { Check, Flow, parseFlow, Step, writeFlow } from './flow.js';
+export { Check, checkFlow, Flow, guesses, parseFlow, Step, writeFlow } from './flow.js';
 export type { Job, JobEvent, JobEventData, JobKind, JobStatus } from './job.js';
 export { finalStatuses, isFinal } from './job.js';
 export type { Project, ProjectFiles } from './project.js';

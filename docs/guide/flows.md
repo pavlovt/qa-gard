@@ -1,7 +1,8 @@
 # Flows
 
 A flow is a YAML file in `.qa-gard/flows`. Its file name is up to you; its `id` is what
-qa-gard calls it.
+qa-gard calls it. You can write the file by hand or in the dashboard's editor: see
+[Writing flows in the dashboard](authoring.md).
 
 ```yaml flow
 id: no-duplicates
@@ -32,6 +33,10 @@ checks:
 | `checks` | yes, at least one | Each has an `id` and an `expect`. |
 
 The `id` of a step or a check is unique within its list.
+
+A check may also have a `source`, and in a draft `guess: true`; a draft may have a `why`.
+A model writes these when it drafts a flow: see
+[Where a check comes from](authoring.md#where-a-check-comes-from).
 
 `role` and `needs` are recorded and told to the model, but qa-gard does not act on them
 yet: it does not log in for you or create data. Until it does, make logging in a step.

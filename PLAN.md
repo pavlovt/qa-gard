@@ -332,7 +332,9 @@ of the project it is measured on.
    app from `start` before exploring.
 5. Flow authoring in the dashboard, then generated flows (see
    [Generated flows](#generated-flows)): authoring first, because drafts are reviewed in
-   its editor. Proposals from a code difference come last in this step.
+   its editor. Proposals from a code difference come last in this step. Done: the editor,
+   drafts, try with rewording, `draftFlow` and `proposeFlows` in `packages/scan`, goals,
+   guesses, proposals from a difference, `docs/guide/authoring.md`.
 6. Break testing 1–4: `never` invariants and generic oracles, refused steps, the strategy
    catalogue, variant generation, fault injection, the coverage matrix.
 7. Break testing 5: free exploration.

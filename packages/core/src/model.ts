@@ -25,7 +25,14 @@ export const Fact = z.object({
 export type Fact = z.infer<typeof Fact>;
 
 /** `.qa-gard/knowledge/app.yml`: the app model. */
-export const AppModel = z.object({ facts: z.array(Fact).default([]) });
+export const AppModel = z.object({
+	/** The commit the scan read, when the repository is under git. */
+	commit: z
+		.string()
+		.regex(/^[0-9a-f]{7,40}$/)
+		.optional(),
+	facts: z.array(Fact).default([]),
+});
 export type AppModel = z.infer<typeof AppModel>;
 
 /** Something the scan could not find out, for a person to answer. */
@@ -42,6 +49,30 @@ export type Question = z.infer<typeof Question>;
 /** `.qa-gard/questions.yml`. */
 export const Questions = z.object({ questions: z.array(Question).default([]) });
 export type Questions = z.infer<typeof Questions>;
+
+/** Something a user of the app is there to do, whatever the pages are: "get a refund for an order". */
+export const Goal = z.object({
+	id: Id,
+	goal: z.string().min(1),
+	role: z.string().min(1).optional(),
+	/** The flows and drafts that cover it. A goal is covered when one of them is an accepted flow. */
+	flows: z.array(Id).default([]),
+});
+export type Goal = z.infer<typeof Goal>;
+/** `.qa-gard/knowledge/goals.yml`. */
+export const Goals = z.object({ goals: z.array(Goal).default([]) });
+
+/** A draft somebody rejected. It is kept so that it is not proposed again. */
+export const Rejected = z.object({ id: Id, title: z.string(), goal: z.string(), reason: z.string().min(1).optional() });
+export type Rejected = z.infer<typeof Rejected>;
+/** `.qa-gard/rejected.yml`. */
+export const RejectedList = z.object({ rejected: z.array(Rejected).default([]) });
+
+/** An accepted flow that a change in the code may have affected. qa-gard never edits it: a person looks. */
+export const Review = z.object({ flow: Id, why: z.string().min(1) });
+export type Review = z.infer<typeof Review>;
+/** `.qa-gard/review.yml`. */
+export const ReviewList = z.object({ review: z.array(Review).default([]) });
 
 function unique<T extends { id: string }>(items: T[], what: string) {
 	const seen = new Set<string>();
@@ -168,3 +199,7 @@ export async function runTask(
 		return end('error', message('unexpected', { detail: error instanceof Error ? error.message : String(error) }));
 	}
 }
+
+/** Data as the text of a `.qa-gard` file, and back. */
+export const toYaml = (data: unknown) => stringify(data, { lineWidth: 100 });
+export const fromYaml = (text: string): unknown => parse(text) ?? {};

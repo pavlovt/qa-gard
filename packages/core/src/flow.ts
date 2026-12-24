@@ -8,7 +8,17 @@ export const Step = z.object({ id, do: z.string().min(1) });
 export type Step = z.infer<typeof Step>;
 
 /** One thing that must be true at the end: "the order page shows an order number". */
-export const Check = z.object({ id, expect: z.string().min(1) });
+export const Check = z.object({
+	id,
+	expect: z.string().min(1),
+	/** In a draft: where the expectation comes from, such as `file:docs/orders.md` or `answer:refund-rule`. */
+	source: z.string().min(1).optional(),
+	/**
+	 * In a draft: only the implementation stands behind this check, so it may be describing a
+	 * bug as the rule. A person confirms or rewords it before the flow is accepted.
+	 */
+	guess: z.literal(true).optional(),
+});
 export type Check = z.infer<typeof Check>;
 
 /**
@@ -26,12 +36,19 @@ export const Flow = z.object({
 	needs: z.array(z.string().min(1)).default([]),
 	steps: z.array(Step).min(1),
 	checks: z.array(Check).min(1),
+	/** In a draft a model proposed: why this flow is worth having. */
+	why: z.string().min(1).optional(),
 });
 export type Flow = z.infer<typeof Flow>;
 
 /** Reads a flow file. Throws a `ZodError` or a YAML error that says what is wrong. */
 export function parseFlow(text: string): Flow {
-	const flow = Flow.parse(parse(text));
+	return checkFlow(parse(text));
+}
+
+/** A flow from data that did not come from a file, such as what the dashboard's editor sends. */
+export function checkFlow(data: unknown): Flow {
+	const flow = Flow.parse(data);
 	for (const list of [flow.steps, flow.checks]) {
 		const seen = new Set<string>();
 		for (const item of list) {
@@ -47,3 +64,6 @@ export function writeFlow(flow: Flow): string {
 	const { needs, ...rest } = flow;
 	return stringify({ ...rest, ...(needs.length ? { needs } : {}) }, { lineWidth: 100 });
 }
+
+/** The checks of a flow that are still guesses. A flow with any cannot join the suite. */
+export const guesses = (flow: Flow) => flow.checks.filter((check) => check.guess);

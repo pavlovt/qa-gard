@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0
+
+- **The flow editor.** *New flow*, and *Edit* on a flow, open an editor for the goal, the
+  steps and the checks. *Draft with the model* writes the steps and checks from a goal.
+- **Drafts.** A flow that is not in the suite yet lives in `.qa-gard/drafts`: tried,
+  edited, then added to the suite or rejected. A rejected draft is remembered with its
+  reason and not proposed again.
+- **Try it.** A try of a draft waits when a step cannot be done, with the browser as it
+  is, for the step to be reworded.
+- **Proposed flows.** *Propose flows* lists the goals of the app's users and drafts flows
+  for the most important ones that no flow covers. *Propose from what changed* looks at
+  the code changed since the last scan and marks the flows it may have affected.
+- **Guesses.** A check a model wrote from the implementation alone is marked as a guess,
+  and the flow cannot join the suite until it is confirmed or reworded.
+- A job keeps a copy of the flow it ran, so its page stays readable after the flow changes.
+- Changed: flows proposed by an exploration are drafts now, in `.qa-gard/drafts` instead
+  of `.qa-gard/proposed`. Move the files of that folder if you have any.
+- New guide: [Writing flows in the dashboard](docs/guide/authoring.md).
+
 ## 0.5.0
 
 - **The app model.** *Scan the repository* on a project's page starts a job in which a

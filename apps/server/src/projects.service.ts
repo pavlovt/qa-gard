@@ -1,20 +1,17 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	renameSync,
-	statSync,
-	unlinkSync,
-	writeFileSync,
-} from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { ExploreResult } from '@qa-gard/browser';
 import {
 	answerQuestion,
+	checkFlow,
+	fromYaml,
+	toYaml,
 	type Fact,
 	type Flow,
+	Goals,
+	guesses,
 	layout,
 	mergeScan,
 	type Project,
@@ -24,11 +21,14 @@ import {
 	parseProjectConfig,
 	parseQuestions,
 	type Question,
+	type Rejected,
+	RejectedList,
+	ReviewList,
 	writeAppModel,
 	writeFlow,
 	writeQuestions,
 } from '@qa-gard/core';
-import type { ScanResult } from '@qa-gard/scan';
+import type { ProposeResult, ScanResult } from '@qa-gard/scan';
 import { Injectable, inject } from 'hinojs';
 import { Database } from './db.js';
 import { badRequest, conflict, notFound } from './problems.js';
@@ -36,8 +36,36 @@ import { badRequest, conflict, notFound } from './problems.js';
 type Row = { id: string; name: string; path: string; created_at: string };
 const fromRow = (row: Row): Project => ({ id: row.id, name: row.name, path: row.path, createdAt: row.created_at });
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const isYaml = (file: string) => /\.ya?ml$/.test(file);
 
-/** The repositories qa-gard tests, each registered by its path on this machine. */
+/** A YAML file of the project as data, or undefined when there is none. */
+const read = (project: Project, file: string): unknown => {
+	const path = join(project.path, file);
+	return existsSync(path) ? fromYaml(readFileSync(path, 'utf8')) : undefined;
+};
+
+function write(project: Project, file: string, content: string) {
+	const path = join(project.path, file);
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, content);
+}
+
+/** The flows in a folder, each with the name of its file. */
+function flowsIn(dir: string, errors?: { file: string; error: string }[], prefix = '') {
+	const found: { file: string; flow: Flow }[] = [];
+	if (!existsSync(dir)) return found;
+	for (const file of readdirSync(dir).sort()) {
+		if (!isYaml(file)) continue;
+		try {
+			found.push({ file, flow: parseFlow(readFileSync(join(dir, file), 'utf8')) });
+		} catch (error) {
+			errors?.push({ file: prefix + file, error: message(error) });
+		}
+	}
+	return found;
+}
+
+/** The repositories qa-gard tests, each registered by its path on this machine, and their `.qa-gard` files. */
 @Injectable()
 export class ProjectService {
 	private sql = inject(Database).sql;
@@ -88,7 +116,10 @@ export class ProjectService {
 			facts: [],
 			questions: [],
 			modelError: null,
-			proposed: [],
+			drafts: [],
+			goals: [],
+			review: [],
+			commit: null,
 		};
 		const configPath = join(project.path, layout.config);
 		if (existsSync(configPath)) {
@@ -98,44 +129,72 @@ export class ProjectService {
 				files.configError = message(error);
 			}
 		}
-		const flowsDir = join(project.path, layout.flows);
-		if (existsSync(flowsDir)) {
-			for (const file of readdirSync(flowsDir).sort()) {
-				if (!/\.ya?ml$/.test(file)) continue;
-				try {
-					files.flows.push(parseFlow(readFileSync(join(flowsDir, file), 'utf8')));
-				} catch (error) {
-					files.flowErrors.push({ file, error: message(error) });
-				}
-			}
-		}
+		files.flows = flowsIn(join(project.path, layout.flows), files.flowErrors).map((found) => found.flow);
+		files.drafts = flowsIn(join(project.path, layout.drafts), files.flowErrors, 'drafts/').map((found) => found.flow);
 		try {
 			const modelPath = join(project.path, layout.model);
-			if (existsSync(modelPath)) files.facts = parseAppModel(readFileSync(modelPath, 'utf8')).facts;
+			if (existsSync(modelPath)) {
+				const model = parseAppModel(readFileSync(modelPath, 'utf8'));
+				files.facts = model.facts;
+				files.commit = model.commit ?? null;
+			}
 			const questionsPath = join(project.path, layout.questions);
 			if (existsSync(questionsPath)) files.questions = parseQuestions(readFileSync(questionsPath, 'utf8')).questions;
+			files.goals = Goals.parse(read(project, layout.goals) ?? {}).goals;
+			// a flow that was deleted since needs no second look
+			const ids = new Set(files.flows.map((flow) => flow.id));
+			files.review = ReviewList.parse(read(project, layout.review) ?? {}).review.filter((item) => ids.has(item.flow));
 		} catch (error) {
 			files.modelError = message(error);
-		}
-		const proposedDir = join(project.path, layout.proposed);
-		if (existsSync(proposedDir)) {
-			for (const file of readdirSync(proposedDir).sort()) {
-				if (!/\.ya?ml$/.test(file)) continue;
-				try {
-					files.proposed.push(parseFlow(readFileSync(join(proposedDir, file), 'utf8')));
-				} catch (error) {
-					files.flowErrors.push({ file: `proposed/${file}`, error: message(error) });
-				}
-			}
 		}
 		return files;
 	}
 
+	rejected(project: Project): Rejected[] {
+		try {
+			return RejectedList.parse(read(project, layout.rejected) ?? {}).rejected;
+		} catch {
+			return [];
+		}
+	}
+
+	/** The commit the repository is at, or null when it is not under git. */
+	commit(project: Project): string | null {
+		try {
+			return execFileSync('git', ['rev-parse', 'HEAD'], {
+				cwd: project.path,
+				encoding: 'utf8',
+				stdio: ['ignore', 'pipe', 'ignore'],
+			}).trim();
+		} catch {
+			return null;
+		}
+	}
+
+	/** The files that changed since the last scan, as lines of `git diff --name-status`, uncommitted changes included. */
+	changes(project: Project): string {
+		const since = this.files(project).commit;
+		if (!since || !this.commit(project)) {
+			throw badRequest('not_a_git_repository', `${project.name} has no scan of a git commit to compare with`, {
+				project: project.name,
+			});
+		}
+		try {
+			return execFileSync('git', ['diff', '--name-status', since, '--', '.', `:(exclude)${layout.dir}`], {
+				cwd: project.path,
+				encoding: 'utf8',
+				stdio: ['ignore', 'pipe', 'ignore'],
+			}).trim();
+		} catch (error) {
+			throw badRequest('not_a_git_repository', message(error), { project: project.name });
+		}
+	}
+
 	/** Writes the app model and the questions into the repository's `.qa-gard` folder. */
-	private saveModel(project: Project, state: { facts: Fact[]; questions: Question[] }) {
-		mkdirSync(join(project.path, layout.knowledge), { recursive: true });
-		writeFileSync(join(project.path, layout.model), writeAppModel({ facts: state.facts }));
-		writeFileSync(join(project.path, layout.questions), writeQuestions({ questions: state.questions }));
+	private saveModel(project: Project, state: { facts: Fact[]; questions: Question[]; commit?: string | null }) {
+		const commit = state.commit === undefined ? this.files(project).commit : state.commit;
+		write(project, layout.model, writeAppModel({ ...(commit ? { commit } : {}), facts: state.facts }));
+		write(project, layout.questions, writeQuestions({ questions: state.questions }));
 	}
 
 	/**
@@ -144,13 +203,12 @@ export class ProjectService {
 	 */
 	saveScan(project: Project, scan: ScanResult) {
 		const old = this.files(project);
-		this.saveModel(project, mergeScan(old, scan));
-		const configPath = join(project.path, layout.config);
-		if (!existsSync(configPath) && scan.baseUrl) {
+		this.saveModel(project, { ...mergeScan(old, scan), commit: this.commit(project) });
+		if (!existsSync(join(project.path, layout.config)) && scan.baseUrl) {
 			const start = scan.start
 				? `# The scan found this command to start the app: ${scan.start.replace(/\s+/g, ' ')}\n`
 				: '';
-			writeFileSync(configPath, `# Written by the scan. Check the address.\n${start}baseUrl: ${scan.baseUrl}\n`);
+			write(project, layout.config, `# Written by the scan. Check the address.\n${start}baseUrl: ${scan.baseUrl}\n`);
 		}
 	}
 
@@ -164,7 +222,7 @@ export class ProjectService {
 
 	/**
 	 * Keeps what an exploration saw. A fact with the id of an earlier one replaces it, except
-	 * what a person answered: that is only theirs to change. Its flows wait to be accepted.
+	 * what a person answered: that is only theirs to change. Its flows become drafts.
 	 */
 	saveExploration(project: Project, found: ExploreResult) {
 		const old = this.files(project);
@@ -175,46 +233,153 @@ export class ProjectService {
 			facts: [...old.facts.filter((fact) => !replaced.has(fact.id)), ...seen],
 			questions: old.questions,
 		});
-		if (found.flows.length) mkdirSync(join(project.path, layout.proposed), { recursive: true });
-		for (const flow of found.flows) this.writeProposed(project, flow);
+		for (const flow of found.flows) this.writeDraft(project, flow);
 	}
 
-	writeProposed(project: Project, flow: Flow) {
-		mkdirSync(join(project.path, layout.proposed), { recursive: true });
-		writeFileSync(join(project.path, layout.proposed, `${flow.id}.yml`), writeFlow(flow));
-	}
-
-	/** The file of a proposed flow, whose id is checked against the flows that are there. */
-	private proposedFile(project: Project, flowId: string) {
-		const flow = this.files(project).proposed.find((f) => f.id === flowId);
-		const dir = join(project.path, layout.proposed);
-		const file = flow && readdirSync(dir).find((name) => /\.ya?ml$/.test(name) && safeId(dir, name) === flowId);
-		if (!file)
-			throw notFound('proposed_not_found', `${project.name} has no proposed flow '${flowId}'`, { flow: flowId });
-		return join(dir, file);
-	}
-
-	/** A proposed flow becomes a flow of the project. */
-	accept(project: Project, flowId: string) {
-		const from = this.proposedFile(project, flowId);
-		if (this.files(project).flows.some((flow) => flow.id === flowId)) {
-			throw conflict('flow_exists', `${project.name} already has a flow '${flowId}'`, { flow: flowId });
+	/**
+	 * Keeps what a proposal job found: its drafts, the goals with the drafts that cover them,
+	 * new questions, and the accepted flows to look at again.
+	 */
+	saveProposal(project: Project, found: ProposeResult, fromChanges: boolean) {
+		const old = this.files(project);
+		for (const flow of found.drafts) this.writeDraft(project, flow);
+		if (found.goals.length) {
+			const goals = found.goals.map((goal) => ({
+				...goal,
+				flows: [...goal.flows, ...Object.keys(found.covers).filter((draft) => found.covers[draft] === goal.id)],
+			}));
+			write(project, layout.goals, toYaml({ goals }));
 		}
-		mkdirSync(join(project.path, layout.flows), { recursive: true });
-		renameSync(from, join(project.path, layout.flows, `${flowId}.yml`));
+		const known = new Set(old.questions.map((question) => question.id));
+		const asked = found.questions.filter((question) => !known.has(question.id));
+		if (asked.length) this.saveModel(project, { facts: old.facts, questions: [...old.questions, ...asked] });
+		if (fromChanges) {
+			write(project, layout.review, toYaml({ review: found.review }));
+			// the change has been looked at: the next comparison starts from here
+			this.saveModel(project, { ...this.files(project), commit: this.commit(project) });
+		}
 	}
 
-	/** A proposed flow is thrown away. */
-	reject(project: Project, flowId: string) {
-		unlinkSync(this.proposedFile(project, flowId));
+	/** The flow has been looked at after a change. */
+	reviewed(project: Project, flowId: string) {
+		const review = this.files(project).review.filter((item) => item.flow !== flowId);
+		write(project, layout.review, toYaml({ review }));
 	}
-}
 
-/** The id of the flow in a file, or null when the file cannot be read as a flow. */
-function safeId(dir: string, name: string) {
-	try {
-		return parseFlow(readFileSync(join(dir, name), 'utf8')).id;
-	} catch {
-		return null;
+	private flowFile(project: Project, folder: string, flowId: string) {
+		const dir = join(project.path, folder);
+		const found = flowsIn(dir).find((item) => item.flow.id === flowId);
+		return found ? join(dir, found.file) : null;
+	}
+
+	/** What the editor sent, as a flow, or a refusal that says what is wrong with it. */
+	private valid(data: unknown): Flow {
+		try {
+			return checkFlow(data);
+		} catch (error) {
+			const issues = (error as { issues?: { path: PropertyKey[]; message: string }[] }).issues;
+			const detail = issues
+				? issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')
+				: message(error);
+			throw badRequest('flow_invalid', detail, { detail });
+		}
+	}
+
+	/** Records that a flow covers a goal. */
+	private cover(project: Project, goalId: string | undefined, flowId: string) {
+		if (!goalId) return;
+		const goals = this.files(project).goals.map((goal) =>
+			goal.id === goalId && !goal.flows.includes(flowId) ? { ...goal, flows: [...goal.flows, flowId] } : goal,
+		);
+		write(project, layout.goals, toYaml({ goals }));
+	}
+
+	/** Writes a draft: a flow that is not part of the suite yet. */
+	writeDraft(project: Project, data: unknown, goalId?: string): Flow {
+		const flow = this.valid(data);
+		if (this.flowFile(project, layout.flows, flow.id)) {
+			throw conflict('flow_exists', `${project.name} already has a flow '${flow.id}'`, { flow: flow.id });
+		}
+		const file = this.flowFile(project, layout.drafts, flow.id) ?? join(project.path, layout.drafts, `${flow.id}.yml`);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, writeFlow(flow));
+		this.cover(project, goalId, flow.id);
+		return flow;
+	}
+
+	/** Changes one step of a draft, as a try of it reworded it. */
+	rewordDraft(project: Project, flowId: string, stepId: string, text: string) {
+		const draft = this.files(project).drafts.find((flow) => flow.id === flowId);
+		if (!draft) return;
+		this.writeDraft(project, {
+			...draft,
+			steps: draft.steps.map((step) => (step.id === stepId ? { ...step, do: text } : step)),
+		});
+	}
+
+	/**
+	 * Writes a flow of the suite: a changed one, or a draft that is accepted (`draft` names it,
+	 * and its file is removed). A flow with a check that is still a guess is refused.
+	 */
+	saveFlow(project: Project, data: unknown, draft?: string): Flow {
+		const flow = this.valid(data);
+		if (guesses(flow).length) {
+			throw badRequest(
+				'checks_unconfirmed',
+				`Confirm or reword the checks that are guesses: ${guesses(flow)
+					.map((check) => check.id)
+					.join(', ')}`,
+				{
+					checks: guesses(flow)
+						.map((check) => check.id)
+						.join(', '),
+				},
+			);
+		}
+		const existing = this.flowFile(project, layout.flows, flow.id);
+		if (draft && existing)
+			throw conflict('flow_exists', `${project.name} already has a flow '${flow.id}'`, { flow: flow.id });
+		const draftFile = draft ? this.flowFile(project, layout.drafts, draft) : null;
+		if (draft && !draftFile)
+			throw notFound('draft_not_found', `${project.name} has no draft '${draft}'`, { flow: draft });
+		// the reason a model gave for proposing it has done its work
+		const { why: _why, ...kept } = flow;
+		const file = existing ?? join(project.path, layout.flows, `${flow.id}.yml`);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, writeFlow(kept));
+		if (draftFile) unlinkSync(draftFile);
+		return kept;
+	}
+
+	/** A draft joins the suite as it is. */
+	accept(project: Project, draftId: string) {
+		const draft = this.files(project).drafts.find((flow) => flow.id === draftId);
+		if (!draft) throw notFound('draft_not_found', `${project.name} has no draft '${draftId}'`, { flow: draftId });
+		return this.saveFlow(project, draft, draftId);
+	}
+
+	/** A draft is thrown away, and remembered so that it is not proposed again. */
+	reject(project: Project, draftId: string, reason?: string) {
+		const file = this.flowFile(project, layout.drafts, draftId);
+		const draft = this.files(project).drafts.find((flow) => flow.id === draftId);
+		if (!file || !draft)
+			throw notFound('draft_not_found', `${project.name} has no draft '${draftId}'`, { flow: draftId });
+		const rejected = [
+			...this.rejected(project).filter((item) => item.id !== draftId),
+			{ id: draft.id, title: draft.title, goal: draft.goal, ...(reason ? { reason } : {}) },
+		];
+		write(project, layout.rejected, toYaml({ rejected }));
+		unlinkSync(file);
+	}
+
+	/** Removes a flow from the suite. Its run history stays. */
+	deleteFlow(project: Project, flowId: string) {
+		const file = this.flowFile(project, layout.flows, flowId);
+		if (!file)
+			throw notFound('flow_not_found', `${project.name} has no flow '${flowId}'`, {
+				project: project.name,
+				flow: flowId,
+			});
+		unlinkSync(file);
 	}
 }

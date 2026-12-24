@@ -19,7 +19,9 @@ create table if not exists jobs (
 	status text not null,
 	executor text not null,
 	created_at text not null,
-	finished_at text
+	finished_at text,
+	flow text,
+	draft integer not null default 0
 );
 create index if not exists jobs_project on jobs(project_id, created_at);
 create table if not exists job_events (
@@ -42,6 +44,12 @@ export class Database implements OnApplicationShutdown {
 		this.sql = new DatabaseSync(dir === ':memory:' ? dir : join(dir, 'qa-gard.db'));
 		this.sql.exec('pragma foreign_keys = on; pragma journal_mode = wal;');
 		this.sql.exec(schema);
+		// a database made before 0.6.0 has no copy of the flow with its jobs
+		const columns = (this.sql.prepare('pragma table_info(jobs)').all() as { name: string }[]).map(
+			(column) => column.name,
+		);
+		if (!columns.includes('flow')) this.sql.exec('alter table jobs add column flow text');
+		if (!columns.includes('draft')) this.sql.exec('alter table jobs add column draft integer not null default 0');
 	}
 
 	onApplicationShutdown() {

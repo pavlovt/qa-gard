@@ -1,6 +1,6 @@
-import type { Executor } from './executor.js';
+import type { Executor, StepResult } from './executor.js';
 import { CodedError, type Message, message } from './message.js';
-import type { Flow } from './flow.js';
+import type { Flow, Step } from './flow.js';
 import type { JobEventData, JobStatus } from './job.js';
 
 /** Thrown inside a run when it is stopped. */
@@ -59,6 +59,11 @@ export type RunOptions = {
 	baseUrl: string;
 	control: RunControl;
 	emit: (event: JobEventData) => void;
+	/**
+	 * Asked when a step could not be done: the step to try in its place (the same one, or a
+	 * reworded one), or null to end the run as failed. Without it a failed step ends the run.
+	 */
+	retry?: (step: Step, result: StepResult) => Promise<Step | null>;
 };
 
 /**
@@ -68,7 +73,7 @@ export type RunOptions = {
  * - A step that cannot be done ends the run as `failed`, and no check is evaluated.
  * - Otherwise all checks are evaluated, and the run passes only if every one does.
  */
-export async function runFlow({ flow, executor, baseUrl, control, emit }: RunOptions): Promise<JobStatus> {
+export async function runFlow({ flow, executor, baseUrl, control, emit, retry }: RunOptions): Promise<JobStatus> {
 	const end = (status: JobStatus, reason?: Message) => {
 		emit({ type: 'status', status, ...(reason ? { reason } : {}) });
 		return status;
@@ -98,13 +103,19 @@ export async function runFlow({ flow, executor, baseUrl, control, emit }: RunOpt
 		emit({ type: 'status', status: 'running' });
 		await unlessStopped(executor.open({ baseUrl, signal: control.signal, ...(flow.role ? { role: flow.role } : {}) }));
 
-		for (const step of flow.steps) {
-			await pausable();
-			emit({ type: 'step', stepId: step.id, state: 'started' });
-			const result = await unlessStopped(executor.act(step));
-			const { ok, ...rest } = result;
-			emit({ type: 'step', stepId: step.id, state: ok ? 'done' : 'failed', ...rest });
-			if (!ok) return end('failed', message('step_not_done', { step: step.id }));
+		for (const planned of flow.steps) {
+			let step = planned;
+			for (;;) {
+				await pausable();
+				emit({ type: 'step', stepId: step.id, state: 'started' });
+				const result = await unlessStopped(executor.act(step));
+				const { ok, ...rest } = result;
+				emit({ type: 'step', stepId: step.id, state: ok ? 'done' : 'failed', ...rest });
+				if (ok) break;
+				const again = retry ? await unlessStopped(retry(step, result)) : null;
+				if (!again) return end('failed', message('step_not_done', { step: step.id }));
+				step = again;
+			}
 		}
 
 		let passed = true;
