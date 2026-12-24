@@ -308,7 +308,7 @@
 	}
 
 	if data.files.config?.login?.roles.length {
-		Accounts projectId={data.project.id}
+		Accounts projectId={data.project.id} inbox={Boolean(data.files.config.login.inbox)}
 	}
 
 	h2 class="mt-10 text-lg font-semibold" '{m.latest_jobs()}'

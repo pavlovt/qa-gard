@@ -26,7 +26,7 @@ import type {
 	BetaBrowserWaitInput,
 } from '@anthropic-ai/sdk/resources/beta';
 import type { BrowserContext, ElementHandle, Page } from 'playwright';
-import { elementOf, pageText, snapshot } from './page-script.js';
+import { elementOf, hideChangedFields, pageText, rememberFields, snapshot } from './page-script.js';
 
 /** The one tab the driver has. Opening more is not offered to the model. */
 const TAB = 'tab-1';
@@ -112,6 +112,7 @@ export type PlaywrightBrowserOptions = {
 export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 	#page: Page;
 	#changes: StateChange[] = [];
+	#hosts: readonly string[];
 	#onScreenshot: ((jpeg: Buffer) => void) | undefined;
 
 	private constructor(page: Page, options: PlaywrightBrowserOptions) {
@@ -128,6 +129,7 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 			}),
 		});
 		this.#page = page;
+		this.#hosts = options.allowedHosts;
 		this.#onScreenshot = options.onScreenshot;
 	}
 
@@ -168,6 +170,23 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 
 	get page() {
 		return this.#page;
+	}
+
+	/** Whether an address is a page of the tested app. */
+	allows(url: string) {
+		return isAllowedUrl(url, this.#hosts);
+	}
+
+	/**
+	 * Types a secret into the field that has the focus. The fields it lands in are remembered,
+	 * and read to the model as dots: a code may go into six boxes, a digit in each, where no
+	 * search for the code would find it.
+	 */
+	async typeSecret(secret: string) {
+		await this.#page.evaluate(rememberFields);
+		await this.#page.keyboard.type(secret);
+		// the last character may have submitted the form, and the page with the fields is gone then
+		await this.#page.evaluate(hideChangedFields).catch(() => {});
 	}
 
 	/** A screenshot of the viewport, as evidence; not shown to the model. */

@@ -16,6 +16,7 @@ import { PlaywrightBrowser, VIEWPORT } from './driver.js';
 import { Environment } from './environment.js';
 import { logIn } from './login.js';
 import { testerSystem } from './prompt.js';
+import { redactInput } from './redact.js';
 
 export type ClaudeExecutorOptions = {
 	/** The model that drives the browser, and the one that judges the checks. */
@@ -213,7 +214,8 @@ export class ClaudeExecutor implements Executor {
 	}
 
 	async oracles() {
-		return (await this.#environment?.oracles()) ?? [];
+		// what they saw names addresses, and that of a sign-in link is a secret
+		return this.#clean((await this.#environment?.oracles()) ?? []);
 	}
 
 	async close() {
@@ -222,6 +224,11 @@ export class ClaudeExecutor implements Executor {
 		// not awaited first: a stop must not wait for a call the model is in the middle of
 		void browser?.close().catch(() => {});
 		await chromiumBrowser?.close().catch(() => {});
+	}
+
+	/** Without the secrets of the login: for what goes into an event. */
+	#clean<T>(value: T): T {
+		return this.#redact ? redactInput(value, this.#redact) : value;
 	}
 
 	/**
@@ -237,7 +244,7 @@ export class ClaudeExecutor implements Executor {
 			system: testerSystem(this.#baseUrl, this.#options.language ?? 'en', this.#options.knowledge ?? []),
 			task,
 			tools: [report],
-			onTool: (_name, input) => ({ done: input }),
+			onTool: (_name, input) => ({ done: this.#clean(input) }),
 			nudge: `Go on, and call ${report.name} when you are done.`,
 			maxTurns: this.#options.maxTurns ?? 25,
 			signal: this.#signal,

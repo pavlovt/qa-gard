@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Usage } from '@qa-gard/core';
 import type { PlaywrightBrowser } from './driver.js';
+import { redactInput } from './redact.js';
 
 type Message = Anthropic.Beta.BetaMessageParam;
 type ToolUse = Anthropic.Beta.BetaToolUseBlock;
@@ -55,7 +56,12 @@ function redacted(result: ToolResult, redact: (text: string) => string): ToolRes
 			part.type === 'text'
 				? { ...part, text: redact(part.text) }
 				: part.type === 'browser_state'
-					? { ...part, tabs: part.tabs.map((tab) => ({ ...tab, title: redact(tab.title), url: redact(tab.url) })) }
+					? {
+							...part,
+							tabs: part.tabs.map((tab) => ({ ...tab, title: redact(tab.title), url: redact(tab.url) })),
+							// a dialog of the app may say what was typed
+							...(part.state_changes ? { state_changes: redactInput(part.state_changes, redact) } : {}),
+						}
 					: part,
 		),
 	};

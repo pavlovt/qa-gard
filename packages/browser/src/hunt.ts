@@ -16,7 +16,8 @@ import { chromium } from 'playwright';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { PlaywrightBrowser, VIEWPORT } from './driver.js';
 import { Environment } from './environment.js';
-import { logIn, redactInput } from './login.js';
+import { logIn } from './login.js';
+import { redactInput } from './redact.js';
 
 export type HuntOptions = {
 	baseUrl: string;

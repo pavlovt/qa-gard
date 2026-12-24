@@ -121,8 +121,11 @@ export const api = (fetcher: Fetch = fetch) => ({
 		breaks: (id: string, flowId: string) => call<BreakTable>(fetcher, `/projects/${id}/flows/${flowId}/breaks`),
 		writeBreaks: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks`, post()),
 		accounts: (id: string) => call<AccountInfo[]>(fetcher, `/projects/${id}/accounts`),
-		saveAccount: (id: string, role: string, account: { username: string; password?: string; totp?: string }) =>
-			call<AccountInfo[]>(fetcher, `/projects/${id}/accounts/${role}`, { ...post(account), method: 'PUT' }),
+		saveAccount: (
+			id: string,
+			role: string,
+			account: { username: string; password?: string; totp?: string; email?: string },
+		) => call<AccountInfo[]>(fetcher, `/projects/${id}/accounts/${role}`, { ...post(account), method: 'PUT' }),
 		removeAccount: (id: string, role: string) =>
 			call<void>(fetcher, `/projects/${id}/accounts/${role}`, { method: 'DELETE' }),
 		hunt: (id: string, flowId: string, turns: number) =>

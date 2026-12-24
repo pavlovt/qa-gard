@@ -27,6 +27,7 @@ import {
 	type Usage,
 } from '@qa-gard/core';
 import { AppPool, type AppStart, appStart } from '@qa-gard/core/app';
+import { inboxes } from '@qa-gard/core/inbox';
 import { Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
 import { Database } from './db.js';
 import { AccountService } from './accounts.service.js';
@@ -72,9 +73,15 @@ type Live = {
 	waiting?: { step: Step; go: (next: Step) => void };
 };
 
-/** The app a run has to start: none for the demo executor, which opens no browser. */
-const browserApp = (executor: Executor, config: ProjectConfig, project: Project) =>
-	executor.name === 'demo' ? null : appStart(config, project.path);
+/** What must be up while a job uses the app in a browser: the app itself, and the inbox it sends its mail to. */
+type Needs = { app: AppStart | null; inbox: number | null };
+const needsOf = (config: ProjectConfig, project: Project): Needs => ({
+	app: appStart(config, project.path),
+	inbox: config.login?.inbox?.port ?? null,
+});
+/** What a run needs: nothing for the demo executor, which opens no browser. */
+const runNeeds = (executor: Executor, config: ProjectConfig, project: Project) =>
+	executor.name === 'demo' ? null : needsOf(config, project);
 
 /**
  * Starts jobs, records what happens in them, and lets a client follow and control one.
@@ -151,7 +158,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
-				app: browserApp(executor, config, project),
+				needs: runNeeds(executor, config, project),
 				work: (control) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login }),
 			};
 		});
@@ -174,7 +181,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
-				app: browserApp(executor, config, project),
+				needs: runNeeds(executor, config, project),
 				work: (control) =>
 					runFlow({
 						flow,
@@ -272,7 +279,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const login = this.accounts.login(project, config, flow.role);
 		return this.start('hunt', projectId, { flow }, (_id, emit) => ({
 			executor: config.models.steps,
-			app: appStart(config, project.path),
+			needs: needsOf(config, project),
 			work: (control) =>
 				runTask(control, emit, async (task) => {
 					const found = await this.agents.hunt(
@@ -325,7 +332,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
-				app: browserApp(executor, config, project),
+				needs: runNeeds(executor, config, project),
 				work: (control) =>
 					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults, login }),
 			};
@@ -480,7 +487,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const roles = loginRoles(config);
 		return this.start('explore', projectId, {}, (_id, emit) => ({
 			executor: config.models.steps,
-			app: appStart(config, project.path),
+			needs: needsOf(config, project),
 			work: (control) =>
 				runTask(control, emit, async (task) => {
 					if (roles.length && !safe) {
@@ -531,7 +538,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			id: string,
 			emit: (event: JobEventData) => void,
 			live: Live,
-		) => { executor: string; app?: AppStart | null; work: (control: RunControl) => Promise<JobStatus> },
+		) => { executor: string; needs?: Needs | null; work: (control: RunControl) => Promise<JobStatus> },
 	): Job {
 		const id = randomUUID();
 		const control = new RunControl();
@@ -540,7 +547,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			for (const wake of live.listeners) wake();
 		};
 		const live: Live = { control, seq: 0, listeners: new Set(), done: Promise.resolve(), emit };
-		const { executor, app, work } = begin(id, emit, live);
+		const { executor, needs, work } = begin(id, emit, live);
 		const job: Job = {
 			id,
 			kind,
@@ -572,31 +579,43 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			);
 
 		this.live.set(job.id, live);
-		live.done = (app ? this.withApp(app, control, emit, () => work(control)) : work(control)).finally(() => {
+		live.done = (needs ? this.withNeeds(needs, control, emit, () => work(control)) : work(control)).finally(() => {
 			this.live.delete(job.id);
 			for (const wake of live.listeners) wake();
 		});
 		return job;
 	}
 
-	/** Does the work with the app up: starts it when nothing answers, and lets go of it afterwards. */
-	private async withApp(
-		app: AppStart,
+	/**
+	 * Does the work with the app up: starts it when nothing answers, and lets go of it
+	 * afterwards. The inbox comes first, and stays for the whole job: an app may look for its
+	 * mail server when it starts, and may send mail at any step.
+	 */
+	private async withNeeds(
+		{ app, inbox }: Needs,
 		control: RunControl,
 		emit: (event: JobEventData) => void,
 		work: () => Promise<JobStatus>,
 	): Promise<JobStatus> {
-		let release: () => Promise<void>;
+		const held: (() => Promise<void>)[] = [];
+		const release = async () => {
+			for (const free of held.splice(0).reverse()) await free();
+		};
 		try {
-			release = await this.apps.use(app, {
-				signal: control.signal,
-				onStarting: () => {
-					emit({ type: 'status', status: 'running' });
-					emit({ type: 'log', message: message('app_starting', { command: app.command }) });
-				},
-				onReady: () => emit({ type: 'log', message: message('app_ready', { url: app.url }) }),
-			});
+			if (inbox) held.push(await inboxes.hold(inbox, control.signal));
+			if (app) {
+				const free = await this.apps.use(app, {
+					signal: control.signal,
+					onStarting: () => {
+						emit({ type: 'status', status: 'running' });
+						emit({ type: 'log', message: message('app_starting', { command: app.command }) });
+					},
+					onReady: () => emit({ type: 'log', message: message('app_ready', { url: app.url }) }),
+				});
+				held.push(free);
+			}
 		} catch (error) {
+			await release();
 			const status = control.stopped ? 'stopped' : 'error';
 			const reason =
 				error instanceof CodedError

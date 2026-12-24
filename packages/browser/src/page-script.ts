@@ -21,6 +21,7 @@ export function snapshot(options: SnapshotOptions): string {
 	const holder = window as unknown as { __qaGard?: Store };
 	holder.__qaGard ??= { next: 1, byRef: new Map(), byElement: new WeakMap() };
 	const store = holder.__qaGard;
+	const hidden = (window as unknown as { __qaGardHidden?: WeakMap<Element, string> }).__qaGardHidden;
 
 	const refOf = (element: Element) => {
 		let ref = store.byElement.get(element);
@@ -163,10 +164,9 @@ export function snapshot(options: SnapshotOptions): string {
 			if (role === 'heading') parts.push(`level=${element.tagName.slice(1)}`);
 			if (role === 'link') parts.push(`href=${JSON.stringify(clean(element.getAttribute('href'), 200))}`);
 			if (role === 'textbox' || role === 'combobox' || role === 'slider') {
-				// a password is never shown, only whether there is one
-				parts.push(
-					`value=${JSON.stringify(field.type === 'password' ? (field.value ? '•••' : '') : clean(field.value))}`,
-				);
+				// a password is never shown, only whether there is one; nor is a code that was typed for the model
+				const secret = field.type === 'password' || hidden?.get(element) === field.value;
+				parts.push(`value=${JSON.stringify(secret ? (field.value ? '•••' : '') : clean(field.value))}`);
 			}
 			if (role === 'checkbox' || role === 'radio') parts.push(field.checked ? 'checked' : 'unchecked');
 			if (role === 'option' && (element as HTMLOptionElement).selected) parts.push('selected');
@@ -197,6 +197,29 @@ export function elementOf(ref: string): Element | null {
 	const store = (window as unknown as { __qaGard?: { byRef: Map<string, WeakRef<Element>> } }).__qaGard;
 	const element = store?.byRef.get(ref)?.deref();
 	return element?.isConnected ? element : null;
+}
+
+/** Notes what is in every field, before a secret is typed. */
+export function rememberFields(): void {
+	(window as unknown as { __qaGardBefore?: Map<Element, string> }).__qaGardBefore = new Map(
+		[...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].map((field) => [
+			field,
+			field.value,
+		]),
+	);
+}
+
+/** Hides what is now in the fields that changed since `rememberFields`, for as long as it stays in them. */
+export function hideChangedFields(): void {
+	const holder = window as unknown as {
+		__qaGardBefore?: Map<Element, string>;
+		__qaGardHidden?: WeakMap<Element, string>;
+	};
+	holder.__qaGardHidden ??= new WeakMap();
+	for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
+		if (field.value !== (holder.__qaGardBefore?.get(field) ?? '')) holder.__qaGardHidden.set(field, field.value);
+	}
+	delete holder.__qaGardBefore;
 }
 
 /** The visible text of the page: the main content when there is one, else the whole body. */

@@ -13,7 +13,7 @@ pass or fail with evidence. A dashboard starts, follows, pauses, resumes and sto
 
 | Path | What |
 |---|---|
-| `packages/core` | The flow and config formats (Zod), the `Executor` interface, and `runFlow`: the step loop with pause, resume and stop. No server or browser code; `@qa-gard/core/app` (Node only) starts the tested app. |
+| `packages/core` | The flow and config formats (Zod), the `Executor` interface, and `runFlow`: the step loop with pause, resume and stop. No server or browser code; `@qa-gard/core/app` (Node only) starts the tested app, and `@qa-gard/core/inbox` (Node only) takes its mail. |
 | `apps/server` | The API: [Hino](https://github.com/pavlovt/hino) controllers on Node, run history in SQLite through `node:sqlite`, job events as server-sent events. |
 | `apps/dashboard` | The dashboard: SvelteKit (a single-page app), [BraceML](https://github.com/pavlovt/braceml) templates, Tailwind v4, shadcn-svelte. |
 | `apps/site` | The site: home, tour, the guides of `docs/guide` with search, changelog. Static, in English, with a language switch for the languages to come. |
@@ -91,4 +91,4 @@ pnpm --filter @qa-gard/dashboard messages   # compile the message files after ch
 
 ## What is not built yet
 
-- A test inbox for codes sent by e-mail.
+- Logging in to a tested app with a code by SMS, a passkey or an outside sign-in provider.

@@ -31,6 +31,7 @@ create table if not exists accounts (
 	username text not null,
 	password text not null,
 	totp text,
+	email text,
 	primary key (project_id, role)
 );
 create table if not exists job_events (
@@ -53,13 +54,15 @@ export class Database implements OnApplicationShutdown {
 		this.sql = new DatabaseSync(dir === ':memory:' ? dir : join(dir, 'qa-gard.db'));
 		this.sql.exec('pragma foreign_keys = on; pragma journal_mode = wal;');
 		this.sql.exec(schema);
+		const columnsOf = (table: 'jobs' | 'accounts') =>
+			(this.sql.prepare(`pragma table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
 		// a database made before 0.6.0 has no copy of the flow with its jobs
-		const columns = (this.sql.prepare('pragma table_info(jobs)').all() as { name: string }[]).map(
-			(column) => column.name,
-		);
+		const columns = columnsOf('jobs');
 		if (!columns.includes('flow')) this.sql.exec('alter table jobs add column flow text');
 		if (!columns.includes('variant_id')) this.sql.exec('alter table jobs add column variant_id text');
 		if (!columns.includes('draft')) this.sql.exec('alter table jobs add column draft integer not null default 0');
+		// ... and one made before 0.11.0 has no address with its accounts
+		if (!columnsOf('accounts').includes('email')) this.sql.exec('alter table accounts add column email text');
 	}
 
 	onApplicationShutdown() {

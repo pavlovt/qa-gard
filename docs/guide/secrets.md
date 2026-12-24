@@ -4,6 +4,7 @@
 
 - Your Claude API key.
 - The passwords of test accounts in the tested app, and their TOTP secrets.
+- The codes and sign-in links the app sends those accounts by e-mail.
 
 ## Where each one goes
 
@@ -11,6 +12,7 @@
 |---|---|---|
 | Claude API key | The `ANTHROPIC_API_KEY` environment variable, or `apps/server/.env` (git ignores it) | In `.qa-gard`, in a flow, in the dashboard |
 | Test accounts: user name, password, TOTP secret | **Test accounts** on the project's page (kept in the server's data folder), or `QA_GARD_ACCOUNT_<ROLE>_…` in the environment | In `.qa-gard/config.yml` or a flow file, which are committed |
+| Codes and links by e-mail | The memory of the [test inbox](login.md#codes-and-links-by-e-mail), during one login | On disk, in an event, a flow or a report |
 
 ## Test accounts
 
@@ -20,10 +22,11 @@ first step with the account you gave that role. See [Logging in](login.md) for h
 - Use accounts made for testing, in a test copy of the app, with data nobody would miss.
   Never your own account, and never a password that works anywhere else.
 - The password and the TOTP secret are not given to the model. They are typed into the
-  page for it, and removed from the page text it reads afterwards.
+  page for it, and removed from the page text it reads afterwards. The same goes for a code
+  or a link that came by e-mail.
 - They are not written to a flow, an event, a note or a report.
-- A saved account is not sent back to the dashboard. The form shows whether there is a
-  password and a TOTP secret, not what they are.
+- A saved account is not sent back to the dashboard. The form shows the user name and the
+  e-mail address, and whether there is a password and a TOTP secret, not what they are.
 
 ### Where saved accounts are
 

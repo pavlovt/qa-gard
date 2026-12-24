@@ -1,5 +1,14 @@
 import { expect, test } from 'vitest';
-import { loginFor, parseProjectConfig, seenAt, seenBy } from './index.js';
+import {
+	Account,
+	accountFromEnv,
+	accountProblem,
+	loginFor,
+	parseProjectConfig,
+	seenAt,
+	seenBy,
+	takeOut,
+} from './index.js';
 
 const config = parseProjectConfig('baseUrl: http://x.test\nlogin:\n  roles: [staff]');
 
@@ -18,6 +27,34 @@ test('the secrets of an account are taken out of a text in every spelling an app
 	expect(login.redact('Key: jbsw y3dp ehpk 3pxp.')).toBe('Key: •••.');
 	expect(login.redact('JBSWY3DPEHPK3PXP')).toBe('•••');
 	expect(login.redact('Nothing of it here')).toBe('Nothing of it here');
+});
+
+test('an account can do without a password only with a test inbox and an address to write to', () => {
+	const inbox = parseProjectConfig('baseUrl: http://x.test\nlogin:\n  roles: [staff]\n  inbox: { port: 4425 }');
+	expect(accountProblem(config, 'staff', { username: 'sam@x.test' })).toBe('account_no_password');
+	expect(loginFor(config, 'staff', { username: 'sam@x.test' })).toBeNull();
+	expect(accountProblem(inbox, 'staff', { username: 'sam' })).toBe('account_no_password');
+	expect(accountProblem(inbox, 'staff', null)).toBe('account_missing');
+	expect(accountProblem(inbox, 'visitor', null)).toBeNull();
+	expect(accountProblem(inbox, 'staff', { username: 'sam@x.test' })).toBeNull();
+
+	const login = loginFor(inbox, 'staff', { username: 'sam@x.test' });
+	expect(login).toMatchObject({ hasPassword: false, inbox: { port: 4425, address: 'sam@x.test' } });
+	expect(login?.redact('Nothing to take out')).toBe('Nothing to take out');
+	expect(loginFor(inbox, 'staff', { username: 'sam', email: 'sam@x.test' })?.inbox?.address).toBe('sam@x.test');
+	// with a password and no address it logs in as before, without the inbox
+	expect(loginFor(inbox, 'staff', { username: 'sam', password: 'p' })).not.toHaveProperty('inbox');
+	expect(loginFor(config, 'staff', { username: 'sam@x.test', password: 'p' })).not.toHaveProperty('inbox');
+
+	const env = { QA_GARD_ACCOUNT_STAFF_USERNAME: 'sam', QA_GARD_ACCOUNT_STAFF_EMAIL: 'sam@x.test' };
+	expect(accountFromEnv('staff', env)).toEqual({ username: 'sam', email: 'sam@x.test' });
+	expect(accountFromEnv('staff', { QA_GARD_ACCOUNT_STAFF_PASSWORD: 'p' })).toBeNull();
+	expect(Account.safeParse({ username: 'sam', email: 'sam at x' }).success).toBe(false);
+	expect(() => parseProjectConfig('baseUrl: http://x.test\nlogin:\n  inbox: { port: 0 }')).toThrow();
+});
+
+test('nothing to take out takes nothing out', () => {
+	expect(takeOut('a text', ['', 'missing'])).toBe('a text');
 });
 
 test('the source of a fact from the running app says who saw it', () => {

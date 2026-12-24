@@ -1,6 +1,7 @@
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Executor, Job, JobEvent } from '@qa-gard/core';
@@ -615,8 +616,8 @@ test('a test account is kept by the server, never given back, and logs a run in'
 		});
 
 	expect(await json(await api.request(accounts))).toEqual([
-		{ role: 'admin', username: null, hasPassword: false, hasTotp: false, source: 'none' },
-		{ role: 'editor', username: null, hasPassword: false, hasTotp: false, source: 'none' },
+		{ role: 'admin', username: null, email: null, hasPassword: false, hasTotp: false, source: 'none' },
+		{ role: 'editor', username: null, email: null, hasPassword: false, hasTotp: false, source: 'none' },
 	]);
 	// a flow of a role that logs in is not run without its account
 	const refused = await api.request(`/api/projects/${project.id}/flows/login/runs`, post());
@@ -628,6 +629,7 @@ test('a test account is kept by the server, never given back, and logs a run in'
 	expect(JSON.parse(text)[0]).toEqual({
 		role: 'admin',
 		username: 'root',
+		email: null,
 		hasPassword: true,
 		hasTotp: true,
 		source: 'stored',
@@ -671,6 +673,7 @@ test('a test account is kept by the server, never given back, and logs a run in'
 		expect((await json(await api.request(accounts)))[1]).toEqual({
 			role: 'editor',
 			username: 'ed',
+			email: null,
 			hasPassword: true,
 			hasTotp: false,
 			source: 'environment',
@@ -683,6 +686,91 @@ test('a test account is kept by the server, never given back, and logs a run in'
 	expect((await api.request(`${accounts}/admin`, { method: 'DELETE' })).status).toBe(204);
 	expect((await api.request(`${accounts}/admin`, { method: 'DELETE' })).status).toBe(404);
 	expect((await json(await api.request(accounts)))[0].source).toBe('none');
+});
+
+test('with a test inbox an account needs no password, and the inbox listens for as long as the job', async () => {
+	const port = await new Promise<number>((resolve) => {
+		const server = createServer().listen(0, '127.0.0.1', () => {
+			const { port } = server.address() as AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+	const listens = () =>
+		new Promise<boolean>((resolve) => {
+			const socket = connect(port, '127.0.0.1');
+			socket.once('connect', () => resolve(true)).once('error', () => resolve(false));
+			socket.once('connect', () => socket.destroy());
+		});
+	const given: unknown[] = [];
+	const listening: boolean[] = [];
+	const executor: Executor = {
+		name: 'table',
+		open: async ({ login }) => {
+			given.push([login?.username, login?.hasPassword, login?.inbox]);
+		},
+		// the app may send mail at any step, not only while someone logs in
+		act: async () => {
+			listening.push(await listens());
+			return { ok: true };
+		},
+		check: async () => ({ passed: true, evidence: 'seen' }),
+		close: async () => {},
+	};
+	const dir = repository();
+	const config = (inbox: string) =>
+		writeFileSync(
+			join(dir, '.qa-gard', 'config.yml'),
+			`baseUrl: http://localhost:4000\nlogin:\n  roles: [staff]\n${inbox}`,
+		);
+	config(`  inbox: { port: ${port} }\n`);
+	const flow = join(dir, '.qa-gard', 'flows', 'login.yml');
+	writeFileSync(flow, `${readFileSync(flow, 'utf8')}\nrole: staff\n`);
+	const api = await app(executor);
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const save = (body: unknown) =>
+		api.request(`/api/projects/${project.id}/accounts/staff`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+	const run = () => api.request(`/api/projects/${project.id}/flows/login/runs`, post());
+
+	// without a password there has to be an address for the app to write to
+	expect(await json(await save({ username: 'staff' }))).toMatchObject({
+		code: 'account_invalid',
+		params: { field: 'email' },
+	});
+	expect((await json(await save({ username: 'staff', email: 'not one' }))).params).toEqual({ field: 'email' });
+	expect(await json(await save({ username: 'staff', email: 'staff@example.test' }))).toEqual([
+		{
+			role: 'staff',
+			username: 'staff',
+			email: 'staff@example.test',
+			hasPassword: false,
+			hasTotp: false,
+			source: 'stored',
+		},
+	]);
+	const done = await ended_(api, (await json(await run())).id);
+	expect(done.job.status).toBe('passed');
+	expect(given).toEqual([['staff', false, { port, address: 'staff@example.test' }]]);
+	expect(listening).toEqual([true, true]);
+	expect(await listens()).toBe(false);
+
+	// another program has the port: the job ends with a reason, and the app is not touched
+	const taken = createServer().listen(port, '127.0.0.1');
+	await once(taken, 'listening');
+	const refused = await ended_(api, (await json(await run())).id);
+	expect(refused.job.status).toBe('error');
+	expect(refused.events.at(-1)).toMatchObject({ reason: { code: 'inbox_port_in_use', params: { port } } });
+	expect(given).toHaveLength(1);
+	await new Promise((resolve) => taken.close(resolve));
+
+	// the inbox is gone from the config: the account cannot log in any more, and a new one like it is refused
+	config('');
+	expect(await json(await run())).toMatchObject({ code: 'account_no_password', params: { role: 'staff' } });
+	expect((await json(await save({ username: 'staff' }))).params).toEqual({ field: 'password' });
+	await api.close();
 });
 
 test('an exploration is given the accounts of the roles that log in, in a test environment only', async () => {

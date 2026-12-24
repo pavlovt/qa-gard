@@ -18,6 +18,11 @@
   exploration costs more with every role. Free exploration around a flow with such a role is
   now logged in too, and is refused when the account is missing. The password and the TOTP
   secret are now also taken out of the page's title and address, in runs as well.
+- **Test inbox.** With `login.inbox.port` in `config.yml`, qa-gard is the mail server of the
+  tested app, on that port of this machine, and logs in with the one-time code or the
+  sign-in link the app sends by e-mail. The model never reads the mail. A test account may then
+  have no password, and has an e-mail address when its user name is not one
+  (`QA_GARD_ACCOUNT_<ROLE>_EMAIL`). See [Logging in](docs/guide/login.md#codes-and-links-by-e-mail).
 
 ## 0.10.0
 

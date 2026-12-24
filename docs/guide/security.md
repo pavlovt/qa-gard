@@ -75,6 +75,18 @@ credential files), dependencies or anything outside the repository; the full lis
 recognised, and would be sent: keep secrets out of code. The scan cannot write, run a
 command or open a network connection.
 
+## The test inbox
+
+With `login.inbox` in `config.yml`, qa-gard takes the mail of the tested app on a port of
+`127.0.0.1` while a job uses the app. Nobody has to prove who they are there, and nothing is
+encrypted: only programs on this machine can reach it, and any of them can put a mail in it.
+What a mail can do is small. A code from it is typed into the page, and a link is opened only
+on the host of `baseUrl`. The model never reads the mail.
+
+Mail is never sent on, and never written to disk. It is kept in memory only while a login
+waits for mail to that address, and what goes to any other address is thrown away on
+arrival. Do not point an app with real users at it: their mail would be lost.
+
 ## Pages can lie to the model
 
 The model is told that page content is data and not instructions, but a page of the tested
@@ -85,7 +97,8 @@ leave the app, upload a file or run a script.
 
 Your API key and the test accounts of the tested app are never in the repository. Test
 accounts are kept in the server's data folder or the environment; their passwords and
-TOTP secrets are typed into the page for the model and never given to it as text, and are
-taken out of what it reads and of the facts and flows it writes. A screenshot is a picture
+TOTP secrets, and the codes and links the app sends them by e-mail, are typed or opened for the
+model and never given to it as text, and are taken out of what it reads and of the facts and
+flows it writes. A screenshot is a picture
 and is not changed: an app that shows a password in plain sight shows it to the model. See
 [Secrets](secrets.md) and [Logging in](login.md).

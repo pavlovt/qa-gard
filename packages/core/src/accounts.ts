@@ -9,7 +9,8 @@ import { base32, totp, totpRemaining } from './totp.js';
  */
 export const Account = z.object({
 	username: z.string().min(1),
-	password: z.string().min(1),
+	/** Left out when the account logs in with a code or a link sent by e-mail, which takes a test inbox. */
+	password: z.string().min(1).optional(),
 	/** The base32 secret of the account's authenticator, when it logs in with a one-time code. */
 	totp: z
 		.string()
@@ -22,13 +23,23 @@ export const Account = z.object({
 				return false;
 			}
 		}, 'The TOTP secret is not base32'),
+	/** Where the app sends this account's mail, when the user name is not that address. */
+	email: z
+		.string()
+		.regex(/^[^\s@<>]+@[^\s@<>]+$/, 'Not an e-mail address')
+		.optional(),
 });
 export type Account = z.infer<typeof Account>;
+
+/** The address the app sends this account's mail to, or null when it is not known. */
+const addressOf = (account: Account) => account.email ?? (account.username.includes('@') ? account.username : null);
 
 /** What may be said about an account: never its password or its TOTP secret. */
 export type AccountInfo = {
 	role: string;
 	username: string | null;
+	/** Where its mail goes, when that is not the user name. */
+	email: string | null;
 	hasPassword: boolean;
 	hasTotp: boolean;
 	/** `stored`: saved from the dashboard. `environment`: read from the server's environment. `none`: missing. */
@@ -43,16 +54,26 @@ export const accountVariables = (role: string) => ({
 	username: `QA_GARD_ACCOUNT_${roleKey(role)}_USERNAME`,
 	password: `QA_GARD_ACCOUNT_${roleKey(role)}_PASSWORD`,
 	totp: `QA_GARD_ACCOUNT_${roleKey(role)}_TOTP`,
+	email: `QA_GARD_ACCOUNT_${roleKey(role)}_EMAIL`,
 });
 
-/** The account of a role as the environment gives it, or null when the user name or the password is missing. */
+/**
+ * The account of a role as the environment gives it, or null when there is no user name.
+ * Whether it can do without a password is for `accountProblem` to say, which knows the config.
+ */
 export function accountFromEnv(role: string, env: Record<string, string | undefined>): Account | null {
 	const names = accountVariables(role);
 	const username = env[names.username];
 	const password = env[names.password];
-	if (!username || !password) return null;
+	if (!username) return null;
 	const secret = env[names.totp];
-	return { username, password, ...(secret ? { totp: secret } : {}) };
+	const email = env[names.email];
+	return {
+		username,
+		...(password ? { password } : {}),
+		...(secret ? { totp: secret } : {}),
+		...(email ? { email } : {}),
+	};
 }
 
 export type SecretName = 'password' | 'totp';
@@ -68,29 +89,40 @@ export type Login = {
 	/** What is particular about logging in to this app, from `config.yml`. */
 	hint?: string;
 	username: string;
+	/** False for an account that logs in with what the app sends by e-mail. */
+	hasPassword: boolean;
 	hasTotp: boolean;
+	/** The test inbox and the address the app sends this account's mail to, when the config has one. */
+	inbox?: { port: number; address: string };
 	/** The secret to type now. For `totp` it is the code of this moment. */
 	secret: (name: SecretName) => Promise<string>;
 	/** Takes the password and the TOTP secret out of a text, for everything a model reads or writes while logged in. */
 	redact: (text: string) => string;
 };
 
-/** Takes the secrets of an account out of a text, in every spelling an app is likely to show them in. */
-function redactor(account: Account) {
-	const { password } = account;
-	const spellings = [
-		password,
+/** Takes secrets out of a text, in every spelling an app is likely to show them in. */
+export function takeOut(text: string, secrets: readonly string[]): string {
+	const spellings = secrets.flatMap((secret) => [
+		secret,
 		// in an address: as a script writes it, and as a form does
-		encodeURIComponent(password),
-		new URLSearchParams({ p: password }).toString().slice(2),
+		encodeURIComponent(secret),
+		new URLSearchParams({ p: secret }).toString().slice(2),
 		// between quotes, as the page is read to the model
-		JSON.stringify(password).slice(1, -1),
-	].sort((a, b) => b.length - a.length);
+		JSON.stringify(secret).slice(1, -1),
+	]);
+	return [...new Set(spellings)]
+		.filter(Boolean)
+		.sort((a, b) => b.length - a.length)
+		.reduce((rest, spelling) => rest.split(spelling).join('•••'), text);
+}
+
+/** Takes the password and the TOTP secret of an account out of a text. */
+function redactor({ password, totp }: Account) {
 	// an app shows the key in groups, and in either case: "jbsw y3dp"
-	const key = account.totp?.replace(/[^a-z2-7]/gi, '');
+	const key = totp?.replace(/[^a-z2-7]/gi, '');
 	const grouped = key ? new RegExp([...key].join('[\\s-]*'), 'gi') : null;
 	return (text: string) => {
-		const clean = spellings.reduce((rest, spelling) => rest.split(spelling).join('•••'), text);
+		const clean = password ? takeOut(text, [password]) : text;
 		return grouped ? clean.replace(grouped, '•••') : clean;
 	};
 }
@@ -99,19 +131,40 @@ function redactor(account: Account) {
 export const loginRoles = (config: ProjectConfig) => config.login?.roles ?? [];
 
 /**
+ * Why a run with this role cannot log in, or null when it can or does not have to. An
+ * account without a password needs a test inbox, and an address for the app to write to.
+ */
+export function accountProblem(
+	config: ProjectConfig,
+	role: string | undefined,
+	account: Account | null,
+): 'account_missing' | 'account_no_password' | null {
+	if (!role || !config.login?.roles.includes(role)) return null;
+	if (!account) return 'account_missing';
+	return account.password || (config.login.inbox && addressOf(account)) ? null : 'account_no_password';
+}
+
+/**
  * The login of a run with this role, or null when the role is not one the config logs in
- * for (a visitor, or a role qa-gard only tells the model about).
+ * for (a visitor, or a role qa-gard only tells the model about), or its account cannot log in.
  */
 export function loginFor(config: ProjectConfig, role: string | undefined, account: Account | null): Login | null {
-	if (!role || !account || !config.login?.roles.includes(role)) return null;
+	if (!role || !account || !config.login?.roles.includes(role) || accountProblem(config, role, account)) return null;
+	const { url, hint, inbox } = config.login;
+	const address = addressOf(account);
 	return {
 		role,
-		url: config.login.url,
-		...(config.login.hint ? { hint: config.login.hint } : {}),
+		url,
+		...(hint ? { hint } : {}),
 		username: account.username,
+		hasPassword: Boolean(account.password),
 		hasTotp: Boolean(account.totp),
+		...(inbox && address ? { inbox: { port: inbox.port, address } } : {}),
 		secret: async (name) => {
-			if (name === 'password') return account.password;
+			if (name === 'password') {
+				if (!account.password) throw new Error('This account has no password');
+				return account.password;
+			}
 			if (!account.totp) throw new Error('This account has no TOTP secret');
 			// a code about to expire could be refused by the time it is submitted: wait for the next one
 			const left = totpRemaining();
@@ -121,7 +174,3 @@ export function loginFor(config: ProjectConfig, role: string | undefined, accoun
 		redact: redactor(account),
 	};
 }
-
-/** Whether a run with this role needs an account that is not there. */
-export const needsAccount = (config: ProjectConfig, role: string | undefined, account: Account | null) =>
-	Boolean(role && config.login?.roles.includes(role) && !account);

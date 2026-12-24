@@ -6,3 +6,6 @@ baseUrl: http://localhost:4401
 login:
   url: /login
   roles: [staff]
+  # For `node examples/login/app.mjs --mail 4425`, which logs in with a code by e-mail:
+  # inbox:
+  #   port: 4425

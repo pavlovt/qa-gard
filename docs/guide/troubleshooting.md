@@ -91,6 +91,38 @@ one-time code: check that the TOTP secret is the base32 key of that account, and
 clock of this machine is right, because a code depends on the time. If the login form is
 unusual, describe it in `login.hint` in `config.yml`.
 
+## No e-mail came, or no code or link was found in it
+
+This is in the reason of a login that did not work, for a project with
+[`login.inbox`](login.md#codes-and-links-by-e-mail).
+
+- **No e-mail came.** Check the app's mail settings: host `127.0.0.1`, the port of
+  `login.inbox`, no encryption. The app must run on the same machine. Then check that the
+  account exists in the app under the address of the test account: many apps say "we have sent
+  you a code" either way.
+- **No sign-in link to the app was found.** The link must lead to the host and port of
+  `baseUrl`. Correct the app's setting for its public address, or `baseUrl`: `localhost` and
+  `127.0.0.1` are not the same.
+- **No code was found.** The mail has none that looks like one: see
+  [what is recognised](login.md#codes-and-links-by-e-mail).
+
+## "The test inbox cannot listen on port …: another program uses it"
+
+Something else has the port of `login.inbox`: another mail catcher, or a second qa-gard (the
+server and `pnpm suite` at the same time). End it, or choose another port in `config.yml` and in
+the app's mail settings.
+
+## A job stays at logging in, before its first step
+
+With `login.inbox`, two logins with one address take turns. The other job may be paused in the
+middle of its login: resume or stop it.
+
+## "The test account for the role … has no password"
+
+An account without a password can log in only with a code or a link by e-mail. That needs
+`login.inbox` in `config.yml`, and an address: the user name, or **E-mail address** of the
+account.
+
 ## The dashboard asks me to sign in, and it did not before
 
 Since 0.10.0 the server has sign-in. Create the owner account on the first page, or set

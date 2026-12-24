@@ -4,7 +4,7 @@
 //   pnpm suite <repository> [--flows a,b] [--breaks] [--base-url <url>] [--out <folder>]
 //
 // It needs ANTHROPIC_API_KEY and spends real tokens. Test accounts come from the
-// environment: QA_GARD_ACCOUNT_<ROLE>_USERNAME, _PASSWORD and _TOTP.
+// environment: QA_GARD_ACCOUNT_<ROLE>_USERNAME, _PASSWORD, _TOTP and _EMAIL.
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';

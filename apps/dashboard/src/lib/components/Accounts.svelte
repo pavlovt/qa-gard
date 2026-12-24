@@ -7,10 +7,11 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { explain } from '#lib/say.js';
 
-	let { projectId }: { projectId: string } = $props();
+	/** `inbox`: the config has a test inbox, so an account may log in with what the app sends by e-mail. */
+	let { projectId, inbox }: { projectId: string; inbox: boolean } = $props();
 
 	/** One form per role. What is typed is sent once and then forgotten: the server never gives a secret back. */
-	type Entry = AccountInfo & { name: string; password: string; totp: string; error: string; saved: boolean };
+	type Entry = AccountInfo & { name: string; password: string; totp: string; address: string; error: string; saved: boolean };
 	let entries = $state<Entry[]>([]);
 	let error = $state('');
 
@@ -19,6 +20,7 @@
 		name: info.source === 'stored' ? (info.username ?? '') : '',
 		password: '',
 		totp: '',
+		address: info.source === 'stored' ? (info.email ?? '') : '',
 		error: '',
 		saved: false,
 	});
@@ -39,6 +41,7 @@
 				username: item.name,
 				...(item.password ? { password: item.password } : {}),
 				...(item.totp ? { totp: item.totp } : {}),
+				...(inbox ? { email: item.address } : {}),
 			});
 			entries = all.map((info) => ({ ...entry(info), saved: info.role === item.role }));
 		} catch (e) {
@@ -84,7 +87,12 @@
 								span class="text-destructive" '{m.account_none()}'
 							}
 							if item.source != 'none' {
-								' · {item.hasTotp ? m.account_with_totp() : m.account_without_totp()}'
+								if !item.hasPassword {
+									' · {m.account_without_password()}'
+								}
+								if item.hasTotp || item.hasPassword {
+									' · {item.hasTotp ? m.account_with_totp() : m.account_without_totp()}'
+								}
 							}
 						}
 					}
@@ -95,11 +103,17 @@
 						}
 						label class="grid gap-1 text-sm" {
 							'{m.account_password()}'
-							input type=password bind:value={item.password} required={item.source != 'stored'} autocomplete=new-password placeholder={item.source == 'stored' ? m.account_unchanged() : ''} class={field}
+							input type=password bind:value={item.password} required={!inbox && !(item.source == 'stored' && item.hasPassword)} autocomplete=new-password placeholder={item.source == 'stored' && item.hasPassword ? m.account_unchanged() : inbox ? m.account_password_optional() : ''} class={field}
 						}
 						label class="grid gap-1 text-sm" {
 							'{m.account_totp()}'
 							input type=password bind:value={item.totp} autocomplete=off placeholder={item.source == 'stored' && item.hasTotp ? m.account_unchanged() : m.account_totp_optional()} class={field}
+						}
+						if inbox {
+							label class="grid gap-1 text-sm" {
+								'{m.account_email()}'
+								input type=email bind:value={item.address} autocomplete=off placeholder={m.account_email_optional()} class={field}
+							}
 						}
 						div class="flex items-center gap-2 sm:col-span-3" {
 							Button type=submit size=sm '{m.save()}'

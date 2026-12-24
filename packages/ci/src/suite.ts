@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
 	type Account,
+	accountProblem,
 	type AttemptOutcome,
 	CodedError,
 	type Executor,
@@ -12,7 +13,6 @@ import {
 	type JobEventData,
 	layout,
 	loginFor,
-	needsAccount,
 	parseAppModel,
 	parseBreaks,
 	parseFlow,
@@ -25,6 +25,7 @@ import {
 	variantFlow,
 } from '@qa-gard/core';
 import { AppPool, appStart } from '@qa-gard/core/app';
+import { inboxes } from '@qa-gard/core/inbox';
 import { plain, type SuiteResult } from './report.js';
 
 /** One thing to run: a flow, or a break attempt on one. */
@@ -113,23 +114,29 @@ const described = (item: SuiteItem) => ({
 
 /**
  * Runs the items one after the other, each in a browser of its own. A config with `start`
- * has its app started once, for all of them, and ended afterwards.
+ * has its app started once, for all of them, and ended afterwards; one with a test inbox
+ * has that listening for as long.
  */
 export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<SuiteResult[]> {
 	const log = options.log ?? (() => {});
 	const app = appStart(suite.config, suite.root);
-	if (!app) return runItems(suite, options);
+	const inbox = suite.config.login?.inbox;
 
 	const apps = options.apps ?? new AppPool();
+	let closeInbox = async () => {};
 	try {
 		try {
-			await apps.use(app, {
-				...(options.signal ? { signal: options.signal } : {}),
-				onStarting: () => log(plain({ code: 'app_starting', params: { command: app.command } })),
-				onReady: () => log(plain({ code: 'app_ready', params: { url: app.url } })),
-			});
+			// before the app: it may look for its mail server when it starts
+			if (inbox) closeInbox = await inboxes.hold(inbox.port, options.signal);
+			if (app) {
+				await apps.use(app, {
+					...(options.signal ? { signal: options.signal } : {}),
+					onStarting: () => log(plain({ code: 'app_starting', params: { command: app.command } })),
+					onReady: () => log(plain({ code: 'app_ready', params: { url: app.url } })),
+				});
+			}
 		} catch (error) {
-			// without the app nothing has a verdict, and every run says why
+			// without the app, or the mail it sends, nothing has a verdict, and every run says why
 			const stopped = options.signal?.aborted;
 			const reason = stopped
 				? ''
@@ -149,6 +156,7 @@ export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<
 		return await runItems(suite, options);
 	} finally {
 		await apps.close();
+		await closeInbox();
 	}
 }
 
@@ -163,13 +171,15 @@ async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteRe
 		const name = item.variant ? `${flow.id} / ${item.variant}` : flow.id;
 		const base = described(item);
 		const account = flow.role ? options.account(flow.role) : null;
-		if (needsAccount(config, flow.role, account)) {
-			log(`${name}: no test account for the role '${flow.role}'`);
+		const problem = accountProblem(config, flow.role, account);
+		if (problem) {
+			const reason = plain({ code: problem, params: { role: flow.role ?? '' } });
+			log(`${name}: ${reason}`);
 			results.push({
 				...base,
 				status: 'error',
 				failed: [],
-				reason: plain({ code: 'account_missing', params: { role: flow.role ?? '' } }),
+				reason,
 				cost: 0,
 				seconds: 0,
 			});

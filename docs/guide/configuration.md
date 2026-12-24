@@ -26,7 +26,7 @@ language: en
 | `models` | no | A Claude model per job. Any model that supports the browser tool works for `steps` and `checks`. |
 | `language` | no | A language tag such as `en` or `es`. What the model writes for you is in this language. Flows are never translated, and the tested app can be in any language. |
 | `environment` | no | `test` or `production`. Break attempts run only against a test environment. Left out, an app on this machine counts as one and anything else does not. See [Where break attempts may run](break-testing.md#where-break-attempts-may-run). |
-| `login` | no | `url`, `roles` and `hint`: which roles start a run logged in. The accounts are not in this file. See [Logging in](login.md). |
+| `login` | no | `url`, `roles` and `hint`: which roles start a run logged in. `inbox.port`: where qa-gard takes the mail of the app, for [codes and links by e-mail](login.md#codes-and-links-by-e-mail). The accounts are not in this file. See [Logging in](login.md). |
 | `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. See [Starting the app](#starting-the-app). |
 
 There are no secrets in this file: it is committed.
@@ -54,6 +54,9 @@ The command has to keep running: one that ends before the app answers, also one 
 the app running in the background, ends the job as an error, with the last lines it wrote.
 The app gets the environment of qa-gard without `ANTHROPIC_API_KEY` and every `QA_GARD_*`
 variable; from the server it also gets no `PORT`, which there is qa-gard's own.
+
+With `login.inbox`, the inbox listens before the command runs, so an app that looks for its
+mail server when it starts finds it.
 
 Nothing is started in demo mode, which opens no browser, or with `pnpm suite --base-url`.
 

@@ -39,7 +39,9 @@ build.
   dependencies must be installed first, and it does not get the `QA_GARD_*` variables.
 - Chromium for Playwright: `pnpm --filter @qa-gard/browser exec playwright install chromium`.
 - For flows that [log in](login.md), the account of each role in the environment:
-  `QA_GARD_ACCOUNT_<ROLE>_USERNAME`, `_PASSWORD` and, with a one-time code, `_TOTP`.
+  `QA_GARD_ACCOUNT_<ROLE>_USERNAME`, `_PASSWORD` and, with a one-time code, `_TOTP`. For an app
+  that logs in [by e-mail](login.md#codes-and-links-by-e-mail), its mail settings point at the
+  port of `login.inbox` in the pipeline too.
 
 ## The report
 

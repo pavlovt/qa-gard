@@ -7,7 +7,7 @@
 5. [The app model](app-model.md): the scan, the questions, exploring.
 6. [Writing flows in the dashboard](authoring.md): the editor, drafts, trying, proposals, goals.
 7. [Break testing](break-testing.md): `never` rules, strategies, coverage, break attempts, free exploration.
-8. [Logging in](login.md): roles that log in, test accounts, one-time codes.
+8. [Logging in](login.md): roles that log in, test accounts, one-time codes, codes and links by e-mail.
 9. [The dashboard](dashboard.md): each screen; pause, resume and stop.
 10. [Measuring](measuring.md): seeded bugs, false passes and false fails.
 11. [Running in CI](ci.md): one command, exit codes, a report for a pull request.

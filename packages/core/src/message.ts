@@ -14,6 +14,9 @@ export const messageCodes = [
 	'app_ready',
 	'app_exited',
 	'app_not_answering',
+	// the test inbox, for a config with `login.inbox`
+	'inbox_port_in_use',
+	'inbox_not_listening',
 	// what an executor reports in place of the model
 	'step_gave_up',
 	'check_gave_up',
@@ -73,6 +76,7 @@ export const messageCodes = [
 	'step_not_waiting',
 	'variant_not_found',
 	'account_missing',
+	'account_no_password',
 	'role_not_declared',
 	'account_invalid',
 	'account_from_environment',

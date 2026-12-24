@@ -2,10 +2,10 @@ import {
 	Account,
 	type AccountInfo,
 	accountFromEnv,
+	accountProblem,
 	type Login,
 	loginFor,
 	loginRoles,
-	needsAccount,
 	type Project,
 	type ProjectConfig,
 } from '@qa-gard/core';
@@ -13,7 +13,8 @@ import { Injectable, inject } from 'hinojs';
 import { Database } from './db.js';
 import { badRequest, notFound } from './problems.js';
 
-type Row = { role: string; username: string; password: string; totp: string | null };
+/** An empty password is none: the account logs in with what the app sends by e-mail. */
+type Row = { role: string; username: string; password: string; totp: string | null; email: string | null };
 
 /**
  * The test accounts of the tested apps, one per project and role. They are kept in the
@@ -29,7 +30,13 @@ export class AccountService {
 		const row = this.sql.prepare('select * from accounts where project_id = ? and role = ?').get(projectId, role) as
 			| Row
 			| undefined;
-		return row ? { username: row.username, password: row.password, ...(row.totp ? { totp: row.totp } : {}) } : null;
+		if (!row) return null;
+		return {
+			username: row.username,
+			...(row.password ? { password: row.password } : {}),
+			...(row.totp ? { totp: row.totp } : {}),
+			...(row.email ? { email: row.email } : {}),
+		};
 	}
 
 	/** The account of a role: the stored one, or else the one in the environment. */
@@ -45,7 +52,8 @@ export class AccountService {
 			return {
 				role,
 				username: account?.username ?? null,
-				hasPassword: Boolean(account),
+				email: account?.email ?? null,
+				hasPassword: Boolean(account?.password),
 				hasTotp: Boolean(account?.totp),
 				source: stored ? 'stored' : account ? 'environment' : 'none',
 			};
@@ -53,35 +61,45 @@ export class AccountService {
 	}
 
 	/**
-	 * Saves the account of a role. A password or a TOTP secret that is left out stays as
-	 * it was; an empty TOTP secret removes it.
+	 * Saves the account of a role. What is left out stays as it was; an empty TOTP secret or
+	 * address removes it. An account without a password is taken only where one can log in.
 	 */
 	save(
 		project: Project,
 		config: ProjectConfig | null,
 		role: string,
-		input: { username: string; password?: string; totp?: string },
+		input: { username: string; password?: string; totp?: string; email?: string },
 	) {
 		if (!config || !loginRoles(config).includes(role)) {
 			throw badRequest('role_not_declared', `The config does not log in for the role '${role}'`, { role });
 		}
 		const before = this.stored(project.id, role);
 		const secret = input.totp === undefined ? before?.totp : input.totp.trim() || undefined;
+		const email = input.email === undefined ? before?.email : input.email.trim() || undefined;
+		const password = input.password || before?.password;
 		const account = Account.safeParse({
 			username: input.username,
-			password: input.password || before?.password,
+			...(password ? { password } : {}),
 			...(secret ? { totp: secret } : {}),
+			...(email ? { email } : {}),
 		});
-		if (!account.success) {
-			// the reason names the field, never what was typed into it
-			const field = String(account.error.issues[0]?.path[0] ?? 'account');
-			throw badRequest('account_invalid', `The ${field} of the account is missing or not valid`, { field });
-		}
+		const invalid = (field: string) =>
+			badRequest('account_invalid', `The ${field} of the account is missing or not valid`, { field });
+		// the reason names the field, never what was typed into it
+		if (!account.success) throw invalid(String(account.error.issues[0]?.path[0] ?? 'account'));
+		if (accountProblem(config, role, account.data)) throw invalid(config.login?.inbox ? 'email' : 'password');
 		this.sql
 			.prepare(
-				'insert into accounts (project_id, role, username, password, totp) values (?, ?, ?, ?, ?) on conflict (project_id, role) do update set username = excluded.username, password = excluded.password, totp = excluded.totp',
+				'insert into accounts (project_id, role, username, password, totp, email) values (?, ?, ?, ?, ?, ?) on conflict (project_id, role) do update set username = excluded.username, password = excluded.password, totp = excluded.totp, email = excluded.email',
 			)
-			.run(project.id, role, account.data.username, account.data.password, account.data.totp ?? null);
+			.run(
+				project.id,
+				role,
+				account.data.username,
+				account.data.password ?? '',
+				account.data.totp ?? null,
+				account.data.email ?? null,
+			);
 	}
 
 	remove(project: Project, role: string) {
@@ -91,12 +109,16 @@ export class AccountService {
 
 	/**
 	 * How a run with this role logs in: null for a role the config does not log in for.
-	 * A role it does log in for must have an account, or the run is refused before it starts.
+	 * A role it does log in for must have an account that can, or the run is refused before it starts.
 	 */
 	login(project: Project, config: ProjectConfig, role: string | undefined): Login | null {
 		const account = role ? this.get(project.id, role) : null;
-		if (needsAccount(config, role, account)) {
-			throw badRequest('account_missing', `There is no test account for the role '${role}'`, { role: role ?? '' });
+		const problem = accountProblem(config, role, account);
+		if (problem === 'account_missing') {
+			throw badRequest(problem, `There is no test account for the role '${role}'`, { role: role ?? '' });
+		}
+		if (problem) {
+			throw badRequest(problem, `The test account for the role '${role}' has no password`, { role: role ?? '' });
 		}
 		return loginFor(config, role, account);
 	}

@@ -58,6 +58,11 @@ export const ProjectConfig = z.object({
 			roles: z.array(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)).default([]),
 			/** What is particular about logging in to this app: "Choose the Staff tab first". */
 			hint: z.string().min(1).optional(),
+			/**
+			 * A test inbox for the codes and sign-in links the app sends by e-mail: qa-gard takes
+			 * mail on this port of 127.0.0.1, and the app has to be told to send its mail there.
+			 */
+			inbox: z.object({ port: z.number().int().min(1).max(65535) }).optional(),
 		})
 		.optional(),
 	/**

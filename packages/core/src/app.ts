@@ -5,6 +5,7 @@
 import { type ChildProcess, execFile, spawn, spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { unlessAborted } from './abort.js';
 import { CodedError } from './message.js';
 import type { ProjectConfig } from './project.js';
 
@@ -305,15 +306,4 @@ function lastLines(output: string) {
 			.map((line) => line.slice(0, 300))
 			.join('\n') || '-'
 	);
-}
-
-/** The promise, or the signal's reason as soon as it aborts. */
-function unlessAborted<T>(work: Promise<T>, signal: AbortSignal | undefined) {
-	if (!signal) return work;
-	return new Promise<T>((resolve, reject) => {
-		const stop = () => reject(signal.reason);
-		if (signal.aborted) return stop();
-		signal.addEventListener('abort', stop, { once: true });
-		work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-	});
 }

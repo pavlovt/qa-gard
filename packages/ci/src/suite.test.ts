@@ -180,6 +180,50 @@ test('a run without a verdict ends with 2: a missing account, an attempt that co
 	expect(exitCode([])).toBe(2);
 });
 
+test('an account without a password runs only with a test inbox, which listens during the suite', async () => {
+	const port = await new Promise<number>((resolve) => {
+		const server = createServer().listen(0, '127.0.0.1', () => {
+			const { port } = server.address() as AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+	const listens = () =>
+		fetch(`http://127.0.0.1:${port}`).then(
+			() => true,
+			// it is not a web server, but it answers
+			(error) => error.cause?.code !== 'ECONNREFUSED',
+		);
+	const config = 'baseUrl: http://localhost:4000\nlogin:\n  roles: [admin]\n';
+	const account = () => ({ username: 'root@example.test' });
+	const without = await runSuite(loadSuite(repository(config)), { executor: executor([], []), account });
+	expect(without[1]).toMatchObject({ status: 'error', reason: expect.stringContaining('has no password') });
+
+	const during: boolean[] = [];
+	const suite = loadSuite(repository(`${config}  inbox: { port: ${port} }\n`));
+	const results = await runSuite(suite, {
+		account,
+		executor: (item) => ({
+			...executor([], [])(item),
+			act: async () => {
+				during.push(await listens());
+				return { ok: true };
+			},
+		}),
+	});
+	expect(exitCode(results)).toBe(0);
+	expect(during).toEqual([true, true]);
+	expect(await listens()).toBe(false);
+
+	const taken = createServer().listen(port, '127.0.0.1');
+	await new Promise((resolve) => taken.once('listening', resolve));
+	const refused = await runSuite(suite, { executor: executor([], []), account });
+	expect(refused.map((result) => result.reason)).toEqual([
+		expect.stringContaining(`cannot listen on port ${port}`),
+		expect.stringContaining(`cannot listen on port ${port}`),
+	]);
+	taken.close();
+});
+
 test("qa-gard's own sentences are said in English, and the model's are left as they are", () => {
 	expect(plain('The list shows milk.')).toBe('The list shows milk.');
 	expect(plain({ code: 'app_unreachable', params: { url: 'http://x.test', detail: 'refused' } })).toContain(

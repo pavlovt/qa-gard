@@ -28,6 +28,7 @@ const saveAccount = {
 		username: z.string().trim().min(1).max(200),
 		password: z.string().max(1000).optional(),
 		totp: z.string().max(200).optional(),
+		email: z.string().max(320).optional(),
 	}),
 };
 const variant = { params: z.object({ id: z.uuid(), flowId, variantId: flowId }) };
@@ -148,6 +149,7 @@ export class ProjectController {
 			username: body.username,
 			...(body.password ? { password: body.password } : {}),
 			...(body.totp === undefined ? {} : { totp: body.totp }),
+			...(body.email === undefined ? {} : { email: body.email }),
 		});
 		return this.accounts.list(project, config);
 	}
