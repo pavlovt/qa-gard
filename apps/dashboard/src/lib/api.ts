@@ -9,6 +9,7 @@ import type {
 	JobStatus,
 	Project,
 	ProjectFiles,
+	SuiteRun,
 } from '@qa-gard/core';
 
 import { resolve } from '$app/paths';
@@ -137,6 +138,9 @@ export const api = (fetcher: Fetch = fetch) => ({
 		deleteVariant: (id: string, flowId: string, variantId: string) =>
 			call<void>(fetcher, `/projects/${id}/flows/${flowId}/breaks/${variantId}`, { method: 'DELETE' }),
 		run: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/flows/${flowId}/runs`, post()),
+		/** Runs every flow of the suite, one after the other. */
+		runSuite: (id: string) => call<SuiteRun>(fetcher, `/projects/${id}/suites`, post({})),
+		suite: (id: string, suiteId: string) => call<SuiteRun>(fetcher, `/projects/${id}/suites/${suiteId}`),
 	},
 	jobs: {
 		get: (id: string) => call<JobDetails>(fetcher, `/jobs/${id}`),

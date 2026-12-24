@@ -18,7 +18,13 @@ repository is not touched.
 - **Flows** are the files in `.qa-gard/flows`, read again each time the page loads. A file
   that cannot be read is listed with what is wrong in it. **New flow** and **Edit** open
   the editor; **Run** starts a job; **Break testing** opens the flow's break attempts,
-  their coverage and free exploration. See [Break testing](break-testing.md).
+  their coverage and free exploration. See [Break testing](break-testing.md). Each flow shows
+  how its last run ended, with a link to that run.
+- **Run all** runs every flow of the suite, one after the other, because they share the app
+  and its data. The page stays and follows: how many are done, then how many passed. A flow
+  whose test account is missing is not run, and the page says why. To end the suite early,
+  stop the run that is going: the flows after it are then not run. The button is off while
+  any job of the project is running.
 - **Test accounts** appear when `config.yml` has roles that log in: one form per role.
   See [Logging in](login.md).
 - **Latest jobs** are the last fifty, newest first, each with the executor that ran it.

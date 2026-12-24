@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { SuiteRun } from '@qa-gard/core';
+	import { isFinal } from '@qa-gard/core/job';
 	import type { Topic } from '@qa-gard/core/model';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -33,6 +35,47 @@
 			error = explain(e);
 		}
 	}
+
+	/** The last run of a flow in the suite's history: not a try of a draft, not a break attempt. */
+	const lastRun = (flowId: string) =>
+		data.jobs.find((job) => job.kind === 'run' && job.flowId === flowId && !job.draft && !job.variantId);
+
+	// The run of the suite this page started. The server keeps it in memory only, so a page
+	// that is opened later sees its jobs, not the suite.
+	let suite = $state<SuiteRun | null>(null);
+	/** Something is going: the page follows it, and a second suite would run beside it in the same app. */
+	let busy = $derived(data.jobs.some((job) => job.status === 'queued' || job.status === 'running'));
+	let following = $derived(busy || (suite !== null && !suite.finished));
+	let suiteJobs = $derived(
+		suite ? Object.values(suite.jobs).flatMap((id) => data.jobs.find((job) => job.id === id) ?? []) : [],
+	);
+	let notRun = $derived(
+		suite?.finished ? suite.flows.filter((flow) => !(flow in suite!.jobs) && !(flow in suite!.skipped)) : [],
+	);
+
+	async function runAll() {
+		error = '';
+		try {
+			suite = await api().projects.runSuite(data.project.id);
+			await invalidateAll();
+		} catch (e) {
+			error = explain(e);
+		}
+	}
+
+	$effect(() => {
+		if (!following) return;
+		const timer = setInterval(async () => {
+			if (suite && !suite.finished) {
+				// a server that restarted has forgotten the suite: its jobs say the rest
+				suite = await api()
+					.projects.suite(data.project.id, suite.id)
+					.catch(() => null);
+			}
+			await invalidateAll();
+		}, 2000);
+		return () => clearInterval(timer);
+	});
 
 	const topicNames: Record<Topic, () => string> = {
 		start: m.topic_start,
@@ -274,7 +317,25 @@
 			h2 class="text-lg font-semibold" '{m.flows()}'
 			InfoTip topic=flows
 		}
-		Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
+		div class="flex gap-2" {
+			Button size=sm variant=outline disabled={!data.files.config || data.files.flows.length == 0 || following} onclick={runAll} '{m.run_all()}'
+			Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
+		}
+	}
+	if suite {
+		div role=status class="mt-3 rounded-md border border-dashed p-3 text-sm" {
+			if suite.finished {
+				p '{m.suite_done({ passed: suiteJobs.filter((job) => job.status == "passed").length, total: suite.flows.length })}'
+				if notRun.length {
+					p class="mt-1 text-muted-foreground" '{m.suite_not_run({ flows: notRun.map(flowTitle).join(", ") })}'
+				}
+			} else {
+				p '{m.suite_running({ done: suiteJobs.filter((job) => isFinal(job.status)).length + Object.keys(suite.skipped).length, total: suite.flows.length })}'
+			}
+			each Object.entries(suite.skipped) as [flow, reason] (flow) {
+				p class="mt-1 text-destructive" '{m.suite_skipped({ flow: flowTitle(flow), reason })}'
+			}
+		}
 	}
 	if data.files.flows.length == 0 {
 		p class="mt-2 text-muted-foreground" '{m.no_flows()}'
@@ -287,7 +348,12 @@
 							p class="font-medium" '{flow.title}'
 							p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
 						}
-						div class="flex shrink-0 gap-2" {
+						div class="flex shrink-0 items-center gap-2" {
+							if lastRun(flow.id) {
+								a href={resolve('/jobs/[id]', { id: lastRun(flow.id)!.id })} aria-label={m.last_run_of_flow({ flow: flow.title })} title={m.last_run_of_flow({ flow: flow.title })} {
+									StatusBadge status={lastRun(flow.id)!.status}
+								}
+							}
 							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.edit()}'
 							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: flow.id })} '{m.break_testing()}'
 							Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'

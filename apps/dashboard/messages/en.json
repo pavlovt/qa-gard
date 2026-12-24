@@ -22,6 +22,12 @@
 	"flows": "Flows",
 	"no_flows": "No flows yet.",
 	"run": "Run",
+	"run_all": "Run all",
+	"suite_running": "Running the suite, one flow after the other: {done} of {total} done. Stopping a run ends the suite.",
+	"suite_done": "The suite ran. Passed: {passed} of {total}.",
+	"suite_not_run": "Not run, because a run before it was stopped: {flows}",
+	"suite_skipped": "{flow} was not run: {reason}",
+	"last_run_of_flow": "The last run of {flow}",
 	"steps_count": [
 		{
 			"declarations": [

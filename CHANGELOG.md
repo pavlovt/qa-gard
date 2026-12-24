@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- **Run all.** The project page has a **Run all** button: every flow of the suite, one after
+  the other, with the progress on the page. Each flow in the list now shows how its last run
+  ended, with a link to it.
+
 ## 0.13.0
 
 - **The whole suite through MCP.** `run_suite` runs every flow of a project, or the ones
