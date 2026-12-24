@@ -1,7 +1,7 @@
 // Runs a project's flows without the dashboard, for CI: one after the other, each in a
 // headless browser, and ends with an exit code a pipeline can act on.
 //
-//   pnpm suite <repository> [--flows a,b] [--breaks] [--base-url <url>] [--out <folder>]
+//   pnpm suite <repository> [--flows a,b] [--breaks] [--limit <usd>] [--base-url <url>] [--out <folder>]
 //
 // It needs ANTHROPIC_API_KEY and spends real tokens. Test accounts come from the
 // environment: QA_GARD_ACCOUNT_<ROLE>_USERNAME, _PASSWORD, _TOTP and _EMAIL.
@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { ClaudeExecutor } from '@qa-gard/browser';
 import { accountFromEnv, factLines } from '@qa-gard/core';
 import { exitCode, markdown } from './report.js';
-import { loadSuite, runSuite } from './suite.js';
+import { limitProblem, loadSuite, runSuite } from './suite.js';
 
 const { values, positionals } = parseArgs({
 	allowPositionals: true,
@@ -20,6 +20,7 @@ const { values, positionals } = parseArgs({
 		breaks: { type: 'boolean', default: false },
 		'base-url': { type: 'string' },
 		out: { type: 'string' },
+		limit: { type: 'string' },
 	},
 });
 // pnpm runs a script in its package's folder; INIT_CWD is where the command was typed
@@ -34,6 +35,9 @@ function fail(reason: string): never {
 }
 
 if (!process.env.ANTHROPIC_API_KEY) fail('ANTHROPIC_API_KEY is not set');
+const limit = values.limit === undefined ? undefined : Number(values.limit);
+// written so that a value that is no number fails too
+if (limit !== undefined && !(limit > 0)) fail('--limit takes a number of US dollars above 0');
 
 const suite = (() => {
 	try {
@@ -54,6 +58,8 @@ const suite = (() => {
 	}
 })();
 if (suite.items.length === 0 && suite.broken.length === 0) fail(`${root} has no flow to run`);
+const unpriced = limit === undefined ? null : limitProblem(suite.config);
+if (unpriced) fail(unpriced);
 
 const stopping = new AbortController();
 // `on`, not `once`: a second Ctrl+C must not end this process before the app it started
@@ -61,6 +67,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal
 
 const results = await runSuite(suite, {
 	signal: stopping.signal,
+	...(limit === undefined ? {} : { limit }),
 	log: (line) => console.log(line),
 	account: (role) => accountFromEnv(role, process.env),
 	executor: (item, onUsage) => {

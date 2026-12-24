@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { SuiteRun } from '@qa-gard/core';
 	import { isFinal } from '@qa-gard/core/job';
 	import type { Topic } from '@qa-gard/core/model';
 	import { goto, invalidateAll } from '$app/navigation';
@@ -40,40 +39,40 @@
 	const lastRun = (flowId: string) =>
 		data.jobs.find((job) => job.kind === 'run' && job.flowId === flowId && !job.draft && !job.variantId);
 
-	// The run of the suite this page started. The server keeps it in memory only, so a page
-	// that is opened later sees its jobs, not the suite.
-	let suite = $state<SuiteRun | null>(null);
-	/** Something is going: the page follows it, and a second suite would run beside it in the same app. */
+	// The set of runs that started last. It comes from the server, so a page opened later sees it.
+	let suite = $derived(data.suite);
+	/** Something is going: the page follows it, and a second set would run beside it in the same app. */
 	let busy = $derived(data.jobs.some((job) => job.status === 'queued' || job.status === 'running'));
 	let following = $derived(busy || (suite !== null && !suite.finished));
 	let suiteJobs = $derived(
 		suite ? Object.values(suite.jobs).flatMap((id) => data.jobs.find((job) => job.id === id) ?? []) : [],
 	);
-	let notRun = $derived(
-		suite?.finished ? suite.flows.filter((flow) => !(flow in suite!.jobs) && !(flow in suite!.skipped)) : [],
+	let suiteDone = $derived(
+		suite ? suiteJobs.filter((job) => isFinal(job.status)).length + Object.keys(suite.skipped).length : 0,
 	);
+	let notRun = $derived(
+		suite?.finished ? suite.flows.filter((id) => !(id in suite!.jobs) && !(id in suite!.skipped)) : [],
+	);
+	/** What a set names its runs by: flows, or the break attempts on one flow. */
+	const runName = (id: string) => (suite?.kind === 'breaks' ? id : flowTitle(id));
 
-	async function runAll() {
-		error = '';
-		try {
-			suite = await api().projects.runSuite(data.project.id);
-			await invalidateAll();
-		} catch (e) {
-			error = explain(e);
-		}
-	}
+	const runAll = () => change(async () => void (await api().projects.runSuite(data.project.id)));
+	const control = (verb: 'pause' | 'resume' | 'stop') =>
+		change(() => api().projects.controlSuite(data.project.id, suite!.id, verb));
+
+	// only an owner changes the limit; with sign-in off, everyone is the owner
+	let owner = $derived(data.session?.user?.role === 'owner');
+	// in a step of its own: a reload while a set is going must not undo what is being typed
+	let savedLimit = $derived(data.project.limit);
+	let limit = $derived<number | null>(savedLimit);
+	const saveLimit = (event: SubmitEvent) => {
+		event.preventDefault();
+		return change(async () => void (await api().projects.setLimit(data.project.id, limit)));
+	};
 
 	$effect(() => {
 		if (!following) return;
-		const timer = setInterval(async () => {
-			if (suite && !suite.finished) {
-				// a server that restarted has forgotten the suite: its jobs say the rest
-				suite = await api()
-					.projects.suite(data.project.id, suite.id)
-					.catch(() => null);
-			}
-			await invalidateAll();
-		}, 2000);
+		const timer = setInterval(() => invalidateAll(), 2000);
 		return () => clearInterval(timer);
 	});
 
@@ -324,18 +323,50 @@
 			Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
 		}
 	}
+	if owner {
+		form class="mt-3 flex flex-wrap items-center gap-2 text-sm" onsubmit={saveLimit} {
+			label for=set-limit '{m.set_limit()}'
+			input id=set-limit type=number min=0.01 step=0.01 bind:value={limit} aria-describedby=set-limit-hint class="w-28 rounded-md border bg-background px-3 py-1.5"
+			Button type=submit size=sm variant=outline '{m.save()}'
+			p id=set-limit-hint class="w-full text-muted-foreground" '{m.set_limit_hint()}'
+		}
+	}
 	if suite {
 		div role=status class="mt-3 rounded-md border border-dashed p-3 text-sm" {
+			if suite.kind == "breaks" {
+				p class="font-medium" '{m.suite_breaks({ flow: flowTitle(suite.flow ?? null) })}'
+			}
 			if suite.finished {
 				p '{m.suite_done({ passed: suiteJobs.filter((job) => job.status == "passed").length, total: suite.flows.length })}'
-				if notRun.length {
-					p class="mt-1 text-muted-foreground" '{m.suite_not_run({ flows: notRun.map(flowTitle).join(", ") })}'
+				if suite.reason {
+					p class="mt-1 text-destructive" '{say(suite.reason)}'
+				} else if suite.ended == "stopped" {
+					p class="mt-1" '{m.suite_stopped()}'
+				} else if suite.ended == "interrupted" {
+					p class="mt-1" '{m.suite_interrupted()}'
 				}
+				if notRun.length {
+					p class="mt-1 text-muted-foreground" '{m.suite_not_run({ flows: notRun.map(runName).join(", ") })}'
+				}
+			} else if suite.paused {
+				p '{m.suite_paused({ done: suiteDone, total: suite.flows.length })}'
+				p class="mt-1 text-muted-foreground" '{m.pause_hint()}'
 			} else {
-				p '{m.suite_running({ done: suiteJobs.filter((job) => isFinal(job.status)).length + Object.keys(suite.skipped).length, total: suite.flows.length })}'
+				p '{m.suite_running({ done: suiteDone, total: suite.flows.length })}'
 			}
+			p class="mt-1 text-muted-foreground" '{suite.limit === null ? m.suite_spent({ spent: amount(suite.spent) }) : m.suite_spent_of({ spent: amount(suite.spent), limit: money(suite.limit) })}'
 			each Object.entries(suite.skipped) as [flow, reason] (flow) {
-				p class="mt-1 text-destructive" '{m.suite_skipped({ flow: flowTitle(flow), reason })}'
+				p class="mt-1 text-destructive" '{m.suite_skipped({ flow: runName(flow), reason })}'
+			}
+			if !suite.finished {
+				div class="mt-2 flex gap-2" {
+					if suite.paused {
+						Button size=sm variant=outline onclick={() => control("resume")} '{m.resume()}'
+					} else {
+						Button size=sm variant=outline onclick={() => control("pause")} '{m.pause()}'
+					}
+					Button size=sm variant=outline onclick={() => control("stop")} '{m.stop()}'
+				}
 			}
 		}
 	}

@@ -37,6 +37,21 @@ stays far below that.
 The project page adds it up for the project, in all, today and by day: every job, and the
 drafting of flows.
 
+## A spending limit
+
+A project can have a limit for a set of runs: **Run all**, or all break attempts on a flow.
+That is what runs while you are not looking. Set it on the project page, in US dollars at list
+prices (only an owner may); empty means no limit. A set keeps the limit it started with.
+
+The cost is counted after every call to a model. When the set has spent the limit, the run
+that is going is stopped with no verdict, and no next run starts. The set can end a little
+over the limit: by the call that crossed it. A call that was cut off may be billed and not
+counted.
+
+A limit cannot be kept for a model whose price is not in the table above, so such a set is
+refused, or stopped at that model's first call. Single runs, scans, explorations, hunts and
+drafts are not capped. In CI, give [`pnpm suite --limit`](ci.md#options).
+
 ## What an exploration costs
 
 [Exploring the running app](app-model.md#exploring-the-running-app) is one long

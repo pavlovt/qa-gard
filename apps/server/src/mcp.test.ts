@@ -288,3 +288,22 @@ test('a suite that is still going says so, and stopping a run of it ends it', as
 		call('wait_for_suite', { project: project.id, suite: '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a11' }),
 	).rejects.toMatchObject({ code: 'suite_not_found' });
 });
+
+test('a suite is paused, resumed and stopped, and a wait does not sit through a pause', async () => {
+	const { call } = await mcp(executor({ act: () => new Promise(() => {}) }));
+	const project = await call('add_project', { path: twoFlows() });
+	const { suite }: SuiteReport = await call('run_suite', { project: project.id, wait: 0 });
+	const of = { project: project.id, suite };
+
+	const paused: SuiteReport = await call('pause_suite', of);
+	expect(paused).toMatchObject({ paused: true, finished: false, limit: null });
+	expect(paused.next).toContain('resume_suite');
+	// answers at once, with half a minute to wait
+	expect(await call('wait_for_suite', { ...of, wait: 30 })).toMatchObject({ paused: true });
+
+	expect((await call('resume_suite', { ...of, wait: 0 })).paused).toBeUndefined();
+	const stopped: SuiteReport = await call('stop_suite', of);
+	expect(stopped).toMatchObject({ finished: true, ended: 'stopped', spent: 0 });
+	expect(stopped.runs.map((run) => run.status)).toEqual(['stopped', 'not run']);
+	await expect(call('stop_suite', of)).rejects.toMatchObject({ code: 'suite_not_running' });
+});

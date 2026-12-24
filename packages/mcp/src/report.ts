@@ -181,12 +181,22 @@ export type SuiteReport = {
 	suite: string;
 	/** False while flows are still running or waiting: ask again with `wait_for_suite`. */
 	finished: boolean;
+	/** No next flow starts until `resume_suite`. */
+	paused?: true;
+	/** How it ended: `done`, `stopped`, `limit` (the spending limit), `error` or `interrupted` (the server ended). */
+	ended?: SuiteRun['ended'];
+	/** What more there is to say about that. */
+	reason?: string;
 	/** Every flow ran and passed. */
 	allPassed: boolean;
 	counts: { passed: number; failed: number; noVerdict: number; unfinished: number };
 	runs: SuiteLine[];
 	/** In dollars at list prices; null when a model's price is not known. */
 	cost: number | null;
+	/** What the set itself counted, against its spending limit; null when a model's price is not known. */
+	spent: number | null;
+	/** The spending limit of the set, in dollars; null when it has none. */
+	limit: number | null;
 	next?: string;
 };
 
@@ -234,10 +244,21 @@ export function suiteReport(suite: SuiteRun, reports: Map<string, JobReport>): S
 	return {
 		suite: suite.id,
 		finished: suite.finished,
+		...(suite.paused ? { paused: true as const } : {}),
+		...(suite.ended ? { ended: suite.ended } : {}),
+		...(suite.reason ? { reason: plain(suite.reason) } : {}),
 		allPassed: suite.finished && runs.length > 0 && counts.passed === runs.length,
 		counts,
 		runs,
 		cost: costs.includes(null) ? null : costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0),
-		...(suite.finished ? {} : { next: `Still running. Call wait_for_suite with suite '${suite.id}' for the rest.` }),
+		spent: suite.spent,
+		limit: suite.limit,
+		...(suite.finished
+			? {}
+			: {
+					next: suite.paused
+						? `The set is paused. Call resume_suite with suite '${suite.id}' to go on, or stop_suite to end it.`
+						: `Still running. Call wait_for_suite with suite '${suite.id}' for the rest.`,
+				}),
 	};
 }

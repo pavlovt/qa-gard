@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.17.0
+
+- **A spending limit for a set of runs.** A project takes a limit in US dollars, set on its
+  page by an owner (`PATCH /api/projects/<id>`). **Run all** and "run all break attempts" stop
+  when they have spent that much: the run that is going ends as `stopped`, and no next one
+  starts. Single runs, scans, explorations and drafts are not capped. A limit is refused for a
+  model whose price is not known.
+- **Pause, resume and stop a set**, in the dashboard, over MCP (`pause_suite`,
+  `resume_suite`, `stop_suite`) and at `POST /api/projects/<id>/suites/<set>/<verb>`.
+- **Sets are kept.** The last 50 of a project are stored, so a page opened later sees the
+  latest one. One that the server ended during is shown as interrupted.
+- **`pnpm suite --limit <usd>`** stops a CI run at that cost and lists the flows not run.
+- **Fixed:** deleting a project stops its runs and other jobs first.
+
 ## 0.16.0
 
 What a full test of qa-gard on brace-cms found, fixed (`docs/measurements/brace-cms/full-test`).

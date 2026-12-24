@@ -15,6 +15,9 @@ export const messageCodes = [
 	'app_exited',
 	'app_not_answering',
 	'app_left_running',
+	'app_address_taken',
+	'setup_failed',
+	'setup_timeout',
 	// the test inbox, for a config with `login.inbox`
 	'inbox_port_in_use',
 	'inbox_not_listening',
@@ -60,6 +63,10 @@ export const messageCodes = [
 	// a try of a draft waits for a failed step to be reworded
 	'step_waiting',
 	'step_reworded',
+	// the spending limit of a set of runs
+	'limit_reached',
+	'limit_price_unknown',
+	'limit_not_run',
 	// what the server answers to a request it refuses
 	'project_not_found',
 	'not_a_folder',
@@ -78,6 +85,7 @@ export const messageCodes = [
 	'variant_not_found',
 	'suite_not_found',
 	'suite_running',
+	'suite_not_running',
 	'path_not_absolute',
 	'flow_file_invalid',
 	'host_not_allowed',

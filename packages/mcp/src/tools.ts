@@ -83,7 +83,7 @@ async function follow({ client, sleep, signal }: ToolContext, id: string, second
 	}
 }
 
-/** Where a run of the suite stands after waiting up to `seconds` for it to end. */
+/** Where a run of the suite stands after waiting up to `seconds` for it to end, or to be paused. */
 async function followSuite(
 	{ client, sleep, signal }: ToolContext,
 	project: string,
@@ -94,7 +94,7 @@ async function followSuite(
 	const until = Date.now() + seconds * 1000;
 	for (;;) {
 		const suite = await client.projects.suite(project, id);
-		if (suite.finished || Date.now() >= until || signal?.aborted) {
+		if (suite.finished || suite.paused || Date.now() >= until || signal?.aborted) {
 			const reports = new Map<string, JobReport>();
 			for (const [flow, job] of Object.entries(suite.jobs)) {
 				const { job: found, events } = await client.jobs.get(job);
@@ -358,7 +358,7 @@ export const tools: Tool[] = [
 		name: 'run_suite',
 		title: 'Run the whole suite',
 		description:
-			'Runs every flow of the suite, or the ones named, one after the other in a real browser, and reports each: its verdict, the checks that failed with what was seen, and the step a run could not do. Use it to see where a repository stands and, after fixes, that nothing else broke; while fixing one bug, run_flow on that flow is cheaper. A flow whose test account is missing is skipped with the reason. Stopping one of its runs with stop_job ends the suite. It takes minutes for each flow, so expect `finished: false` and go on with wait_for_suite.',
+			'Runs every flow of the suite, or the ones named, one after the other in a real browser, and reports each: its verdict, the checks that failed with what was seen, and the step a run could not do. Use it to see where a repository stands and, after fixes, that nothing else broke; while fixing one bug, run_flow on that flow is cheaper. A flow whose test account is missing is skipped with the reason. Stopping it with stop_suite, or one of its runs with stop_job, ends the suite, and so does the spending limit of the project, when it has one (`ended` is then `limit`). It takes minutes for each flow, so expect `finished: false` and go on with wait_for_suite.',
 		input: {
 			project,
 			flows: z
@@ -378,12 +378,47 @@ export const tools: Tool[] = [
 		name: 'wait_for_suite',
 		title: 'Wait for a run of the suite',
 		description:
-			'Waits for a run of the suite to end and reports it. Answers with `finished: false` and what there is so far when the time is up first: call it again. A run of the suite is forgotten when the qa-gard server restarts; its jobs are still in get_project.',
+			'Waits for a run of the suite to end and reports it. Answers with `finished: false` and what there is so far when the time is up first, or at once while it is paused. A restart of the qa-gard server ends it as `interrupted`.',
 		input: { project, suite: z.uuid().describe('The `suite` of the answer of run_suite'), wait },
 		readOnly: true,
 		run: async ({ project: ref, suite, wait: seconds }, context) => {
 			const id = await projectId(context.client, ref);
 			return { project: id, ...(await followSuite(context, id, suite, seconds)) };
+		},
+	}),
+	tool({
+		name: 'pause_suite',
+		title: 'Pause a run of the suite',
+		description:
+			'Pauses a run of the suite, or of the break attempts on a flow: the run that is going pauses after its current step, and no next one starts. It keeps the app until resume_suite or stop_suite.',
+		input: { project, suite: z.uuid().describe('The `suite` of the answer of run_suite or run_breaks') },
+		run: async ({ project: ref, suite }, context) => {
+			const id = await projectId(context.client, ref);
+			await context.client.projects.pauseSuite(id, suite);
+			return { project: id, ...(await followSuite(context, id, suite, 0)) };
+		},
+	}),
+	tool({
+		name: 'resume_suite',
+		title: 'Resume a run of the suite',
+		description: 'Lets a paused run of the suite go on, and waits for it like wait_for_suite.',
+		input: { project, suite: z.uuid().describe('The `suite` of the answer of run_suite or run_breaks'), wait },
+		run: async ({ project: ref, suite, wait: seconds }, context) => {
+			const id = await projectId(context.client, ref);
+			await context.client.projects.resumeSuite(id, suite);
+			return { project: id, ...(await followSuite(context, id, suite, seconds)) };
+		},
+	}),
+	tool({
+		name: 'stop_suite',
+		title: 'Stop a run of the suite',
+		description:
+			'Stops a run of the suite, or of the break attempts on a flow: the run that is going ends as `stopped`, with no verdict, and no next one starts.',
+		input: { project, suite: z.uuid().describe('The `suite` of the answer of run_suite or run_breaks') },
+		run: async ({ project: ref, suite }, context) => {
+			const id = await projectId(context.client, ref);
+			await context.client.projects.stopSuite(id, suite);
+			return { project: id, ...(await followSuite(context, id, suite, 0)) };
 		},
 	}),
 	tool({

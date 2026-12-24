@@ -30,13 +30,24 @@ export type JobEventData =
 	| ({ type: 'usage' } & Usage);
 
 /**
- * A run of the suite: the flows of a project, one after the other. Each run in it is a job
- * of its own; this says which. The server keeps it in memory, so it is gone after a restart.
+ * How a set of runs ended. `done`: nothing was left to run. `stopped`: someone stopped it, or
+ * one of its runs. `limit`: it reached its spending limit. `error`: it could not go on.
+ * `interrupted`: the server ended during it.
+ */
+export type SuiteEnd = 'done' | 'stopped' | 'limit' | 'error' | 'interrupted';
+
+/**
+ * A set of runs: the flows of a project, or the break attempts on one flow, one after the
+ * other. Each run in it is a job of its own; this says which.
  */
 export type SuiteRun = {
 	id: string;
 	projectId: string;
-	/** The flows it runs, in order. */
+	kind: 'flows' | 'breaks';
+	/** The flow whose break attempts a `breaks` set runs. */
+	flow?: string;
+	createdAt: string;
+	/** The flows it runs, in order; in a `breaks` set, the ids of the attempts. */
 	flows: string[];
 	/** The job of each flow that was started, by the flow's id. */
 	jobs: Record<string, string>;
@@ -44,9 +55,19 @@ export type SuiteRun = {
 	skipped: Record<string, string>;
 	/**
 	 * Nothing more will be started and nothing is running. A flow that is then in neither
-	 * `jobs` nor `skipped` was not reached: a run before it was stopped, which ends the suite.
+	 * `jobs` nor `skipped` was not reached: `ended` says why.
 	 */
 	finished: boolean;
+	/** The run that is going pauses after its current step, and no next one starts. */
+	paused: boolean;
+	/** The spending limit it started with, in US dollars; null when there is none. */
+	limit: number | null;
+	/** What its calls to a model cost, in US dollars; null when a model has no known price. */
+	spent: number | null;
+	/** Null until it has finished. */
+	ended: SuiteEnd | null;
+	/** What more there is to say about how it ended. */
+	reason?: Text;
 };
 
 /** What a project's calls to a model cost, in US dollars; null when a model has no known price. */

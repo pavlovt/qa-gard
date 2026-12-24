@@ -5,6 +5,7 @@ import {
 	accountProblem,
 	type AttemptOutcome,
 	CodedError,
+	costOf,
 	errorText,
 	type Executor,
 	type Fact,
@@ -14,6 +15,8 @@ import {
 	type JobEventData,
 	layout,
 	loginFor,
+	type Message,
+	message,
 	parseAppModel,
 	parseBreaks,
 	parseFlow,
@@ -22,6 +25,7 @@ import {
 	RunControl,
 	runFlow,
 	totalCost,
+	unpricedModel,
 	type Usage,
 	variantFlow,
 } from '@qa-gard/core';
@@ -105,6 +109,12 @@ export function loadSuite(root: string, options: { flows?: string[]; breaks?: bo
 	return { root, config, facts, items, broken };
 }
 
+/** Why no spending limit can be kept with the models of this config, or null when it can. */
+export function limitProblem(config: ProjectConfig): string | null {
+	const model = unpricedModel([config.models.steps, config.models.checks]);
+	return model ? plain(message('limit_price_unknown', { model })) : null;
+}
+
 /** The line of the report for each file that could not be read. */
 const unread = (suite: Suite): SuiteResult[] =>
 	suite.broken.map((file) => ({
@@ -124,6 +134,8 @@ export type RunSuiteOptions = {
 	account: (role: string) => Account | null;
 	log?: (line: string) => void;
 	signal?: AbortSignal;
+	/** What the runs may spend together, in US dollars. The one that reaches it is stopped, and no next one starts. */
+	limit?: number;
 	/** The apps of `start`; a test gives its own to wait less. */
 	apps?: AppPool;
 };
@@ -200,11 +212,20 @@ async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteRe
 	const results: SuiteResult[] = unread(suite);
 	for (const file of suite.broken) log(`${file.flow}: ${file.reason}`);
 
+	let spent = 0;
+	/** Set once the limit is reached, or can no longer be kept. */
+	let over: Message | undefined;
 	for (const item of suite.items) {
 		if (options.signal?.aborted) break;
 		const { flow } = item;
 		const name = item.variant ? `${flow.id} / ${item.variant}` : flow.id;
 		const base = described(item);
+		if (over) {
+			const reason = plain(message('limit_not_run'));
+			log(`${name}: ${reason}`);
+			results.push({ ...base, status: 'stopped', failed: [], reason, cost: 0, seconds: 0 });
+			continue;
+		}
 		const account = flow.role ? options.account(flow.role) : null;
 		const problem = accountProblem(config, flow.role, account);
 		if (problem) {
@@ -230,7 +251,21 @@ async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteRe
 		options.signal?.addEventListener('abort', stop, { once: true });
 		const status = await runFlow({
 			flow,
-			executor: options.executor(item, (usage) => usages.push(usage)),
+			executor: options.executor(item, (usage) => {
+				usages.push(usage);
+				if (options.limit === undefined || over) return;
+				const cost = costOf(usage);
+				if (cost === null) {
+					over = message('limit_price_unknown', { model: usage.model });
+				} else {
+					spent += cost;
+					// sums of fractions fall a hair short of what they add up to
+					if (spent >= options.limit - 1e-9) {
+						over = message('limit_reached', { limit: options.limit.toFixed(2), spent: spent.toFixed(2) });
+					}
+				}
+				if (over) control.stop(over);
+			}),
 			baseUrl: config.baseUrl,
 			control,
 			emit: (event) => events.push(event),

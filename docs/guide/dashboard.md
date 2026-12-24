@@ -22,10 +22,16 @@ repository is not touched.
   how its last run ended, with a link to that run.
 - **Run all** runs every flow of the suite, one after the other, because they share the app
   and its data. The page stays and follows: how many are done, then how many passed. A flow
-  whose test account is missing is not run, and the page says why. To end the suite early,
-  stop the run that is going: the flows after it are then not run. The button is off while
+  whose test account is missing is not run, and the page says why. The button is off while
   any job of the project is running. One set of runs at a time works on an app, the suite or
   the break attempts on a flow, since two would spoil each other's data.
+- **The latest set of runs** is shown under the flows, with what it has spent, also to a page
+  opened later. **Pause** holds the run that is going after its current step and starts no
+  next one; **Resume** goes on; **Stop** ends the set, as stopping its running job does too.
+  A paused set keeps the app until it is resumed or stopped. A set does not go on by itself
+  after a restart of the server: it is shown as interrupted.
+- **Spending limit for a set of runs**: what such a set may spend, in US dollars. Only an
+  owner sees the field. See [Cost](cost.md#a-spending-limit).
 - **Test accounts** appear when `config.yml` has roles that log in: one form per role.
   See [Logging in](login.md).
 - **Spend** is what the project's calls to a model cost, in all, today and by day, drafting

@@ -38,7 +38,15 @@ const post = (body?: unknown): RequestInit => ({
 	...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
 });
 
-export type ProjectDetails = { project: Project; files: ProjectFiles; jobs: Job[] };
+/** A project with what a set of its runs may spend, in US dollars; null when there is no limit. */
+export type LimitedProject = Project & { limit: number | null };
+export type ProjectDetails = {
+	project: LimitedProject;
+	files: ProjectFiles;
+	jobs: Job[];
+	/** The set of runs that started last, or null. */
+	suite: SuiteRun | null;
+};
 /** Where the break attempts on a flow stand. */
 export type BreakTable = {
 	flow: Flow;
@@ -100,6 +108,9 @@ export const api = (fetcher: Fetch = fetch) => ({
 		add: (path: string) => call<Project>(fetcher, '/projects', post({ path })),
 		get: (id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
 		spend: (id: string) => call<Spend>(fetcher, `/projects/${id}/spend`),
+		/** Sets what a set of runs may spend; null for no limit. Only an owner may. */
+		setLimit: (id: string, limit: number | null) =>
+			call<LimitedProject>(fetcher, `/projects/${id}`, { ...post({ limit }), method: 'PATCH' }),
 		remove: (id: string) => call<void>(fetcher, `/projects/${id}`, { method: 'DELETE' }),
 		scan: (id: string) => call<Job>(fetcher, `/projects/${id}/scan`, post()),
 		explore: (id: string) => call<Job>(fetcher, `/projects/${id}/explore`, post()),
@@ -143,6 +154,9 @@ export const api = (fetcher: Fetch = fetch) => ({
 		/** Runs every flow of the suite, one after the other. */
 		runSuite: (id: string) => call<SuiteRun>(fetcher, `/projects/${id}/suites`, post({})),
 		suite: (id: string, suiteId: string) => call<SuiteRun>(fetcher, `/projects/${id}/suites/${suiteId}`),
+		/** `pause`, `resume` or `stop` of a set of runs. */
+		controlSuite: (id: string, suiteId: string, verb: 'pause' | 'resume' | 'stop') =>
+			call<void>(fetcher, `/projects/${id}/suites/${suiteId}/${verb}`, post()),
 	},
 	jobs: {
 		get: (id: string) => call<JobDetails>(fetcher, `/jobs/${id}`),

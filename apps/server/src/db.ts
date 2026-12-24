@@ -47,6 +47,14 @@ create table if not exists job_events (
 	data text not null,
 	primary key (job_id, seq)
 );
+-- a set of runs, the whole of it as JSON
+create table if not exists suites (
+	id text primary key,
+	project_id text not null references projects(id) on delete cascade,
+	created_at text not null,
+	finished integer not null default 0,
+	data text not null
+);
 `;
 
 /** The run history, in one SQLite file. */
@@ -60,7 +68,7 @@ export class Database implements OnApplicationShutdown {
 		this.sql = new DatabaseSync(dir === ':memory:' ? dir : join(dir, 'qa-gard.db'));
 		this.sql.exec('pragma foreign_keys = on; pragma journal_mode = wal;');
 		this.sql.exec(schema);
-		const columnsOf = (table: 'jobs' | 'accounts') =>
+		const columnsOf = (table: 'projects' | 'jobs' | 'accounts') =>
 			(this.sql.prepare(`pragma table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
 		// a database made before 0.6.0 has no copy of the flow with its jobs
 		const columns = columnsOf('jobs');
@@ -69,6 +77,8 @@ export class Database implements OnApplicationShutdown {
 		if (!columns.includes('draft')) this.sql.exec('alter table jobs add column draft integer not null default 0');
 		// ... and one made before 0.11.0 has no address with its accounts
 		if (!columnsOf('accounts').includes('email')) this.sql.exec('alter table accounts add column email text');
+		// ... and one made before 0.17.0 has no spending limit with its projects
+		if (!columnsOf('projects').includes('set_limit')) this.sql.exec('alter table projects add column set_limit real');
 	}
 
 	onApplicationShutdown() {

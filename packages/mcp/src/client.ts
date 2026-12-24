@@ -35,7 +35,12 @@ export class ApiError extends Error {
 	}
 }
 
-export type ProjectDetails = { project: Project; files: ProjectFiles; jobs: Job[] };
+export type ProjectDetails = {
+	/** `limit`: what a set of its runs may spend, in US dollars; null when there is no limit. */
+	project: Project & { limit: number | null };
+	files: ProjectFiles;
+	jobs: Job[];
+};
 export type JobDetails = { job: Job; events: JobEvent[] };
 export type BreakTable = {
 	flow: Flow;
@@ -119,6 +124,9 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 			runSuite: (id: string, flows?: string[]) =>
 				call<SuiteRun>(`/projects/${id}/suites`, post(flows ? { flows } : {})),
 			suite: (id: string, suite: string) => call<SuiteRun>(`/projects/${id}/suites/${suite}`),
+			pauseSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/pause`, post()),
+			resumeSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/resume`, post()),
+			stopSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/stop`, post()),
 			accounts: (id: string) => call<AccountInfo[]>(`/projects/${id}/accounts`),
 			breaks: (id: string, flow: string) => call<BreakTable>(`/projects/${id}/flows/${flow}/breaks`),
 			writeBreaks: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/breaks`, post()),

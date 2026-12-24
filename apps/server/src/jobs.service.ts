@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
 	coverage,
+	costOf,
 	type AttemptOutcome,
 	CodedError,
 	type Executor,
@@ -14,18 +15,22 @@ import {
 	type JobEventData,
 	type JobStatus,
 	type Spend,
+	type SuiteEnd,
 	type SuiteRun,
 	loginRoles,
+	type Message,
 	message,
 	Models,
 	type Project,
 	type ProjectConfig,
 	type ProjectFiles,
 	RunControl,
+	type Text,
 	runFlow,
 	runTask,
 	type Step,
 	totalCost,
+	unpricedModel,
 	type Usage,
 } from '@qa-gard/core';
 import { AppPool, type AppStart, appStart } from '@qa-gard/core/app';
@@ -61,7 +66,7 @@ const appKey = (baseUrl: string) => {
 	return `${protocol}//${host}:${port}`;
 };
 
-/** How many runs of the suite are remembered. */
+/** How many sets of runs of a project are remembered. */
 const keptSuites = 50;
 
 const fromRow = (row: Row): Job => ({
@@ -80,7 +85,10 @@ const fromRow = (row: Row): Job => ({
 
 /** A job that is running in this process. */
 type Live = {
+	projectId: string;
 	control: RunControl;
+	/** The project is being deleted: what still comes in has nowhere to go. */
+	discarded?: boolean;
 	seq: number;
 	listeners: Set<() => void>;
 	done: Promise<unknown>;
@@ -88,6 +96,19 @@ type Live = {
 	/** A try of a draft whose step could not be done, waiting to be told what to try in its place. */
 	waiting?: { step: Step; go: (next: Step) => void };
 };
+
+/** A set of runs that is going on in this process. */
+type LiveSet = {
+	run: SuiteRun;
+	/** Pause and stop of the set as a whole; each of its jobs has a control of its own. */
+	control: RunControl;
+	/** The job of the run that is going. */
+	job?: string;
+	done: Promise<void>;
+};
+
+/** What a set of runs is told about each of its jobs. */
+type Watch = (event: JobEventData, control: RunControl) => void;
 
 /** What must be up while a job uses the app in a browser: the app itself, and the inbox it sends its mail to. */
 type Needs = { app: AppStart | null; inbox: number | null };
@@ -114,8 +135,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	// PORT is where qa-gard itself listens: an app that took it from here would ask for the same
 	private apps = new AppPool({ drop: ['PORT'] });
 	private closing = false;
-	/** The runs of the suite, newest last. Only the last ones are kept: each is small, and none is needed for long. */
-	private suites = new Map<string, SuiteRun>();
+	private sets = new Map<string, LiveSet>();
 	/** The apps a set of runs is working on, by their address: two sets would spoil each other's data. */
 	private busy = new Set<string>();
 
@@ -132,12 +152,20 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				reason: message('server_restarted'),
 			});
 		}
+		// a set does not go on by itself either: it would spend money that nobody asked it to
+		const sets = this.sql.prepare('select data from suites where finished = 0').all() as { data: string }[];
+		for (const { data } of sets) {
+			const run = JSON.parse(data) as SuiteRun;
+			this.save({ ...run, finished: true, paused: false, ended: run.ended ?? 'interrupted' });
+		}
 	}
 
 	async onApplicationShutdown() {
 		this.closing = true;
+		for (const set of this.sets.values()) set.control.stop();
 		for (const job of this.live.values()) job.control.stop();
-		await Promise.all([...this.live.values()].map((job) => job.done));
+		// the loops of the sets write how they ended: the database must still be open
+		await Promise.all([...this.live.values(), ...this.sets.values()].map((going) => going.done));
 		await this.apps.close();
 	}
 
@@ -162,21 +190,22 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	}
 
 	/** Starts a run of a flow and returns at once; the run goes on in the background. */
-	startRun(projectId: string, flowId: string): Job {
+	startRun(projectId: string, flowId: string, watch?: Watch): Job {
 		const project = this.projects.get(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		const flow = this.flow(project, files, flowId);
 
 		const login = this.accounts.login(project, config, flow.role);
-		return this.start('run', projectId, { flow }, (id, emit) => {
+		const begin = (id: string, emit: (event: JobEventData) => void) => {
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
 				needs: runNeeds(executor, config, project),
-				work: (control) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login }),
+				work: (control: RunControl) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login }),
 			};
-		});
+		};
+		return this.start('run', projectId, { flow }, begin, watch);
 	}
 
 	/**
@@ -330,7 +359,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * Starts a break attempt: a run of one variant. It passes when the app held up. Break
 	 * attempts are destructive, so they are refused outside a test environment.
 	 */
-	startVariant(projectId: string, flowId: string, variantId: string): Job {
+	startVariant(projectId: string, flowId: string, variantId: string, watch?: Watch): Job {
 		const project = this.projects.get(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
@@ -344,15 +373,16 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		this.testEnvironment(config);
 		const flow = variantFlow(base, variant);
 		const login = this.accounts.login(project, config, flow.role);
-		return this.start('run', projectId, { flow, variantId }, (id, emit) => {
+		const begin = (id: string, emit: (event: JobEventData) => void) => {
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
 				needs: runNeeds(executor, config, project),
-				work: (control) =>
+				work: (control: RunControl) =>
 					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults, login }),
 			};
-		});
+		};
+		return this.start('run', projectId, { flow, variantId }, begin, watch);
 	}
 
 	/**
@@ -365,10 +395,11 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		if (!variants.length) return { started: 0, first: null, set: null };
 		const config = this.config(project, this.projects.files(project));
 		const set = this.startSet(
-			projectId,
+			project,
 			config,
+			{ kind: 'breaks', flow: flowId },
 			variants.map((variant) => variant.id),
-			(id) => this.startVariant(projectId, flowId, id),
+			(id, watch) => this.startVariant(projectId, flowId, id, watch),
 			// the first is started here, so that what stands in the way is said at once
 			true,
 		);
@@ -388,7 +419,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const config = this.config(project, files);
 		const flows = flowIds?.length ? [...new Set(flowIds)] : files.flows.map((flow) => flow.id);
 		for (const id of flowIds ?? []) this.flow(project, files, id);
-		return this.startSet(projectId, config, flows, (id) => this.startRun(projectId, id));
+		return this.startSet(project, config, { kind: 'flows' }, flows, (id, watch) => this.startRun(projectId, id, watch));
 	}
 
 	/**
@@ -397,66 +428,221 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * is thrown, and nothing is started.
 	 */
 	private startSet(
-		projectId: string,
+		project: Project,
 		config: ProjectConfig,
+		of: { kind: SuiteRun['kind']; flow?: string },
 		ids: string[],
-		startOne: (id: string) => Job,
+		startOne: (id: string, watch: Watch) => Job,
 		firstOrFail = false,
 	): SuiteRun {
 		const app = appKey(config.baseUrl);
-		if (this.busy.has(app)) {
+		if (this.busy.has(app) || [...this.sets.values()].some((set) => set.run.projectId === project.id)) {
 			throw conflict('suite_running', `A set of runs is already working on ${config.baseUrl}`, {
 				url: config.baseUrl,
 			});
 		}
-		const suite: SuiteRun = { id: randomUUID(), projectId, flows: ids, jobs: {}, skipped: {}, finished: false };
-		let first: Job | undefined;
-		if (firstOrFail && ids[0] !== undefined) {
-			first = startOne(ids[0]);
-			suite.jobs[ids[0]] = first.id;
+		const limit = this.projects.limit(project.id);
+		// the demo executor calls no model, so it needs no price
+		if (limit !== null && this.executors.kind !== 'demo') {
+			const model = unpricedModel([config.models.steps, config.models.checks]);
+			if (model) {
+				throw badRequest('limit_price_unknown', `The price of the model ${model} is not known: no limit can be kept`, {
+					model,
+				});
+			}
 		}
+		const run: SuiteRun = {
+			id: randomUUID(),
+			projectId: project.id,
+			...of,
+			createdAt: new Date().toISOString(),
+			flows: ids,
+			jobs: {},
+			skipped: {},
+			finished: false,
+			paused: false,
+			limit,
+			spent: 0,
+			ended: null,
+		};
+		const set: LiveSet = { run, control: new RunControl(), done: Promise.resolve() };
+		const startJob = (id: string) => {
+			const job = startOne(id, (event, control) => this.watch(set, event, control)).id;
+			set.job = job;
+			run.jobs[id] = job;
+			return job;
+		};
+		if (firstOrFail && ids[0] !== undefined) startJob(ids[0]);
 		this.busy.add(app);
-		this.suites.set(suite.id, suite);
-		for (const old of [...this.suites.keys()].slice(0, -keptSuites)) this.suites.delete(old);
-		void (async () => {
+		this.sets.set(run.id, set);
+		this.remember(run);
+		set.done = (async () => {
 			try {
 				for (const id of ids) {
-					if (this.closing) break;
-					let job = suite.jobs[id];
+					let job = run.jobs[id];
 					if (job === undefined) {
+						if (set.control.paused) await set.control.gate();
+						if (set.control.stopped || this.closing) break;
 						try {
-							job = startOne(id).id;
+							job = startJob(id);
 						} catch (error) {
-							suite.skipped[id] =
+							run.skipped[id] =
 								error instanceof HttpException
 									? (error.detail ?? error.message)
 									: error instanceof Error
 										? error.message
 										: String(error);
+							this.save(run);
 							continue;
 						}
-						suite.jobs[id] = job;
+						this.save(run);
 					}
 					await this.live.get(job)?.done;
-					if (this.get(job).status === 'stopped') break;
+					if (this.get(job).status === 'stopped') {
+						run.ended ??= 'stopped';
+						break;
+					}
 				}
+			} catch (error) {
+				run.ended ??= 'error';
+				run.reason ??= message('unexpected', { detail: error instanceof Error ? error.message : String(error) });
 			} finally {
+				// what was not run when the server ends was not stopped by anyone
+				if (this.closing && run.ended !== 'limit') run.ended = 'interrupted';
+				run.ended ??= 'done';
+				run.paused = false;
+				run.finished = true;
+				this.save(run);
 				this.busy.delete(app);
-				suite.finished = true;
+				this.sets.delete(run.id);
 			}
 		})();
-		return suite;
+		return run;
 	}
 
-	/** A run of the suite that this process started. */
-	suite(projectId: string, suiteId: string): SuiteRun {
-		const suite = this.suites.get(suiteId);
-		if (suite?.projectId !== projectId) {
-			throw notFound('suite_not_found', `No run of the suite with id ${suiteId}: the server may have restarted since`, {
-				id: suiteId,
-			});
+	/** Adds up what a set spends, and stops it when it reaches its limit. */
+	private watch(set: LiveSet, event: JobEventData, control: RunControl) {
+		if (event.type !== 'usage') return;
+		const { run } = set;
+		const cost = costOf(event);
+		run.spent = cost === null || run.spent === null ? null : run.spent + cost;
+		let reason: Message | undefined;
+		if (run.limit !== null) {
+			if (run.spent === null) reason = message('limit_price_unknown', { model: event.model });
+			// sums of fractions fall a hair short of what they add up to
+			else if (run.spent >= run.limit - 1e-9) {
+				reason = message('limit_reached', { limit: run.limit.toFixed(2), spent: run.spent.toFixed(2) });
+			}
 		}
-		return suite;
+		if (!reason || run.ended) {
+			this.save(run);
+			return;
+		}
+		control.stop(reason);
+		this.halt(set, 'limit', reason);
+	}
+
+	/** Ends a set: the run that is going is stopped, and no next one starts. */
+	private halt(set: LiveSet, ended: SuiteEnd, reason?: Text) {
+		if (!set.run.ended) {
+			set.run.ended = ended;
+			if (reason) set.run.reason = reason;
+		}
+		set.run.paused = false;
+		set.control.stop();
+		this.jobOf(set)?.control.stop();
+		this.save(set.run);
+	}
+
+	private jobOf(set: LiveSet) {
+		return set.job === undefined ? undefined : this.live.get(set.job);
+	}
+
+	/** The run that is going pauses after its current step, and no next one starts. */
+	pauseSuite(projectId: string, suiteId: string) {
+		const set = this.going(projectId, suiteId);
+		set.control.pause();
+		set.run.paused = true;
+		this.jobOf(set)?.control.pause();
+		this.save(set.run);
+	}
+
+	resumeSuite(projectId: string, suiteId: string) {
+		const set = this.going(projectId, suiteId);
+		set.control.resume();
+		set.run.paused = false;
+		this.jobOf(set)?.control.resume();
+		this.save(set.run);
+	}
+
+	/** Returns once the app and the browser of the run that was going are closed. */
+	async stopSuite(projectId: string, suiteId: string) {
+		const set = this.going(projectId, suiteId);
+		this.halt(set, 'stopped');
+		await set.done;
+	}
+
+	/** Ends everything that is going on for a project, before it is deleted. */
+	async stopProject(projectId: string) {
+		for (;;) {
+			const sets = [...this.sets.values()].filter((set) => set.run.projectId === projectId);
+			const jobs = [...this.live.values()].filter((job) => job.projectId === projectId);
+			if (!sets.length && !jobs.length) return;
+			for (const set of sets) this.halt(set, 'stopped');
+			for (const job of jobs) job.control.stop();
+			await Promise.allSettled([...sets, ...jobs].map((going) => going.done));
+			// an executor that was cut off may still report what its last call used
+			for (const job of jobs) job.discarded = true;
+		}
+	}
+
+	private going(projectId: string, suiteId: string): LiveSet {
+		const set = this.sets.get(suiteId);
+		if (set?.run.projectId === projectId) return set;
+		// one that has ended is another answer than one that never was
+		this.suite(projectId, suiteId);
+		throw conflict('suite_not_running', 'This set of runs has ended already');
+	}
+
+	/** A set of runs of a project: the one that is going, or as it was stored. */
+	suite(projectId: string, suiteId: string): SuiteRun {
+		const run = this.sets.get(suiteId)?.run ?? this.stored('id = ?', suiteId);
+		if (run?.projectId !== projectId) {
+			throw notFound('suite_not_found', `No set of runs with id ${suiteId}`, { id: suiteId });
+		}
+		return run;
+	}
+
+	/** The set of runs of a project that started last, or null. */
+	latestSuite(projectId: string): SuiteRun | null {
+		const run = this.stored('project_id = ? order by rowid desc', projectId);
+		return run ? (this.sets.get(run.id)?.run ?? run) : null;
+	}
+
+	private stored(where: 'id = ?' | 'project_id = ? order by rowid desc', value: string): SuiteRun | null {
+		const row = this.sql.prepare(`select data from suites where ${where} limit 1`).get(value) as
+			| { data: string }
+			| undefined;
+		return row ? (JSON.parse(row.data) as SuiteRun) : null;
+	}
+
+	/** Stores a new set, and forgets the oldest of its project. */
+	private remember(run: SuiteRun) {
+		this.sql
+			.prepare('insert into suites (id, project_id, created_at, finished, data) values (?, ?, ?, ?, ?)')
+			.run(run.id, run.projectId, run.createdAt, run.finished ? 1 : 0, JSON.stringify(run));
+		this.sql
+			.prepare(
+				`delete from suites where project_id = ? and rowid not in
+				(select rowid from suites where project_id = ? order by rowid desc limit ${keptSuites})`,
+			)
+			.run(run.projectId, run.projectId);
+	}
+
+	private save(run: SuiteRun) {
+		this.sql
+			.prepare('update suites set finished = ?, data = ? where id = ?')
+			.run(run.finished ? 1 : 0, JSON.stringify(run), run.id);
 	}
 
 	/** Where the break attempts on a flow stand: the table of cells, and the last run of each variant. */
@@ -542,9 +728,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		return {
 			total: totalCost(all),
 			today: totalCost(days.get(dayOf(new Date())) ?? []),
-			days: [...days]
-				.sort(([a], [b]) => b.localeCompare(a))
-				.map(([day, usages]) => ({ day, cost: totalCost(usages) })),
+			days: [...days].sort(([a], [b]) => b.localeCompare(a)).map(([day, usages]) => ({ day, cost: totalCost(usages) })),
 		};
 	}
 
@@ -682,14 +866,17 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			emit: (event: JobEventData) => void,
 			live: Live,
 		) => { executor: string; needs?: Needs | null; work: (control: RunControl) => Promise<JobStatus> },
+		watch?: Watch,
 	): Job {
 		const id = randomUUID();
 		const control = new RunControl();
 		const emit = (event: JobEventData) => {
+			if (live.discarded) return;
 			this.record(id, ++live.seq, event);
+			watch?.(event, control);
 			for (const wake of live.listeners) wake();
 		};
-		const live: Live = { control, seq: 0, listeners: new Set(), done: Promise.resolve(), emit };
+		const live: Live = { projectId, control, seq: 0, listeners: new Set(), done: Promise.resolve(), emit };
 		const { executor, needs, work } = begin(id, emit, live);
 		const job: Job = {
 			id,
@@ -760,11 +947,12 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		} catch (error) {
 			await release();
 			const status = control.stopped ? 'stopped' : 'error';
-			const reason =
-				error instanceof CodedError
+			const reason = control.stopped
+				? control.reason
+				: error instanceof CodedError
 					? error.asMessage
 					: message('unexpected', { detail: error instanceof Error ? error.message : String(error) });
-			emit({ type: 'status', status, ...(status === 'error' ? { reason } : {}) });
+			emit({ type: 'status', status, ...(reason ? { reason } : {}) });
 			return status;
 		}
 		try {

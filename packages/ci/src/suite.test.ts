@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Executor } from '@qa-gard/core';
 import { expect, test } from 'vitest';
 import { exitCode, markdown, plain, type SuiteResult } from './report.js';
-import { loadSuite, runSuite, type SuiteItem } from './suite.js';
+import { limitProblem, loadSuite, runSuite, type SuiteItem } from './suite.js';
 
 function repository(config = 'baseUrl: http://localhost:4000\n') {
 	const dir = mkdtempSync(join(tmpdir(), 'qa-gard-ci-'));
@@ -265,4 +265,61 @@ test('a suite starts the app once for all its runs, unless it is given an addres
 		['error', true],
 	]);
 	expect(exitCode(failed)).toBe(2);
+});
+
+/** `executor()`, at a dollar for every step. */
+const costly =
+	(failing: string[], opened: string[], model = 'claude-sonnet-5-6') =>
+	(item: SuiteItem, onUsage: Parameters<Parameters<typeof runSuite>[1]['executor']>[1]): Executor => {
+		const inner = executor(failing, opened)(item);
+		return {
+			...inner,
+			act: (step) => {
+				onUsage({ model, inputTokens: 500_000, outputTokens: 0 });
+				return inner.act(step);
+			},
+		};
+	};
+
+test('a spending limit stops the run that reaches it, and lists the rest as not run', async () => {
+	const suite = loadSuite(repository(), { breaks: true });
+	const opened: string[] = [];
+	// within the second run: nothing has failed, so there is no verdict
+	const results = await runSuite(suite, { executor: costly([], opened), account: () => null, limit: 2 });
+	expect(opened).toEqual(['add', 'admin']);
+	expect(results.map((result) => [result.variant ?? result.flow, result.status, result.cost])).toEqual([
+		['add', 'passed', 1],
+		['admin', 'stopped', 1],
+		['add-twice', 'stopped', 0],
+		['add-lost', 'stopped', 0],
+	]);
+	expect(results[1]?.reason).toBe('Stopped at the spending limit of $2.00: $2.00 was spent.');
+	expect(results[2]?.reason).toBe('Not run: the spending limit was reached before it.');
+	expect(exitCode(results)).toBe(2);
+	expect(markdown(results, { baseUrl: suite.config.baseUrl })).toContain('Not run: the spending limit');
+
+	// something had failed already
+	const failed = await runSuite(suite, {
+		executor: costly(['no-double'], []),
+		account: () => null,
+		limit: 2,
+	});
+	expect(exitCode(failed)).toBe(1);
+
+	// a model that turns out to have no price
+	const unpriced = await runSuite(suite, {
+		executor: costly([], [], 'some-new-model'),
+		account: () => null,
+		limit: 100,
+	});
+	expect(unpriced.map((result) => result.status)).toEqual(['stopped', 'stopped', 'stopped', 'stopped']);
+	expect(unpriced[0]?.reason).toContain('some-new-model');
+});
+
+test('a model without a price cannot be given a limit', () => {
+	const config = loadSuite(repository()).config;
+	expect(limitProblem(config)).toBeNull();
+	expect(limitProblem({ ...config, models: { ...config.models, checks: 'some-new-model' } })).toContain(
+		'some-new-model',
+	);
 });

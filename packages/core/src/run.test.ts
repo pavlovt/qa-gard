@@ -142,6 +142,34 @@ test('a stop does not wait for a step that never returns', async () => {
 	expect(calls).toEqual(['open', 'close']);
 });
 
+test('a stop with a reason ends the run with that reason, and one without it has none', async () => {
+	const last = (events: JobEventData[]) => events.findLast((event) => event.type === 'status');
+	const reason = { code: 'limit_reached', params: { limit: '1.00', spent: '1.20' } } as const;
+
+	const stopped = fake({ act: () => new Promise(() => {}) });
+	const first = run(stopped.executor);
+	await expect.poll(() => first.events.some((e) => e.type === 'step')).toBe(true);
+	first.control.stop(reason);
+	// the first stop is the one that counts
+	first.control.stop();
+	expect(await first.result).toBe('stopped');
+	expect(last(first.events)).toEqual({ type: 'status', status: 'stopped', reason });
+
+	// an executor may stop the run from inside a call, before anything waits for that call
+	const control = new RunControl();
+	const second = run(
+		fake({
+			act: () => {
+				control.stop();
+				return Promise.reject(new Error('cut off'));
+			},
+		}).executor,
+		control,
+	);
+	expect(await second.result).toBe('stopped');
+	expect(last(second.events)).toEqual({ type: 'status', status: 'stopped' });
+});
+
 test('a flow file with a repeated id is refused', () => {
 	expect(() =>
 		parseFlow(`

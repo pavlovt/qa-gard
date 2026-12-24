@@ -4,13 +4,14 @@ import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Executor, Job, JobEvent } from '@qa-gard/core';
+import { DatabaseSync } from 'node:sqlite';
+import type { Executor, Job, JobEvent, SuiteRun } from '@qa-gard/core';
 import { createTestApp } from 'hinojs/testing';
 import { expect, test } from 'vitest';
 import { options } from './app.js';
 import { Env } from './env.js';
 import { knownHost } from './host.js';
-import { Agents, Executors } from './executors.js';
+import { Agents, type ExecutorRequest, Executors } from './executors.js';
 
 /** A repository with a `.qa-gard` folder: a config and one flow of two steps. */
 function repository() {
@@ -49,13 +50,18 @@ function heldExecutor() {
 	return { executor, release: () => release() };
 }
 
-async function app(executor?: Executor, agents?: Partial<Agents>, auth: 'on' | 'off' = 'off') {
+async function app(
+	executor?: Executor | ((request: ExecutorRequest) => Executor),
+	agents?: Partial<Agents>,
+	auth: 'on' | 'off' = 'off',
+	data = ':memory:',
+) {
 	const env = {
 		PORT: 0,
 		// the tests of everything but sign-in are the person at this machine
 		QA_GARD_AUTH: auth,
 		QA_GARD_HOST: '127.0.0.1',
-		QA_GARD_DATA: ':memory:',
+		QA_GARD_DATA: data,
 		QA_GARD_DEMO_DELAY: 0,
 		QA_GARD_EXECUTOR: 'demo',
 		QA_GARD_HEADED: false,
@@ -64,7 +70,14 @@ async function app(executor?: Executor, agents?: Partial<Agents>, auth: 'on' | '
 		...options,
 		overrides: [
 			{ provide: Env, useValue: env },
-			...(executor ? [{ provide: Executors, useValue: { create: () => executor } }] : []),
+			...(executor
+				? [
+						{
+							provide: Executors,
+							useValue: { create: typeof executor === 'function' ? executor : () => executor },
+						},
+					]
+				: []),
 			...(agents ? [{ provide: Agents, useValue: { available: true, ...agents } }] : []),
 		],
 	});
@@ -1085,9 +1098,7 @@ test('a name the server does not know is refused, so that a domain pointed at th
 		true,
 		false,
 	]);
-	expect(
-		knownHost('qa.example.com', { QA_GARD_HOST: '0.0.0.0', QA_GARD_ORIGIN: 'https://qa.example.com' }),
-	).toBe(true);
+	expect(knownHost('qa.example.com', { QA_GARD_HOST: '0.0.0.0', QA_GARD_ORIGIN: 'https://qa.example.com' })).toBe(true);
 	await api.close();
 });
 
@@ -1168,3 +1179,293 @@ test('what cannot be used is refused with the reason: a relative path, a broken 
 	await api.close();
 });
 
+// --- sets of runs: pause, resume, stop, and the spending limit ---
+
+/** `repository()` with a second flow, `cart`, of one step: a set runs it first. */
+function twoFlows() {
+	const dir = repository();
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'cart.yml'),
+		[
+			'id: cart',
+			'title: Cart',
+			'goal: Put an item in the cart',
+			'steps:',
+			'  - { id: add, do: Add the first item }',
+			'checks:',
+			'  - { id: total, expect: The total is the price of the item }',
+		].join('\n'),
+	);
+	return dir;
+}
+
+async function setUp(api: Awaited<ReturnType<typeof app>>, dir = twoFlows()) {
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const url = `/api/projects/${project.id}`;
+	const start = async (): Promise<SuiteRun> => json(await api.request(`${url}/suites`, post({})));
+	const set = async (id: string): Promise<SuiteRun> => json(await api.request(`${url}/suites/${id}`));
+	const ended = async (id: string) => {
+		await expect.poll(async () => (await set(id)).finished).toBe(true);
+		return set(id);
+	};
+	const tell = (id: string, verb: 'pause' | 'resume' | 'stop') => api.request(`${url}/suites/${id}/${verb}`, post());
+	const job = async (id: string) => json(await api.request(`/api/jobs/${id}`));
+	const limit = (value: number | null) => api.request(url, send('PATCH', {}, { limit: value }));
+	return { project, url, start, set, ended, tell, job, limit };
+}
+
+test('a paused set starts no next run until it is resumed, and a stop frees the app', async () => {
+	const { executor, release } = heldExecutor();
+	const api = await app(executor);
+	const { url, start, set, tell, job } = await setUp(api);
+	const started = await start();
+	const cart = started.jobs.cart as string;
+	expect(started).toMatchObject({ kind: 'flows', paused: false, finished: false, ended: null, limit: null });
+
+	expect((await tell(started.id, 'pause')).status).toBe(204);
+	expect(await set(started.id)).toMatchObject({ paused: true, finished: false });
+	release();
+	await expect.poll(async () => (await job(cart)).job.status).toBe('paused');
+	// its run may be let go on by itself: the set stays paused, and starts nothing after it
+	await api.request(`/api/jobs/${cart}/resume`, post());
+	await expect.poll(async () => (await job(cart)).job.status).toBe('passed');
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(Object.keys((await set(started.id)).jobs)).toEqual(['cart']);
+
+	expect((await tell(started.id, 'resume')).status).toBe(204);
+	await expect.poll(async () => Object.keys((await set(started.id)).jobs)).toEqual(['cart', 'login']);
+	// the project answers with its latest set, so that a page opened later finds it
+	expect((await json(await api.request(url))).suite).toMatchObject({ id: started.id, paused: false });
+	expect((await api.request(`${url}/suites`, post({}))).status).toBe(409);
+
+	expect((await tell(started.id, 'stop')).status).toBe(204);
+	// by the time the answer is there, the run has ended and the set with it
+	expect(await set(started.id)).toMatchObject({ finished: true, ended: 'stopped', paused: false });
+	expect((await job((await set(started.id)).jobs.login as string)).job.status).toBe('stopped');
+	for (const verb of ['pause', 'resume', 'stop'] as const) {
+		const refused = await tell(started.id, verb);
+		expect(await json(refused)).toMatchObject({ status: 409, code: 'suite_not_running' });
+	}
+	expect((await tell('0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a11', 'stop')).status).toBe(404);
+
+	// stopped while paused between two runs
+	const again = await start();
+	await tell(again.id, 'pause');
+	release();
+	await api.request(`/api/jobs/${again.jobs.cart}/resume`, post());
+	await expect.poll(async () => (await job(again.jobs.cart as string)).job.status).toBe('passed');
+	await tell(again.id, 'stop');
+	expect(await set(again.id)).toMatchObject({ finished: true, ended: 'stopped' });
+	expect(Object.keys((await set(again.id)).jobs)).toEqual(['cart']);
+	await api.close();
+});
+
+test('a stop of a set answers once the app of its run has ended', async () => {
+	const { dir, up } = await startable();
+	const api = await app(heldExecutor().executor);
+	const { start, tell, job } = await setUp(api, dir);
+	const started = await start();
+	await expect
+		.poll(async () => (await job(started.jobs.login as string)).events.some((e: JobEvent) => e.type === 'step'))
+		.toBe(true);
+	expect(await up()).toBe(true);
+	await tell(started.id, 'stop');
+	expect(await up()).toBe(false);
+	await api.close();
+});
+
+test('a set that the server ended during is shown as interrupted, and nothing goes on', async () => {
+	const data = mkdtempSync(join(tmpdir(), 'qa-gard-data-'));
+	const { executor, release } = heldExecutor();
+	const first = await app(executor, undefined, 'off', data);
+	const { url, start, tell, job } = await setUp(first);
+	// paused between two runs: unfinished, with no job that a second server would take over
+	const started = await start();
+	await tell(started.id, 'pause');
+	release();
+	await first.request(`/api/jobs/${started.jobs.cart}/resume`, post());
+	await expect.poll(async () => (await job(started.jobs.cart as string)).job.status).toBe('passed');
+
+	const second = await app(executor, undefined, 'off', data);
+	expect((await json(await second.request(url))).suite).toMatchObject({
+		id: started.id,
+		finished: true,
+		paused: false,
+		ended: 'interrupted',
+	});
+	await second.close();
+	await first.close();
+
+	// one that is running when the server ends is stored as interrupted before the database closes
+	const third = await app(executor, undefined, 'off', data);
+	const running = await json(await third.request(`${url}/suites`, post({})));
+	await third.close();
+	const fourth = await app(executor, undefined, 'off', data);
+	expect(await json(await fourth.request(`${url}/suites/${running.id}`))).toMatchObject({
+		finished: true,
+		ended: 'interrupted',
+		jobs: { cart: expect.any(String) },
+	});
+	await fourth.close();
+});
+
+test('a database from before the spending limit opens, and takes a limit', async () => {
+	const data = mkdtempSync(join(tmpdir(), 'qa-gard-data-'));
+	const old = new DatabaseSync(join(data, 'qa-gard.db'));
+	old.exec(
+		'create table projects (id text primary key, name text not null, path text not null unique, created_at text not null)',
+	);
+	const id = '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a11';
+	old.prepare('insert into projects values (?, ?, ?, ?)').run(id, 'old', twoFlows(), new Date().toISOString());
+	old.close();
+
+	const api = await app(undefined, undefined, 'off', data);
+	const url = `/api/projects/${id}`;
+	expect(await json(await api.request(url))).toMatchObject({ project: { name: 'old', limit: null }, suite: null });
+	expect(await json(await api.request(url, send('PATCH', {}, { limit: 2.5 })))).toMatchObject({ limit: 2.5 });
+	// nothing said, nothing changed
+	expect(await json(await api.request(url, send('PATCH', {}, {})))).toMatchObject({ limit: 2.5 });
+	for (const limit of [0, -1, '3']) {
+		expect((await api.request(url, send('PATCH', {}, { limit }))).status, String(limit)).toBe(400);
+	}
+	expect(await json(await api.request(url, send('PATCH', {}, { limit: null })))).toMatchObject({ limit: null });
+	await api.close();
+});
+
+test('deleting a project stops what is going on for it first', async () => {
+	const { executor, release } = heldExecutor();
+	const api = await app(executor);
+	const dir = twoFlows();
+	const { url, start } = await setUp(api, dir);
+	await start();
+	expect((await api.request(url, { method: 'DELETE' })).status).toBe(204);
+	release();
+	expect((await api.request(url)).status).toBe(404);
+	// the app's address is free again
+	const next = await setUp(api, dir);
+	expect((await next.start()).jobs.cart).toEqual(expect.any(String));
+	await api.close();
+});
+
+/** An executor whose every step costs a dollar, at the price of the model named. */
+const costly =
+	(acted: string[] = [], model = 'claude-sonnet-5-6') =>
+	({ emit }: ExecutorRequest): Executor => ({
+		name: 'costly',
+		open: async () => {},
+		act: async (step) => {
+			acted.push(step.id);
+			emit({ type: 'usage', model, inputTokens: 500_000, outputTokens: 0 });
+			return { ok: true };
+		},
+		check: async () => ({ passed: true, evidence: 'seen' }),
+		close: async () => {},
+	});
+
+test('a set stops the run that reaches its spending limit, and starts no next one', async () => {
+	const acted: string[] = [];
+	const api = await app(costly(acted));
+	const { url, start, ended, job, limit } = await setUp(api);
+
+	// no limit: everything runs, and what it cost is added up
+	expect(await ended((await start()).id)).toMatchObject({ limit: null, spent: 3, ended: 'done' });
+
+	// reached within the second run, after its first step
+	await limit(1.5);
+	acted.length = 0;
+	const set = await ended((await start()).id);
+	expect(set).toMatchObject({
+		limit: 1.5,
+		spent: 2,
+		ended: 'limit',
+		reason: { code: 'limit_reached', params: { limit: '1.50', spent: '2.00' } },
+	});
+	expect(acted).toEqual(['add', 'open']);
+	expect((await job(set.jobs.cart as string)).job.status).toBe('passed');
+	const cut = await job(set.jobs.login as string);
+	expect(cut.job.status).toBe('stopped');
+	expect(cut.events.at(-1)).toMatchObject({ type: 'status', status: 'stopped', reason: { code: 'limit_reached' } });
+
+	// exactly the limit is reached too, and the next flow is not started
+	await limit(1);
+	const exact = await ended((await start()).id);
+	expect(exact).toMatchObject({ spent: 1, ended: 'limit' });
+	expect(Object.keys(exact.jobs)).toEqual(['cart']);
+	// a single run is not capped
+	const single = await json(await api.request(`${url}/flows/login/runs`, post()));
+	await expect.poll(async () => (await job(single.id)).job.status).toBe('passed');
+	await api.close();
+});
+
+test('the spending limit holds for a set of break attempts too', async () => {
+	const api = await app(costly());
+	const dir = twoFlows();
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'login.breaks.yml'),
+		[
+			'flow: login',
+			'variants:',
+			...['twice', 'empty'].flatMap((id) => [
+				`  - id: ${id}`,
+				`    title: ${id}`,
+				'    strategy: input-empty',
+				'    step: submit',
+				'    steps: [{ id: submit, do: Submit }]',
+				'    checks: [{ id: held, expect: Nothing happens }]',
+			]),
+		].join('\n'),
+	);
+	const { url, ended, limit } = await setUp(api, dir);
+	await limit(1);
+	const started = await json(await api.request(`${url}/flows/login/breaks/runs`, post()));
+	const set = await ended(started.set);
+	expect(set).toMatchObject({ kind: 'breaks', flow: 'login', ended: 'limit', spent: 1 });
+	expect(Object.keys(set.jobs)).toEqual(['twice']);
+	await api.close();
+});
+
+test('a limit is refused for a model without a price, and a set that meets one stops', async () => {
+	const api = await app(costly([], 'some-new-model'));
+	const dir = twoFlows();
+	const { url, start, ended, limit } = await setUp(api, dir);
+	await limit(100);
+	// the config names a priced model, and the call turns out to be of another
+	const set = await ended((await start()).id);
+	expect(set).toMatchObject({
+		spent: null,
+		ended: 'limit',
+		reason: { code: 'limit_price_unknown', params: { model: 'some-new-model' } },
+	});
+	expect(Object.keys(set.jobs)).toEqual(['cart']);
+
+	writeFileSync(
+		join(dir, '.qa-gard', 'config.yml'),
+		'baseUrl: http://localhost:4000\nmodels:\n  checks: some-new-model\n',
+	);
+	const refused = await api.request(`${url}/suites`, post({}));
+	expect(await json(refused)).toMatchObject({
+		status: 400,
+		code: 'limit_price_unknown',
+		params: { model: 'some-new-model' },
+	});
+	// without a limit nothing changes, and what was spent is unknown
+	await limit(null);
+	expect(await ended((await start()).id)).toMatchObject({ spent: null, ended: 'done' });
+	await api.close();
+});
+
+test('only an owner changes the spending limit', async () => {
+	const api = await app(undefined, undefined, 'on');
+	const owner = cookieOf(await api.request('/api/auth/setup', post(ana)));
+	const project = await json(await api.request('/api/projects', send('POST', owner, { path: repository() })));
+	const invite = await json(await api.request('/api/invites', send('POST', owner, { email: 'bo@example.com' })));
+	const bo = cookieOf(await api.request(`/api/auth/invite/${invite.token}`, post({ password: 'a long enough one' })));
+	const change = (who: Record<string, string>) =>
+		api.request(`/api/projects/${project.id}`, send('PATCH', who, { limit: 5 }));
+	expect((await change(bo)).status).toBe(403);
+	expect((await change(owner)).status).toBe(200);
+	// a member still starts and stops sets
+	const set = await json(await api.request(`/api/projects/${project.id}/suites`, send('POST', bo, {})));
+	expect(set.limit).toBe(5);
+	await api.close();
+});

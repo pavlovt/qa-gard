@@ -16,6 +16,7 @@ export class RunControl {
 	#abort = new AbortController();
 	#paused = false;
 	#waiting: (() => void)[] = [];
+	#reason: Message | undefined;
 
 	get signal() {
 		return this.#abort.signal;
@@ -25,6 +26,10 @@ export class RunControl {
 	}
 	get stopped() {
 		return this.#abort.signal.aborted;
+	}
+	/** Why it was stopped, when qa-gard itself did it: the spending limit of a set of runs. */
+	get reason() {
+		return this.#reason;
 	}
 
 	pause() {
@@ -36,7 +41,9 @@ export class RunControl {
 		this.#release();
 	}
 
-	stop() {
+	/** The first stop is the one that counts, and so is its reason. */
+	stop(reason?: Message) {
+		if (!this.stopped) this.#reason = reason;
 		this.#abort.abort();
 		this.#paused = false;
 		this.#release();
@@ -111,7 +118,11 @@ export async function runFlow({
 	const unlessStopped = <T>(work: Promise<T>) =>
 		new Promise<T>((resolve, reject) => {
 			const stop = () => reject(new Stopped());
-			if (control.stopped) return stop();
+			if (control.stopped) {
+				// the work may have stopped the run itself; how it ends is of no interest any more
+				work.catch(() => {});
+				return stop();
+			}
 			control.signal.addEventListener('abort', stop, { once: true });
 			work.then(resolve, reject).finally(() => control.signal.removeEventListener('abort', stop));
 		});
@@ -167,7 +178,7 @@ export async function runFlow({
 		}
 		return end(passed ? 'passed' : 'failed');
 	} catch (error) {
-		if (error instanceof Stopped || control.stopped) return end('stopped');
+		if (error instanceof Stopped || control.stopped) return end('stopped', control.reason);
 		if (error instanceof CodedError) return end('error', error.asMessage);
 		return end('error', message('unexpected', { detail: error instanceof Error ? error.message : String(error) }));
 	} finally {

@@ -164,7 +164,9 @@ with the network back.
 **Run** runs one attempt, **Run all** runs them one after the other. One such set, or one
 run of the suite, works on an app at a time. Each attempt is a job like
 any run: you can follow it, pause it and stop it, and it shows the steps, the checks, the
-`never` rules marked **Never** and the generic checks marked **Always**.
+`never` rules marked **Never** and the generic checks marked **Always**. The set itself is
+paused, resumed and stopped on the project page, and the project's
+[spending limit](cost.md#a-spending-limit) holds for it.
 
 A break attempt's badge says **held** or **broke** where a run's says passed or failed.
 The table shows the latest result of each attempt. A result counts only while the attempt

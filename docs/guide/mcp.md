@@ -66,6 +66,7 @@ password is changed.
 | `draft_flow`, `save_draft`, `try_draft`, `reword_step`, `accept_draft`, `reject_draft` | [Write a flow](authoring.md): draft it for a goal, try it against the app, reword a step that could not be done, move it to the suite |
 | `run_flow` | Run a flow of the suite to a verdict |
 | `run_suite`, `wait_for_suite` | Run every flow of the suite, or the ones named, one after the other, and report each: the verdict, the checks that failed, the step a run could not do |
+| `pause_suite`, `resume_suite`, `stop_suite` | Hold such a run after the current step, let it go on, or end it |
 | `get_job`, `wait_for_job`, `stop_job`, `get_screenshot` | Follow a job, stop it, and look at a screenshot it kept |
 | `get_breaks`, `write_breaks`, `run_break`, `run_breaks`, `hunt` | [Break testing](break-testing.md), only against a test environment. `run_breaks` reports the attempts like a suite, and `wait_for_suite` goes on waiting for them |
 
@@ -79,9 +80,11 @@ check with what was expected and what was seen, the name of its screenshot, and 
 
 Flows share the app and its data, so the suite runs them one at a time, in the order of their
 file names or the order given. A flow whose test account is missing is skipped, with the
-reason, and the rest still runs. Stopping one of its runs ends the suite: the flows after it
-are reported as not run. The server keeps a run of the suite in memory only, so after a
-restart `wait_for_suite` no longer finds it; its jobs are still in the project's history.
+reason, and the rest still runs. Stopping the suite, or one of its runs, ends it: the flows
+after it are reported as not run. So does the project's [spending limit](cost.md#a-spending-limit);
+the report says how the set `ended`, what it `spent` and its `limit`. Waiting returns at once
+while a set is paused. A restart of the server ends it as `interrupted`, and its report can
+still be read. The limit itself is set in the dashboard, not by a tool.
 
 ## What the model cannot do
 

@@ -176,6 +176,12 @@ test('a suite report counts what passed, failed and has no verdict, and says why
 		jobs: { pay: 'j1', refund: 'j2' },
 		skipped: { admin: "There is no test account for the role 'admin'" },
 		finished: false,
+		kind: 'flows' as const,
+		createdAt: '2026-12-24T10:00:00.000Z',
+		paused: false,
+		limit: null,
+		spent: 0,
+		ended: null,
 	};
 	const reports = new Map([
 		['pay', jobReport(job({ status: 'passed' }), events([{ type: 'status', status: 'passed' }]))],
@@ -207,6 +213,18 @@ test('a suite report counts what passed, failed and has no verdict, and says why
 	expect(report.runs[3]).toEqual({ flow: 'later', status: 'waiting' });
 	expect(report.next).toContain("wait_for_suite with suite 's1'");
 
+	const paused = suiteReport({ ...suite, paused: true }, reports);
+	expect(paused).toMatchObject({ paused: true });
+	expect(paused.next).toContain("resume_suite with suite 's1'");
+	const reason = { code: 'limit_reached', params: { limit: '1.00', spent: '1.20' } } as const;
+	expect(
+		suiteReport({ ...suite, finished: true, ended: 'limit', limit: 1, spent: 1.2, reason }, reports),
+	).toMatchObject({
+		ended: 'limit',
+		reason: 'Stopped at the spending limit of $1.00: $1.20 was spent.',
+		limit: 1,
+		spent: 1.2,
+	});
 	expect(suiteReport({ ...suite, finished: true }, reports).runs[3]?.status).toBe('not run');
 	expect(suiteReport({ ...suite, flows: ['pay'], finished: true }, reports)).toMatchObject({
 		allPassed: true,
@@ -234,4 +252,3 @@ test('run_breaks reports every attempt with its outcome, and one that could not 
 		runs: [{ flow: 'twice', outcome: 'stuck', stoppedAt: { step: 'pay' } }],
 	});
 });
-

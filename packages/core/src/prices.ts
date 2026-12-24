@@ -34,6 +34,9 @@ export function costOf(usage: Usage): number | null {
 	);
 }
 
+/** The first of these models whose price is not in the table: a spending limit cannot be kept with it. */
+export const unpricedModel = (models: string[]) => models.find((model) => !prices[model]);
+
 /** The cost of several calls; null as soon as one of them has no known price. */
 export function totalCost(usages: Usage[]): number | null {
 	let total = 0;

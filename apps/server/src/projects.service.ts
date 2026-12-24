@@ -86,6 +86,18 @@ export class ProjectService {
 		return fromRow(row);
 	}
 
+	/** What a set of runs of this project may spend, in US dollars; null when there is no limit. */
+	limit(id: string): number | null {
+		this.get(id);
+		return (this.sql.prepare('select set_limit from projects where id = ?').get(id) as { set_limit: number | null })
+			.set_limit;
+	}
+
+	setLimit(id: string, limit: number | null) {
+		this.get(id);
+		this.sql.prepare('update projects set set_limit = ? where id = ?').run(limit, id);
+	}
+
 	add(path: string): Project {
 		// a relative path would be read from the folder the server was started in, which the caller cannot know
 		if (!isAbsolute(path)) {

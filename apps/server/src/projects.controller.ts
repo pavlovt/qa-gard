@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, type Input, inject, Post, Put } from 'hinojs';
+import { Controller, Delete, Get, HttpCode, type Input, inject, Patch, Post, Put, Roles } from 'hinojs';
 import { z } from 'zod';
 import { AccountService } from './accounts.service.js';
 import { JobService } from './jobs.service.js';
@@ -6,6 +6,8 @@ import { ProjectService } from './projects.service.js';
 
 const byId = { params: z.object({ id: z.uuid() }) };
 const add = { body: z.object({ path: z.string().min(1) }) };
+// null takes the limit away; left out, nothing changes
+const change = { ...byId, body: z.object({ limit: z.number().positive().max(1_000_000).nullable().optional() }) };
 const answer = {
 	params: z.object({ id: z.uuid(), questionId: z.string().min(1) }),
 	body: z.object({ answer: z.string().trim().min(1).max(4000) }),
@@ -51,16 +53,36 @@ export class ProjectController {
 		return this.projects.add(body.path);
 	}
 
-	/** The project, what its `.qa-gard` folder holds, and its latest jobs. */
+	/** The project, what its `.qa-gard` folder holds, its latest jobs and its latest set of runs. */
 	@Get(':id', byId)
 	get({ params }: Input<typeof byId>) {
-		const project = this.projects.get(params.id);
-		return { project, files: this.projects.files(project), jobs: this.jobs.list(project.id) };
+		const project = this.withLimit(params.id);
+		const suite = this.jobs.latestSuite(project.id);
+		const jobs = this.jobs.list(project.id);
+		// whoever shows the set needs all of its runs, however many jobs came after them
+		const listed = new Set(jobs.map((job) => job.id));
+		for (const id of Object.values(suite?.jobs ?? {})) if (!listed.has(id)) jobs.push(this.jobs.get(id));
+		return { project, files: this.projects.files(project), jobs, suite };
+	}
+
+	/** Changes what qa-gard keeps about a project: its spending limit for a set of runs. */
+	@Roles('owner')
+	@Patch(':id', change)
+	change({ params, body }: Input<typeof change>) {
+		if (body.limit !== undefined) this.projects.setLimit(params.id, body.limit);
+		return this.withLimit(params.id);
+	}
+
+	private withLimit(id: string) {
+		return { ...this.projects.get(id), limit: this.projects.limit(id) };
 	}
 
 	@Delete(':id', byId)
 	@HttpCode(204)
-	remove({ params }: Input<typeof byId>) {
+	async remove({ params }: Input<typeof byId>) {
+		this.projects.get(params.id);
+		// a job that went on would write into a history that is gone
+		await this.jobs.stopProject(params.id);
 		this.projects.remove(params.id);
 	}
 
@@ -209,10 +231,28 @@ export class ProjectController {
 		return this.jobs.startSuite(params.id, body.flows);
 	}
 
-	/** Where a run of the suite stands: the job of each flow that was started. */
+	/** Where a set of runs stands: the job of each flow that was started. */
 	@Get(':id/suites/:suiteId', suiteId)
 	suite({ params }: Input<typeof suiteId>) {
 		return this.jobs.suite(params.id, params.suiteId);
+	}
+
+	@Post(':id/suites/:suiteId/pause', suiteId)
+	@HttpCode(204)
+	pauseSuite({ params }: Input<typeof suiteId>) {
+		this.jobs.pauseSuite(params.id, params.suiteId);
+	}
+
+	@Post(':id/suites/:suiteId/resume', suiteId)
+	@HttpCode(204)
+	resumeSuite({ params }: Input<typeof suiteId>) {
+		this.jobs.resumeSuite(params.id, params.suiteId);
+	}
+
+	@Post(':id/suites/:suiteId/stop', suiteId)
+	@HttpCode(204)
+	async stopSuite({ params }: Input<typeof suiteId>) {
+		await this.jobs.stopSuite(params.id, params.suiteId);
 	}
 
 	@Post(':id/flows/:flowId/runs', run)
