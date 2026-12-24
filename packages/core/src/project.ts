@@ -152,6 +152,8 @@ export type Group = {
 	/** How many flows it has. */
 	flows: number;
 	limit: number | null;
+	/** The bytes its checkout and its own folder took after it was last prepared; null before that. */
+	disk: number | null;
 	/** The job that is preparing it now. */
 	prepare: string | null;
 	/** Its latest set of runs. */

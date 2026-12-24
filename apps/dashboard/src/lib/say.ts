@@ -33,6 +33,17 @@ export const dateTime = (iso: string) =>
 export const time = (iso: string) =>
 	new Intl.DateTimeFormat(getLocale(), { timeStyle: 'medium' }).format(new Date(iso));
 export const count = (value: number) => new Intl.NumberFormat(getLocale()).format(value);
+/** A size on disk, in the unit a person would say it in. */
+export const bytes = (size: number) => {
+	const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;
+	const step = Math.min(units.length - 1, size > 0 ? Math.floor(Math.log(size) / Math.log(1024)) : 0);
+	return new Intl.NumberFormat(getLocale(), {
+		style: 'unit',
+		unit: units[step],
+		unitDisplay: 'short',
+		maximumFractionDigits: step > 1 ? 1 : 0,
+	}).format(size / 1024 ** step);
+};
 /** A cost in US dollars: tenths of a cent matter at this size. */
 export const money = (dollars: number) =>
 	new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'USD', minimumFractionDigits: 3 }).format(dollars);

@@ -708,3 +708,40 @@ test('after a change of the setup line or of the environment, the app is used on
 	expect(prepared).not.toContain('value');
 	await app.api.close();
 });
+
+test('a git project adds up what its groups spent, a deleted group included, and a group says what it takes on disk', async () => {
+	const used = { model: 'claude-sonnet-5-6', inputTokens: 1_000_000, outputTokens: 0 };
+	const app = await server({
+		agents: {
+			draft: async (options) => {
+				options.onUsage?.(used);
+				return { id: 'x', title: 'x', goal: 'x', needs: [], never: [], steps: [], checks: [] };
+			},
+		},
+	});
+	const from = await remote();
+	const { id } = await app.project(from);
+	const spend = async (of: string) => (await app.send('GET', `/projects/${of}/spend`)).body;
+	expect(await spend(id)).toEqual({ total: 0, today: 0, days: [] });
+
+	const one = await app.addGroup(id, 'one');
+	const two = await app.addGroup(id, 'two');
+	// not measured for a page: the number is there once the preparing is over
+	expect(one.disk).toBeNull();
+	await app.settled(one.id);
+	await app.settled(two.id);
+	await expect.poll(async () => (await app.group(one.id)).disk ?? 0, wait).toBeGreaterThan(appCode.length);
+
+	expect((await app.send('POST', `/projects/${one.id}/draft`, { goal: 'Log in' })).status).toBe(201);
+	expect((await app.send('POST', `/projects/${two.id}/draft`, { goal: 'Log in' })).status).toBe(201);
+	const cost = (await spend(one.id)).total as number;
+	expect(cost).toBeGreaterThan(0);
+	// the project has no jobs of its own: its spend is that of its groups
+	expect(await spend(id)).toMatchObject({ total: 2 * cost, today: 2 * cost, days: [{ cost: 2 * cost }] });
+
+	// what a deleted group spent was still spent
+	expect((await app.send('DELETE', `/groups/${one.id}`)).status).toBe(204);
+	expect(await spend(id)).toMatchObject({ total: 2 * cost, days: [{ cost: 2 * cost }] });
+	expect(await spend(two.id)).toMatchObject({ total: cost });
+	await app.api.close();
+});

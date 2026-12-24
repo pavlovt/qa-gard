@@ -6,7 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { stateNames } from '#lib/groups.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { explain } from '#lib/say.js';
+	import { bytes, explain } from '#lib/say.js';
 
 	/** `config`: the text of the group's `config.yml`, which only an owner gets; null when it has none. */
 	let {
@@ -60,6 +60,8 @@
 				dd class="font-mono break-all" '{group.branch}'
 				dt class="text-muted-foreground" '{m.col_commit()}'
 				dd class="font-mono" title={group.commit ?? undefined} '{group.commit?.slice(0, 10) ?? "—"}'
+				dt class="text-muted-foreground" '{m.col_disk()}'
+				dd title={m.col_disk_hint()} '{group.disk === null ? "—" : bytes(group.disk)}'
 			}
 			if owner {
 				Button size=sm variant=outline disabled={busy} onclick={update} '{m.update_group()}'

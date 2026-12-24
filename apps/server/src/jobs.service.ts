@@ -895,6 +895,9 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		return this.prepare(group);
 	}
 
+	/** The last measuring of a group's disk use, for a test to wait for. */
+	measuring: Promise<number> = Promise.resolve(0);
+
 	private prepare(group: Project): Job {
 		return this.start('prepare', group.id, {}, (_id, emit) => ({
 			executor: 'git',
@@ -907,6 +910,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				});
 				// a stop ends the job's status at once: git and the setup are still waited for
 				await working.catch(() => {});
+				// what the setup installed is most of what a group takes: counted now, off the job's time
+				this.measuring = this.groups.measure(group).catch(() => 0);
 				return status;
 			},
 		}));
@@ -939,6 +944,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			commit,
 			flows: this.projects.files(group).flows.length,
 			limit: this.projects.limit(groupId),
+			disk: this.groups.disk(groupId),
 			prepare,
 			suite: this.latestSuite(groupId),
 		};
@@ -959,6 +965,17 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			// a job that went on would write into a history that is gone
 			await this.stopProject(projectId);
 			await this.groups.removeFiles(project);
+			// what a group spent was spent: it stays with its project when the group's history goes
+			if (project.parentId !== undefined) {
+				this.sql
+					.prepare(
+						`insert into model_calls (project_id, at, data)
+						select ?, e.at, e.data from job_events e join jobs j on j.id = e.job_id
+						where j.project_id = ? and json_extract(e.data, '$.type') = 'usage'
+						union all select ?, at, data from model_calls where project_id = ?`,
+					)
+					.run(project.parentId, projectId, project.parentId, projectId);
+			}
 			this.projects.remove(projectId);
 		} finally {
 			this.groups.removing.delete(projectId);
@@ -1074,18 +1091,22 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	/**
 	 * What the project's calls to a model cost, in all and on each day, every job and every
-	 * draft included. A day is one of the machine the server runs on. A cost is null when a
+	 * draft included. For a git project: what its groups cost, those that were deleted too. A day is one of the machine the server runs on. A cost is null when a
 	 * model in it has no known price.
 	 */
 	spend(projectId: string): Spend {
 		this.projects.get(projectId);
-		const rows = this.sql
-			.prepare(
-				`select e.at as at, e.data as data from job_events e join jobs j on j.id = e.job_id
-				where j.project_id = ? and json_extract(e.data, '$.type') = 'usage'
-				union all select at, data from model_calls where project_id = ?`,
-			)
-			.all(projectId, projectId) as { at: string; data: string }[];
+		// a git project spends through its groups
+		const rows = [projectId, ...this.groups.list(projectId).map((group) => group.id)].flatMap(
+			(id) =>
+				this.sql
+					.prepare(
+						`select e.at as at, e.data as data from job_events e join jobs j on j.id = e.job_id
+						where j.project_id = ? and json_extract(e.data, '$.type') = 'usage'
+						union all select at, data from model_calls where project_id = ?`,
+					)
+					.all(id, id) as { at: string; data: string }[],
+		);
 		const days = new Map<string, Usage[]>();
 		const all: Usage[] = [];
 		for (const row of rows) {

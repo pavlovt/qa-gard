@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.2
+
+- **Flow groups: a git project's page says what its groups spent**, in all and by day
+  (`GET /api/projects/<id>/spend`). It used to say nothing, since the project runs nothing
+  itself. What a deleted group spent stays in that total.
+- **Flow groups: a group says what it takes on disk**, in the tables of groups and on its
+  page: its checkout with what the setup installed, and its own folder, measured after every
+  preparing (`disk` of a group, in bytes).
+
 ## 0.19.1
 
 What trying flow groups on brace-cms found.

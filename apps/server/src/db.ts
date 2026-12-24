@@ -96,6 +96,8 @@ export class Database implements OnApplicationShutdown {
 			['branch_flows', 'integer not null default 1'],
 			// of a git project: the environment of its app, as KEY=VALUE lines
 			['app_env', 'text'],
+			// of a group: the bytes its checkout and its own folder took when last measured
+			['disk_bytes', 'integer'],
 			// what runs by itself: when the suite starts, how the last such start went, where the end
 			// of a set is told, and how the last telling went. Each is JSON.
 			['schedule', 'text'],

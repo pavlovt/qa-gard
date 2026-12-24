@@ -10,7 +10,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { lstat, opendir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
 import {
@@ -190,6 +190,37 @@ export class GroupService {
 		const prepared = this.prepared(group.id);
 		if (!setup || prepared === null) return false;
 		return prepared !== this.preparedKey(prepared.split('\n')[0] as string, setup, this.appEnv(group));
+	}
+
+	/** The bytes a group's checkout and its own folder took when last measured; null before that. */
+	disk(id: string): number | null {
+		const row = this.sql.prepare('select disk_bytes from projects where id = ?').get(id) as
+			| { disk_bytes: number | null }
+			| undefined;
+		return row?.disk_bytes ?? null;
+	}
+
+	/**
+	 * Measures what a group takes on disk, and keeps the number. A checkout with what its setup
+	 * installed is large and takes a while to walk, so this is done after a preparing, never
+	 * for a page. A file that goes while it is counted is left out.
+	 */
+	async measure(group: Project): Promise<number> {
+		const sizeOf = async (dir: string): Promise<number> => {
+			let bytes = 0;
+			const entries = await opendir(dir).catch(() => null);
+			if (!entries) return 0;
+			for await (const entry of entries) {
+				const path = join(dir, entry.name);
+				// a link is counted as itself: what it points at is counted where it is, or is not the group's
+				if (entry.isDirectory()) bytes += await sizeOf(path);
+				else bytes += (await lstat(path).catch(() => null))?.size ?? 0;
+			}
+			return bytes;
+		};
+		const bytes = (await sizeOf(group.path)) + (await sizeOf(group.home));
+		this.sql.prepare('update projects set disk_bytes = ? where id = ?').run(bytes, group.id);
+		return bytes;
 	}
 
 	private setPrepared(id: string, value: string | null) {

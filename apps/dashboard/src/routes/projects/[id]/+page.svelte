@@ -237,6 +237,17 @@
 			p role=alert class="mt-4 text-sm text-destructive" '{error}'
 		}
 		GitProject projectId={data.project.id} groups={data.groups} envNames={data.envNames} owner={owner}
+		if data.spend.days.length {
+			p class="mt-10 text-sm" '{m.spend_total_groups({ total: amount(data.spend.total), today: amount(data.spend.today) })}'
+			details class="mt-1 text-sm" {
+				summary class="cursor-pointer text-muted-foreground" '{m.spend_by_day()}'
+				ul class="mt-2 space-y-1 text-muted-foreground" {
+					each data.spend.days as day (day.day) {
+						li '{day.day}: {amount(day.cost)}'
+					}
+				}
+			}
+		}
 	} else {
 		if data.group {
 			GroupPanel group={data.group} config={data.config} owner={owner} busy={following}

@@ -57,8 +57,9 @@ only). **Later commits to it are not taken over**, and qa-gard commits nothing b
 group's folder is the only copy of what you write in it. So `pnpm suite` in CI does not see a
 group's flows unless you copy them into the repository.
 
-A group also has its own run history and spend. Test accounts and the app environment belong
-to the git project, and its groups share them.
+A group also has its own run history and spend. The git project's page adds up what all its
+groups spent, those that were deleted since included. Test accounts and the app environment
+belong to the git project, and its groups share them.
 
 Everything else works as for any project, on the group's page: scan, explore, propose, write
 and try flows, break testing and runs. An owner edits the group's `config.yml` there.
@@ -103,7 +104,9 @@ run on older code. The group's page says so and links to the log of the preparin
 
 The setup command prints nothing to the log while it runs; the log says when it ended and how
 long it took. A checkout with its installed packages can take hundreds of megabytes in the
-data folder: one of a mid-sized pnpm workspace took 650 MB.
+data folder: one of a mid-sized pnpm workspace took 650 MB. Each group shows what it takes
+**on disk**, in the tables of groups and on its page. It is measured after every preparing,
+so what the app writes later is counted at the next one.
 
 ## Start, pause, stop, delete
 
@@ -121,7 +124,8 @@ data folder: one of a mid-sized pnpm workspace took 650 MB.
   **Resume** goes on. A pause during preparing takes effect before the first flow.
 - **Stop** ends the set, and closes the app and the browser.
 - **Delete** stops what is going on, then removes the checkout and the group's folder. **Its
-  flows and drafts go with it.** When files cannot be removed, the group stays, so that you can
+  flows, drafts and run history go with it**; what it spent stays in the total of its git
+  project. When files cannot be removed, the group stays, so that you can
   delete it again.
 
 A restart of the server stops everything. Groups, flows and reports are kept, a set that was

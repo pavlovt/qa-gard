@@ -16,7 +16,7 @@
 	} from '#lib/components/ui/table/index.js';
 	import { type GroupRow, removeGroup, stateNames } from '#lib/groups.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { dateTime, explain, money } from '#lib/say.js';
+	import { bytes, dateTime, explain, money } from '#lib/say.js';
 
 	/** `withProject`: the groups are of several projects, so each row names its own. */
 	let { groups, owner, withProject = false }: { groups: GroupRow[]; owner: boolean; withProject?: boolean } = $props();
@@ -96,6 +96,9 @@
 								a href={resolve('/jobs/[id]', { id: group.prepare })} title={m.prepare_log()} > Badge variant=secondary '{stateNames[group.state]()}'
 							} else {
 								Badge variant={group.state == "running" ? "secondary" : "outline"} '{stateNames[group.state]()}'
+							}
+							if group.disk !== null {
+								p class="mt-1 text-xs text-muted-foreground" title={m.col_disk_hint()} '{m.flow_group_disk({ size: bytes(group.disk) })}'
 							}
 						}
 						TableCell {
