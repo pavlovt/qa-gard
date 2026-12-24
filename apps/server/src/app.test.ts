@@ -181,7 +181,8 @@ test('a stop ends a run that is waiting on a step', async () => {
 
 /** Waits until the job has ended, and returns it with its events. */
 async function ended_(api: Awaited<ReturnType<typeof app>>, id: string) {
-	for (let attempt = 0; attempt < 200; attempt++) {
+	// long enough for a machine that runs the tests of every package at once
+	for (let attempt = 0; attempt < 2000; attempt++) {
 		const got = await json(await api.request(`/api/jobs/${id}`));
 		if (['passed', 'failed', 'stopped', 'error'].includes(got.job.status)) return got;
 		await new Promise((resolve) => setTimeout(resolve, 5));

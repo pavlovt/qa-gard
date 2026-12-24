@@ -3,6 +3,7 @@ import { CodedError, type Message, message } from './message.js';
 import type { Login } from './accounts.js';
 import type { Fault } from './breaks.js';
 import type { Device } from './device.js';
+import type { KeptSession } from './session.js';
 import type { Flow, Step } from './flow.js';
 import type { JobEventData, JobStatus } from './job.js';
 
@@ -80,6 +81,8 @@ export type RunOptions = {
 	login?: Login | null;
 	/** The screen to run on; a desktop when left out. */
 	device?: Device;
+	/** A login kept from an earlier run of the same set, to start with in place of logging in anew. */
+	session?: KeptSession | undefined;
 };
 
 /**
@@ -101,6 +104,7 @@ export async function runFlow({
 	faults,
 	login,
 	device,
+	session,
 }: RunOptions): Promise<JobStatus> {
 	const end = (status: JobStatus, reason?: Message) => {
 		emit({ type: 'status', status, ...(reason ? { reason } : {}) });
@@ -141,6 +145,7 @@ export async function runFlow({
 				...(faults?.length ? { faults } : {}),
 				...(login ? { login } : {}),
 				...(device && device !== 'desktop' ? { device } : {}),
+				...(login && session ? { session } : {}),
 			}),
 		);
 		if (login) emit({ type: 'log', message: message('login_done', { role: login.role, username: login.username }) });

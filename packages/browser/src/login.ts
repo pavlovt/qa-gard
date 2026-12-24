@@ -26,7 +26,11 @@ const mailStep = (login: Login) => `
    - For a link, call open_email_link. It waits for the e-mail and opens the link from it in this browser. The page it opens may have a button to press before you are logged in.
    If no e-mail comes, or the app refuses the code or the link, have the app send another one, once.`;
 
-const loginTask = (login: Login) => `Before the test starts, log in to the app as its "${login.role}" test account.
+const loginTask = (login: Login, resumed = false) => `Before the test starts, ${
+	resumed
+		? `make sure that you are logged in to the app as its "${login.role}" test account (${login.username}). This browser starts with the session of an earlier login of that account. Look at the app as it is open now: if it shows that you are logged in as that account (the name of the user, a log-out control, a page only a logged-in user gets), call report_login with ok=true at once, and do nothing else. If it shows a login page, or another user, log in:`
+		: `log in to the app as its "${login.role}" test account.`
+}
 
 1. Open ${login.url}.
 2. Type the user name "${login.username}" into its field.${
@@ -90,6 +94,8 @@ export type LogInOptions = {
 	beforeTurn?: () => Promise<void>;
 	/** The screen the browser imitates, for what the model is told about it. */
 	device?: Device;
+	/** The browser starts with the session of an earlier login: the model first looks whether it still holds. */
+	resumed?: boolean;
 };
 
 /**
@@ -169,7 +175,7 @@ export async function logIn({ login, browser, ...options }: LogInOptions): Promi
 			browser,
 			model: options.model,
 			system: testerSystem(options.baseUrl, options.language ?? 'en', options.knowledge ?? [], options.device),
-			task: loginTask(login),
+			task: loginTask(login, options.resumed),
 			tools: [typeSecret(login), ...(mailbox ? [openEmailLink] : []), reportLogin],
 			onTool: async (name, input) => {
 				if (name === 'report_login') return { done: input };

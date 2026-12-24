@@ -82,6 +82,10 @@ or apps that use a CDN would not load.
 Each run gets a fresh browser profile: no cookies, nothing signed in. Nothing carries over
 from one run to the next.
 
+The one exception is yours to switch on: with [`login.keep`](login.md#keeping-a-login-for-a-set-of-runs)
+the runs of one set share the session of a role's login. It is held in the memory of the
+qa-gard process while the set runs, and never written to disk.
+
 ## What the model sees
 
 The text and structure of the pages it visits, and screenshots of them, are sent to the

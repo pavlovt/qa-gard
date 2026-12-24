@@ -13,6 +13,7 @@ import {
 	type Executor,
 	factLines,
 	isTestEnvironment,
+	KeptSessions,
 	layout,
 	variantFlow,
 	type Flow,
@@ -211,13 +212,20 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	}
 
 	/** Starts a run of a flow and returns at once; the run goes on in the background. */
-	startRun(projectId: string, flowId: string, watch?: Watch, device: Device = 'desktop'): Job {
+	startRun(
+		projectId: string,
+		flowId: string,
+		watch?: Watch,
+		device: Device = 'desktop',
+		sessions?: KeptSessions,
+	): Job {
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		const flow = this.flow(project, files, flowId);
 
 		const login = this.accounts.login(project, config, flow.role);
+		const session = login && config.login?.keep ? sessions?.of(login.role, device) : undefined;
 		const begin = (id: string, emit: (event: JobEventData) => void) => {
 			const executor = this.executors.create({
 				jobId: id,
@@ -230,7 +238,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				executor: executor.name,
 				needs: this.runNeeds(executor, config, project),
 				work: (control: RunControl) =>
-					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login, device }),
+					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login, device, session }),
 			};
 		};
 		return this.start('run', projectId, { flow, device }, begin, watch);
@@ -475,9 +483,9 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		return this.startSet(
 			project,
 			{ kind: 'flows' },
-			(entry, watch) => {
+			(entry, watch, sessions) => {
 				const { flow, device } = splitEntry(entry);
-				return this.startRun(projectId, flow, watch, device);
+				return this.startRun(projectId, flow, watch, device, sessions);
 			},
 			// a group's home is there once the branch's flows were copied into it
 			group ? { plan: existsSync(project.home) ? plan() : null, later: plan } : { plan: plan() },
@@ -499,7 +507,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		return this.startSet(
 			project,
 			{ kind: 'repeat', flow: flowId },
-			(_entry, watch) => this.startRun(projectId, flowId, watch, device),
+			(_entry, watch, sessions) => this.startRun(projectId, flowId, watch, device, sessions),
 			{ plan: { config, ids }, firstOrFail: true },
 		);
 	}
@@ -603,7 +611,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private startSet(
 		project: Project,
 		of: { kind: SuiteRun['kind']; flow?: string },
-		startOne: (id: string, watch: Watch) => Job,
+		startOne: (id: string, watch: Watch, sessions: KeptSessions) => Job,
 		{ plan, later, firstOrFail = false }: { plan: Plan | null; later?: () => Plan; firstOrFail?: boolean },
 	): SuiteRun {
 		this.noSet(project, plan?.config.baseUrl);
@@ -623,8 +631,10 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			ended: null,
 		};
 		const set: LiveSet = { run, control: new RunControl(), done: Promise.resolve() };
+		// a login the config says to keep is kept for this set, and no longer
+		const sessions = new KeptSessions();
 		const startJob = (id: string) => {
-			const job = startOne(id, (event, control) => this.watch(set, event, control)).id;
+			const job = startOne(id, (event, control) => this.watch(set, event, control), sessions).id;
 			set.job = job;
 			run.jobs[id] = job;
 			return job;

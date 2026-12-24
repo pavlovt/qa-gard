@@ -15,6 +15,7 @@ import {
 	type Flow,
 	isTestEnvironment,
 	type JobEventData,
+	KeptSessions,
 	layout,
 	loginFor,
 	type Message,
@@ -251,6 +252,8 @@ async function runItems(
 	for (const file of suite.broken) log(`${file.flow}: ${file.reason}`);
 
 	let spent = 0;
+	/** The logins the config says to keep, for the length of this suite. */
+	const sessions = new KeptSessions();
 	/** Set once the limit is reached, or can no longer be kept. */
 	let over: Message | undefined;
 	for (const item of suite.items) {
@@ -297,6 +300,7 @@ async function runItems(
 
 		log(`${name}: running`);
 		const started = Date.now();
+		const login = loginFor(config, flow.role, account);
 		const events: JobEventData[] = [];
 		const usages: Usage[] = [];
 		const control = new RunControl();
@@ -322,7 +326,8 @@ async function runItems(
 			baseUrl: config.baseUrl,
 			control,
 			emit: (event) => events.push(event),
-			login: loginFor(config, flow.role, account),
+			login,
+			...(login && config.login?.keep ? { session: sessions.of(login.role, item.device) } : {}),
 			...(item.faults?.length ? { faults: item.faults } : {}),
 			...(item.device ? { device: item.device } : {}),
 		});

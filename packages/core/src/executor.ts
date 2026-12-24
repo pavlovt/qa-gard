@@ -3,6 +3,7 @@ import type { Fault, OracleId } from './breaks.js';
 import type { Device } from './device.js';
 import type { Check, Step } from './flow.js';
 import type { Text } from './message.js';
+import type { KeptSession } from './session.js';
 
 export type StepResult = {
 	/** False when the action could not be done, so the run cannot go on. */
@@ -42,6 +43,11 @@ export type ExecutorContext = {
 	login?: Login;
 	/** The screen to run on; a desktop when left out. */
 	device?: Device;
+	/**
+	 * With `login`: the session of an earlier login of this account to start with, and where to
+	 * leave this run's. The executor still makes sure that it is logged in.
+	 */
+	session?: KeptSession;
 };
 
 /**

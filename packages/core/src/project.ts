@@ -90,6 +90,11 @@ export const ProjectConfig = z.object({
 			 * mail on this port of 127.0.0.1, and the app has to be told to send its mail there.
 			 */
 			inbox: z.object({ port: z.number().int().min(1).max(65535) }).optional(),
+			/**
+			 * Within one set of runs, a role logs in once: the runs after it start with that session
+			 * and only make sure that it still holds. Without it every run logs in anew.
+			 */
+			keep: z.literal(true).optional(),
 		})
 		.optional(),
 	/**

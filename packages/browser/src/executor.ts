@@ -14,7 +14,9 @@ import {
 } from '@qa-gard/core';
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import type { Browser } from 'playwright';
+import type { Browser, BrowserContextOptions } from 'playwright';
+
+type StorageState = Exclude<BrowserContextOptions['storageState'], string | undefined>;
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { contextOf, PlaywrightBrowser } from './driver.js';
 import { Environment } from './environment.js';
@@ -190,7 +192,13 @@ export class ClaudeExecutor implements Executor {
 		const host = new URL(context.baseUrl).host;
 		this.#chromium = await launch(context.signal, this.#options.headed);
 		// a fresh profile for every run: no cookies, nothing signed in
-		const browserContext = await this.#chromium.newContext(contextOf(device));
+		// with a login kept from an earlier run of the set: its cookies and storage, and nothing else
+		const kept = context.login ? context.session : undefined;
+		const fresh = () => chromiumBrowser.newContext(contextOf(device));
+		const chromiumBrowser = this.#chromium;
+		const browserContext = kept?.state
+			? await chromiumBrowser.newContext({ ...contextOf(device), storageState: kept.state as StorageState }).catch(fresh)
+			: await fresh();
 		this.#files = uploadable(this.#options.uploads);
 		const browser = await PlaywrightBrowser.create(browserContext, {
 			allowedHosts: [host, ...(this.#options.allowedHosts ?? [])],
@@ -225,7 +233,9 @@ export class ClaudeExecutor implements Executor {
 				signal: this.#signal,
 				onUsage: this.#options.onUsage,
 				device,
+				resumed: Boolean(kept?.state),
 			});
+			kept?.keep(await browserContext.storageState());
 			this.#context.done.push(
 				`Logged in as the "${login.role}" test account (${login.username}), before the test started`,
 			);

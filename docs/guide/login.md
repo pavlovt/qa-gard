@@ -168,12 +168,40 @@ environment only.
 - Neither the password, the TOTP secret nor a code or link is written to an event, a note or
   a flow.
 
+## Keeping a login for a set of runs
+
+Every run logs in anew, in a fresh browser. For an app that limits how many codes or links
+it mails to one address, that is too many logins: the runs after the limit are refused.
+With `keep`, a role logs in once in a set of runs:
+
+```yaml
+login:
+  roles: [staff]
+  keep: true
+```
+
+- It holds within **one set**: Run all, Run 3 times, all break attempts on a flow, one
+  `pnpm suite`. The first run of a role on a screen logs in. The runs after it start with
+  the cookies and the local storage that browser had once it was logged in, and the model only
+  looks whether the app still shows the account as logged in. That look is one short call to
+  the model in place of the whole login.
+- **When the session is gone**, because a flow logged out, a break attempt ended it, or the
+  [reset command](configuration.md#resetting-the-test-data) emptied the sessions, the run logs
+  in as usual and leaves the new session for the next.
+- A run on its own (**Run**, a try of a draft, one break attempt) always logs in anew.
+- The session is held in memory for as long as the set runs, and is never written to disk.
+- What it costs you: the runs of a set are no longer strangers to each other. What one run
+  left in the browser's storage (a dismissed banner, a chosen language, a cart the app keeps
+  in local storage) is there for the next. Leave `keep` out when your flows must each start
+  as a first visit.
+
 ## What it does not do yet
 
 - A login that ends in the middle of a walk or a run is not renewed.
-- Every run logs in again. A login is not kept between runs. An app that limits how many mails
-  it sends to one address (brace-cms: 5 links an hour) refuses the runs after that: raise the
-  limit in the test copy, or use a password where there is one.
+- Without [`keep`](#keeping-a-login-for-a-set-of-runs) every run logs in again. An app that
+  limits how many mails it sends to one address (brace-cms: 5 links an hour) refuses the runs
+  after that: set `keep`, raise the limit in the test copy, or use a password where there is
+  one.
 - Codes by SMS, passkeys and single sign-on with an outside provider are not supported. For
   those, use a test copy of the app with that step switched off.
 - The inbox takes mail over plain SMTP only: not from an app that sends through a provider's
