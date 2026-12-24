@@ -38,7 +38,7 @@ bugs:
 
 | Field | What it is |
 |---|---|
-| `start` | The command that starts the app. It must answer at the `baseUrl` of `config.yml`. |
+| `start` | The command that starts the app. It must answer at the `baseUrl` of `config.yml`, or at `start.readyUrl` when the config has one. It is used instead of `start.command`. It does not get the `ANTHROPIC_*` and `QA_GARD_*` variables. |
 | `bugs[].id` | Lower-case letters, digits and hyphens. |
 | `bugs[].what` | What is wrong, in one sentence. |
 | `bugs[].env` | The environment that starts the app with this bug in it. |
@@ -60,6 +60,14 @@ pnpm measure <repository> --repeat 3 --out docs/measurements
 It needs `ANTHROPIC_API_KEY`, and nothing may be listening at `baseUrl`. It spends real
 tokens: flows × (bugs + 1) × repeat runs. It exits with 0 only when there was no false
 pass, no false fail and no run without a verdict.
+
+A flow whose `role` is in `login.roles` starts logged in, as in a normal run: the account
+comes from `QA_GARD_ACCOUNT_<ROLE>_USERNAME` and `_PASSWORD` (and `_TOTP`, `_EMAIL`) in
+the environment, and a config with `login.inbox` has the test inbox listening. An account
+that is missing stops the measurement before the first run. See [Logging in](login.md).
+
+With `--out` the file is written after every run, so a measurement that breaks off keeps
+what it has paid for.
 
 ## Reading the numbers
 
@@ -92,5 +100,10 @@ What this does and does not show:
 - Haiku for the steps alone saves little here, because the checks are most of the cost.
 - These are 12 runs on a toy app with one-action steps. They say the method works. They do
   not say how qa-gard does on your app: measure that with your own bugs.
+
+On a real app, brace-cms, with five flows of a few steps each, five real bugs put back and
+both jobs on claude-sonnet-5-6: 0 false passes of 5, 0 false fails of 25, 30 seconds and
+$0.087 per run. The flows were written knowing the bugs, and two of them failed falsely on
+the clean app until their steps were reworded: see `docs/measurements/brace-cms`.
 
 The full results are in `docs/measurements`. See also [Cost](cost.md).

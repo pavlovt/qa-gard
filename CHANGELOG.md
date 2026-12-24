@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0
+
+- **`pnpm measure` logs in.** Its runs now go the way the runs of `pnpm suite` do: a flow
+  whose role logs in starts logged in with the test account from the environment, the test
+  inbox listens when the config has one, and the app is waited for at `start.readyUrl`. A
+  missing account stops the measurement before the first run, and with `--out` the results
+  are written after every run.
+- **Fixed:** `pnpm measure` gave the app under test the `ANTHROPIC_*` and `QA_GARD_*`
+  variables, the API key among them. It no longer does.
+- The seeded-bug measurement on a real app, brace-cms, is in `docs/measurements/brace-cms`.
+
 ## 0.14.0
 
 - **Run all.** The project page has a **Run all** button: every flow of the suite, one after

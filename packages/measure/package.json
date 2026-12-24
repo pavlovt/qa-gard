@@ -1,19 +1,22 @@
 {
 	"name": "@qa-gard/measure",
-	"version": "0.14.0",
+	"version": "0.15.0",
 	"private": true,
 	"type": "module",
 	"scripts": {
 		"start": "tsx --env-file-if-exists=../../apps/server/.env src/main.ts",
+		"test": "vitest run",
 		"check": "tsc -p ."
 	},
 	"dependencies": {
 		"@qa-gard/browser": "workspace:*",
+		"@qa-gard/ci": "workspace:*",
 		"@qa-gard/core": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "^24.0.0",
+		"@types/node": "^26.6.12",
 		"tsx": "^4.20.0",
-		"typescript": "^6.0.3"
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.2"
 	}
 }

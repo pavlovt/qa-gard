@@ -326,7 +326,8 @@ of the project it is measured on.
 3. Seeded-bug measurement. Then the site (see [Site and documentation](#site-and-documentation)).
    Done for the sample app: `pnpm measure`, `docs/measurements`, `apps/site`. (Bulgarian was added here and removed in 0.9.0; the
    language switch stays.)
-   Not done: the same measurement on brace-cms and kvesto, which needs their bugs behind
+   Done for brace-cms too: `docs/measurements/brace-cms`.
+   Not done: the same measurement on kvesto, which needs its bugs behind
    switches and a way to log in.
 4. App model: scan, questions, browser verification. Done: `packages/scan`, `exploreApp` in
    `packages/browser`, the project page, `docs/guide/app-model.md`. Not done: starting the

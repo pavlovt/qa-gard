@@ -1,8 +1,11 @@
 {
 	"name": "@qa-gard/ci",
-	"version": "0.14.0",
+	"version": "0.15.0",
 	"private": true,
 	"type": "module",
+	"exports": {
+		"./suite": "./src/suite.ts"
+	},
 	"scripts": {
 		"start": "tsx --env-file-if-exists=../../apps/server/.env src/main.ts",
 		"test": "vitest run",

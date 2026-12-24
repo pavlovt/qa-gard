@@ -1,0 +1,415 @@
+{
+	"models": {
+		"steps": "claude-sonnet-5-6",
+		"checks": "claude-sonnet-5-6"
+	},
+	"repeat": 1,
+	"summary": {
+		"runs": 30,
+		"counts": {
+			"caught": 5,
+			"false-pass": 0,
+			"clean-pass": 25,
+			"false-fail": 0,
+			"no-verdict": 0
+		},
+		"falsePassRate": 0,
+		"falseFailRate": 0,
+		"missedBugs": [],
+		"secondsPerRun": 29.540000000000003,
+		"inputTokens": 2729076,
+		"outputTokens": 49319,
+		"cost": 2.5985072000000002,
+		"costPerRun": 0.08661690666666667
+	},
+	"runs": [
+		{
+			"flow": "find-old-visitor",
+			"bug": null,
+			"status": "passed",
+			"seconds": 27.9,
+			"inputTokens": 89427,
+			"outputTokens": 1393,
+			"cost": 0.0779957,
+			"failedChecks": []
+		},
+		{
+			"flow": "hindi-title",
+			"bug": null,
+			"status": "passed",
+			"seconds": 43.7,
+			"inputTokens": 151637,
+			"outputTokens": 2623,
+			"cost": 0.15524050000000003,
+			"failedChecks": []
+		},
+		{
+			"flow": "japanese-title",
+			"bug": null,
+			"status": "passed",
+			"seconds": 39,
+			"inputTokens": 116703,
+			"outputTokens": 2210,
+			"cost": 0.12020449999999999,
+			"failedChecks": []
+		},
+		{
+			"flow": "mistyped-link",
+			"bug": null,
+			"status": "passed",
+			"seconds": 15.7,
+			"inputTokens": 43409,
+			"outputTokens": 1085,
+			"cost": 0.0671721,
+			"failedChecks": []
+		},
+		{
+			"flow": "past-last-page",
+			"bug": null,
+			"status": "passed",
+			"seconds": 19.5,
+			"inputTokens": 51846,
+			"outputTokens": 982,
+			"cost": 0.0570344,
+			"failedChecks": []
+		},
+		{
+			"flow": "find-old-visitor",
+			"bug": "slug-marks-lost",
+			"status": "passed",
+			"seconds": 25.2,
+			"inputTokens": 73565,
+			"outputTokens": 1390,
+			"cost": 0.0733743,
+			"failedChecks": []
+		},
+		{
+			"flow": "hindi-title",
+			"bug": "slug-marks-lost",
+			"status": "failed",
+			"seconds": 42.3,
+			"inputTokens": 135883,
+			"outputTokens": 2382,
+			"cost": 0.1332983,
+			"failedChecks": [
+				"whole-words"
+			],
+			"evidence": [
+				"whole-words: On the Posts list (/posts), the saved draft titled \"हिन्दी समाचार\" shows the slug \"हनद-समचर\", not \"हिन्दी-समाचार\". The vowel signs and the virama are missing."
+			]
+		},
+		{
+			"flow": "japanese-title",
+			"bug": "slug-marks-lost",
+			"status": "passed",
+			"seconds": 38.6,
+			"inputTokens": 128117,
+			"outputTokens": 2186,
+			"cost": 0.11466230000000001,
+			"failedChecks": []
+		},
+		{
+			"flow": "mistyped-link",
+			"bug": "slug-marks-lost",
+			"status": "passed",
+			"seconds": 17.6,
+			"inputTokens": 43056,
+			"outputTokens": 1149,
+			"cost": 0.0529808,
+			"failedChecks": []
+		},
+		{
+			"flow": "past-last-page",
+			"bug": "slug-marks-lost",
+			"status": "passed",
+			"seconds": 19.4,
+			"inputTokens": 59172,
+			"outputTokens": 970,
+			"cost": 0.0410428,
+			"failedChecks": []
+		},
+		{
+			"flow": "find-old-visitor",
+			"bug": "slug-japanese-refused",
+			"status": "passed",
+			"seconds": 25.1,
+			"inputTokens": 73269,
+			"outputTokens": 1402,
+			"cost": 0.0720583,
+			"failedChecks": []
+		},
+		{
+			"flow": "hindi-title",
+			"bug": "slug-japanese-refused",
+			"status": "passed",
+			"seconds": 48.9,
+			"inputTokens": 152477,
+			"outputTokens": 2600,
+			"cost": 0.14841669999999998,
+			"failedChecks": []
+		},
+		{
+			"flow": "japanese-title",
+			"bug": "slug-japanese-refused",
+			"status": "failed",
+			"seconds": 32.6,
+			"inputTokens": 100266,
+			"outputTokens": 1824,
+			"cost": 0.08810219999999999,
+			"failedChecks": [],
+			"reason": "Step save could not be done.",
+			"stuck": [
+				"save: I clicked \"Save draft\" and the app refused with the toast \"Some fields need fixing.\" The empty Slug field shows \"Only lowercase letters, digits and single dashes\", with the Japanese title as its grey placeholder; the page stayed on New Post and I changed no fields."
+			]
+		},
+		{
+			"flow": "mistyped-link",
+			"bug": "slug-japanese-refused",
+			"status": "passed",
+			"seconds": 17,
+			"inputTokens": 43008,
+			"outputTokens": 1166,
+			"cost": 0.0492964,
+			"failedChecks": []
+		},
+		{
+			"flow": "past-last-page",
+			"bug": "slug-japanese-refused",
+			"status": "passed",
+			"seconds": 20.7,
+			"inputTokens": 59188,
+			"outputTokens": 977,
+			"cost": 0.0411336,
+			"failedChecks": []
+		},
+		{
+			"flow": "find-old-visitor",
+			"bug": "link-refused-says-sent",
+			"status": "passed",
+			"seconds": 28.2,
+			"inputTokens": 85864,
+			"outputTokens": 1360,
+			"cost": 0.0726198,
+			"failedChecks": []
+		},
+		{
+			"flow": "hindi-title",
+			"bug": "link-refused-says-sent",
+			"status": "passed",
+			"seconds": 48.4,
+			"inputTokens": 160339,
+			"outputTokens": 2738,
+			"cost": 0.1383251,
+			"failedChecks": []
+		},
+		{
+			"flow": "japanese-title",
+			"bug": "link-refused-says-sent",
+			"status": "passed",
+			"seconds": 40.1,
+			"inputTokens": 134757,
+			"outputTokens": 2193,
+			"cost": 0.12519550000000002,
+			"failedChecks": []
+		},
+		{
+			"flow": "mistyped-link",
+			"bug": "link-refused-says-sent",
+			"status": "failed",
+			"seconds": 16.6,
+			"inputTokens": 46074,
+			"outputTokens": 1043,
+			"cost": 0.0576538,
+			"failedChecks": [
+				"told",
+				"claims-sent"
+			],
+			"evidence": [
+				"told: The login page shows no message saying the address is invalid. With \"ann@gmail\" in \"Your email\", it says \"If that email has an account, a link is on its way. It works once.\"",
+				"claims-sent: The login page at /login currently says \"If that email has an account, a link is on its way. It works once.\", with \"ann@gmail\" in the \"Your email\" field. The wording is conditional on the account existing, but it does tell the visitor that a link is on its way."
+			]
+		},
+		{
+			"flow": "past-last-page",
+			"bug": "link-refused-says-sent",
+			"status": "passed",
+			"seconds": 19.1,
+			"inputTokens": 51852,
+			"outputTokens": 981,
+			"cost": 0.039469000000000004,
+			"failedChecks": []
+		},
+		{
+			"flow": "find-old-visitor",
+			"bug": "visitor-search-newest-only",
+			"status": "failed",
+			"seconds": 26.1,
+			"inputTokens": 72717,
+			"outputTokens": 1484,
+			"cost": 0.07224470000000001,
+			"failedChecks": [
+				"found"
+			],
+			"evidence": [
+				"found: On /visitors?search=first.customer%40example.com, the search box contains \"first.customer@example.com\", but the table under \"Email / Status / Joined\" has no rows and reads \"No visitors.\""
+			]
+		},
+		{
+			"flow": "hindi-title",
+			"bug": "visitor-search-newest-only",
+			"status": "passed",
+			"seconds": 53.7,
+			"inputTokens": 180425,
+			"outputTokens": 2987,
+			"cost": 0.16291930000000002,
+			"failedChecks": []
+		},
+		{
+			"flow": "japanese-title",
+			"bug": "visitor-search-newest-only",
+			"status": "passed",
+			"seconds": 39.9,
+			"inputTokens": 134137,
+			"outputTokens": 2199,
+			"cost": 0.11685350000000001,
+			"failedChecks": []
+		},
+		{
+			"flow": "mistyped-link",
+			"bug": "visitor-search-newest-only",
+			"status": "passed",
+			"seconds": 16.7,
+			"inputTokens": 43472,
+			"outputTokens": 1093,
+			"cost": 0.054737600000000004,
+			"failedChecks": []
+		},
+		{
+			"flow": "past-last-page",
+			"bug": "visitor-search-newest-only",
+			"status": "passed",
+			"seconds": 21.3,
+			"inputTokens": 59196,
+			"outputTokens": 985,
+			"cost": 0.036316,
+			"failedChecks": []
+		},
+		{
+			"flow": "find-old-visitor",
+			"bug": "huge-page-error",
+			"status": "passed",
+			"seconds": 24.9,
+			"inputTokens": 73425,
+			"outputTokens": 1378,
+			"cost": 0.0730987,
+			"failedChecks": []
+		},
+		{
+			"flow": "hindi-title",
+			"bug": "huge-page-error",
+			"status": "passed",
+			"seconds": 42.4,
+			"inputTokens": 138411,
+			"outputTokens": 2343,
+			"cost": 0.14544769999999999,
+			"failedChecks": []
+		},
+		{
+			"flow": "japanese-title",
+			"bug": "huge-page-error",
+			"status": "passed",
+			"seconds": 39.8,
+			"inputTokens": 132447,
+			"outputTokens": 2106,
+			"cost": 0.11811369999999999,
+			"failedChecks": []
+		},
+		{
+			"flow": "mistyped-link",
+			"bug": "huge-page-error",
+			"status": "passed",
+			"seconds": 16.6,
+			"inputTokens": 43285,
+			"outputTokens": 1130,
+			"cost": 0.049542499999999996,
+			"failedChecks": []
+		},
+		{
+			"flow": "past-last-page",
+			"bug": "huge-page-error",
+			"status": "failed",
+			"seconds": 19.2,
+			"inputTokens": 51652,
+			"outputTokens": 960,
+			"cost": 0.043957399999999994,
+			"failedChecks": [
+				"list",
+				"no-server-error"
+			],
+			"evidence": [
+				"list: At /posts?page=99999999999999999999 the content area shows only \"500\" and \"API error 500\" inside the app layout. No posts list, empty or filled, is shown.",
+				"no-server-error: 1 server errors: 500 GET /posts?page=99999999999999999999"
+			]
+		}
+	],
+	"firstPassBeforeRewording": [
+		{
+			"flow": "find-old-visitor",
+			"bug": null,
+			"status": "passed",
+			"seconds": 27.6,
+			"inputTokens": 85014,
+			"outputTokens": 1354,
+			"cost": 0.09859399999999999,
+			"failedChecks": []
+		},
+		{
+			"flow": "hindi-title",
+			"bug": null,
+			"status": "passed",
+			"seconds": 41.7,
+			"inputTokens": 143594,
+			"outputTokens": 2409,
+			"cost": 0.15649380000000002,
+			"failedChecks": []
+		},
+		{
+			"flow": "japanese-title",
+			"bug": null,
+			"status": "passed",
+			"seconds": 40.8,
+			"inputTokens": 128141,
+			"outputTokens": 2228,
+			"cost": 0.1275513,
+			"failedChecks": []
+		},
+		{
+			"flow": "mistyped-link",
+			"bug": null,
+			"status": "failed",
+			"seconds": 10,
+			"inputTokens": 20893,
+			"outputTokens": 561,
+			"cost": 0.0285153,
+			"failedChecks": [],
+			"reason": "Step ask could not be done.",
+			"stuck": [
+				"ask: I entered \"ann@gmail\" in \"Your email\" and clicked \"Email me a sign-in link\"; the app refused with \"Must be an email address\". Afterwards the login form's \"Email\" field also showed \"ann@gmail\", although I had only filled the lower field."
+			]
+		},
+		{
+			"flow": "past-last-page",
+			"bug": null,
+			"status": "failed",
+			"seconds": 22.3,
+			"inputTokens": 46814,
+			"outputTokens": 1408,
+			"cost": 0.0454476,
+			"failedChecks": [],
+			"reason": "Step open could not be done.",
+			"stuck": [
+				"open: I opened /admin/posts?page=99999999999999999999, and the app answered with HTTP 404 and a \"404 Not found\" page inside the admin layout instead of a posts list. The sidebar's Posts link points to this same /posts route under /admin."
+			]
+		}
+	]
+}
