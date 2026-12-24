@@ -2,6 +2,7 @@ import { parse } from 'yaml';
 import type { Fact, Goal, Question, Review } from './model.js';
 import { z } from 'zod';
 import type { Flow } from './flow.js';
+import type { SuiteRun } from './job.js';
 
 /** What qa-gard keeps in a tested repository, beside its code. */
 export const layout = {
@@ -39,7 +40,14 @@ export const ProjectConfig = z.object({
 	/** Where the tested app answers. */
 	baseUrl: z.url(),
 	/** How to start the tested app, when qa-gard should do that itself. */
-	start: z.object({ command: z.string().min(1), readyUrl: z.url().optional() }).optional(),
+	start: z
+		.object({
+			command: z.string().min(1),
+			readyUrl: z.url().optional(),
+			/** Prepares a checkout qa-gard made itself, before `command` can work there: `pnpm install`. */
+			setup: z.string().min(1).optional(),
+		})
+		.optional(),
 	models: Models.default(() => Models.parse({})),
 	/**
 	 * What kind of environment `baseUrl` is. Break attempts are destructive and run only
@@ -80,8 +88,51 @@ export function parseProjectConfig(text: string): ProjectConfig {
 	return ProjectConfig.parse(parse(text));
 }
 
-/** A repository qa-gard tests, registered by its path on the machine the server runs on. */
-export type Project = { id: string; name: string; path: string; createdAt: string };
+/**
+ * What qa-gard tests. A folder on the machine the server runs on, registered by its path. Or
+ * a git project (`url`): a repository qa-gard clones itself, which holds flow groups and runs
+ * nothing of its own. Or a flow group (`parentId`, `branch`): a checkout of a branch of a git
+ * project, with flows of its own. Everything that takes a project's id takes a group's.
+ */
+export type Project = {
+	id: string;
+	name: string;
+	/** The code: the folder, the checkout of a group, or the clone of a git project. */
+	path: string;
+	createdAt: string;
+	/** The folder that holds `.qa-gard`: `path`, except for a group, whose flows are not in its checkout. */
+	home: string;
+	url?: string;
+	description?: string;
+	parentId?: string;
+	branch?: string;
+};
+
+/** `not_ready`: the checkout was never prepared, or the last preparing left it unfit to run. */
+export type GroupState = 'not_ready' | 'idle' | 'preparing' | 'running' | 'paused';
+
+/** A flow group as the list of all groups shows it. */
+export type Group = {
+	id: string;
+	name: string;
+	branch: string;
+	/** The git project it belongs to. */
+	projectId: string;
+	projectName: string;
+	createdAt: string;
+	path: string;
+	home: string;
+	state: GroupState;
+	/** The commit its checkout is prepared at; null while it is not ready. */
+	commit: string | null;
+	/** How many flows it has. */
+	flows: number;
+	limit: number | null;
+	/** The job that is preparing it now. */
+	prepare: string | null;
+	/** Its latest set of runs. */
+	suite: SuiteRun | null;
+};
 
 /** What the repository's `.qa-gard` folder holds now. */
 export type ProjectFiles = {

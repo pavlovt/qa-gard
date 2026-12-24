@@ -3,9 +3,10 @@ import type { Text } from './message.js';
 import type { Usage } from './prices.js';
 /**
  * A job is anything the dashboard starts and follows: a scan of a repository, an
- * exploration of the running app, a proposal of flows, or a run of a flow.
+ * exploration of the running app, a proposal of flows, or a run of a flow. `prepare` brings
+ * the checkout of a flow group up to date.
  */
-export type JobKind = 'scan' | 'explore' | 'propose' | 'breaks' | 'hunt' | 'run';
+export type JobKind = 'scan' | 'explore' | 'propose' | 'breaks' | 'hunt' | 'run' | 'prepare';
 
 /**
  * - `passed`, `failed`: the run ended and its checks decided.
@@ -47,7 +48,12 @@ export type SuiteRun = {
 	/** The flow whose break attempts a `breaks` set runs. */
 	flow?: string;
 	createdAt: string;
-	/** The flows it runs, in order; in a `breaks` set, the ids of the attempts. */
+	/** The job that brings a group's checkout up to date before the first run. Only a group's set has it. */
+	prepare?: string;
+	/**
+	 * The flows it runs, in order; in a `breaks` set, the ids of the attempts. Empty while a
+	 * group that was never prepared is being prepared: its flows are not there yet.
+	 */
 	flows: string[];
 	/** The job of each flow that was started, by the flow's id. */
 	jobs: Record<string, string>;

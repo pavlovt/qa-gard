@@ -67,6 +67,7 @@ password is changed.
 | `run_flow` | Run a flow of the suite to a verdict |
 | `run_suite`, `wait_for_suite` | Run every flow of the suite, or the ones named, one after the other, and report each: the verdict, the checks that failed, the step a run could not do |
 | `pause_suite`, `resume_suite`, `stop_suite` | Hold such a run after the current step, let it go on, or end it |
+| `list_groups` | The [flow groups](flow-groups.md) of git projects, with their branch, state and latest run |
 | `get_job`, `wait_for_job`, `stop_job`, `get_screenshot` | Follow a job, stop it, and look at a screenshot it kept |
 | `get_breaks`, `write_breaks`, `run_break`, `run_breaks`, `hunt` | [Break testing](break-testing.md), only against a test environment. `run_breaks` reports the attempts like a suite, and `wait_for_suite` goes on waiting for them |
 
@@ -86,6 +87,11 @@ the report says how the set `ended`, what it `spent` and its `limit`. Waiting re
 while a set is paused. A restart of the server ends it as `interrupted`, and its report can
 still be read. The limit itself is set in the dashboard, not by a tool.
 
+`get_project` names the latest run of the suite, so one started in the dashboard can be paused
+or stopped. A [flow group](flow-groups.md) is given wherever a tool takes `project`: by its id,
+as `project/group`, or by its name when only one has it. `run_suite` on a group first brings its
+checkout up to date, and answers with `preparing` while that goes on.
+
 ## What the model cannot do
 
 Some things stay with a person, because a model that both writes the tests and fixes the
@@ -99,6 +105,8 @@ code could otherwise make a run pass without fixing anything:
 - **See or set the password of a test account.** Accounts are saved in the dashboard or come
   from the environment ([Logging in](login.md)).
 - **Invite or remove people.**
+- **Add a git project, make or delete a flow group, or change its `config.yml` or app
+  environment.** These name commands that run on the qa-gard machine.
 
 The model is also told, with the tools, to fix the app and not the flow, and to say so when
 it believes a flow is wrong.

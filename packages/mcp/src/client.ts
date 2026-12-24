@@ -4,6 +4,7 @@ import type {
 	Breaks,
 	Cell,
 	Flow,
+	Group,
 	Job,
 	JobEvent,
 	JobStatus,
@@ -40,6 +41,10 @@ export type ProjectDetails = {
 	project: Project & { limit: number | null };
 	files: ProjectFiles;
 	jobs: Job[];
+	/** The set of runs that started last, or null. */
+	suite: SuiteRun | null;
+	/** Only for a flow group. */
+	group?: Group;
 };
 export type JobDetails = { job: Job; events: JobEvent[] };
 export type BreakTable = {
@@ -140,6 +145,8 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 			runVariant: (id: string, flow: string, variant: string) =>
 				call<Job>(`/projects/${id}/flows/${flow}/breaks/${variant}/runs`, post()),
 		},
+		/** The flow groups of all git projects. */
+		groups: { list: () => call<Group[]>('/groups') },
 		jobs: {
 			get: (id: string) => call<JobDetails>(`/jobs/${id}`),
 			reword: (id: string, step: string, text: string) =>

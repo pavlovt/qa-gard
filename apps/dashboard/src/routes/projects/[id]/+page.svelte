@@ -5,6 +5,8 @@
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.js';
 	import Accounts from '#lib/components/Accounts.svelte';
+	import GitProject from '#lib/components/GitProject.svelte';
+	import GroupPanel from '#lib/components/GroupPanel.svelte';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -16,6 +18,7 @@
 		TableHeader,
 		TableRow,
 	} from '#lib/components/ui/table/index.js';
+	import { removeGroup } from '#lib/groups.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { dateTime, explain, say, money } from '#lib/say.js';
 	import type { PageProps } from './$types';
@@ -55,6 +58,9 @@
 	);
 	/** What a set names its runs by: flows, or the break attempts on one flow. */
 	const runName = (id: string) => (suite?.kind === 'breaks' ? id : flowTitle(id));
+
+	/** The group's checkout is being brought up to date for this set: no run of it has started yet. */
+	let preparing = $derived(data.jobs.some((job) => job.id === suite?.prepare && !isFinal(job.status)));
 
 	const runAll = () => change(async () => void (await api().projects.runSuite(data.project.id)));
 	const control = (verb: 'pause' | 'resume' | 'stop') =>
@@ -149,10 +155,23 @@
 		return change(() => api().projects.reject(data.project.id, flowId, reason.trim() || undefined));
 	}
 
+	// removing what has files of its own, a git project or a group, is for an owner
+	let removable = $derived(owner || (data.project.url === undefined && !data.group));
+
 	async function remove() {
-		if (!confirm(m.remove_confirm({ name: data.project.name }))) return;
-		await api().projects.remove(data.project.id);
-		await goto(resolve('/'));
+		error = '';
+		try {
+			if (data.group) {
+				const { id, name, projectId } = data.group;
+				if (await removeGroup(id, name)) await goto(resolve('/projects/[id]', { id: projectId }));
+				return;
+			}
+			if (!confirm(m.remove_confirm({ name: data.project.name }))) return;
+			await api().projects.remove(data.project.id);
+			await goto(resolve('/'));
+		} catch (e) {
+			error = explain(e);
+		}
 	}
 </script>
 
@@ -162,58 +181,76 @@
 	div class="flex items-start justify-between gap-4" {
 		div class="min-w-0" {
 			h1 class="text-2xl font-semibold tracking-tight break-words" '{data.project.name}'
-			p class="mt-1 text-sm break-all text-muted-foreground" '{data.project.path}'
+			p class="mt-1 text-sm break-all text-muted-foreground" '{data.project.url ?? data.project.path}'
+			if data.project.description {
+				p class="mt-1 text-sm break-words" '{data.project.description}'
+			}
 		}
-		Button variant=outline onclick={remove} '{m.remove()}'
+		if removable {
+			Button variant=outline onclick={remove} '{data.group ? m.delete_group() : m.remove()}'
+		}
 	}
 
-	if !data.files.initialized {
-		p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{m.not_initialized()}'
-	} else if data.files.configError {
-		p role=alert class="mt-6 rounded-md border border-destructive/40 p-4 text-sm text-destructive" '{say({ code: "config_invalid", params: { detail: data.files.configError } })}'
-	} else if data.files.config {
-		p class="mt-6 text-sm" {
-			span class="text-muted-foreground" '{m.tested_at()}'
-			' {data.files.config.baseUrl}'
+	if data.project.url !== undefined {
+		if error {
+			p role=alert class="mt-4 text-sm text-destructive" '{error}'
 		}
+		GitProject projectId={data.project.id} groups={data.groups} envNames={data.envNames} owner={owner}
 	} else {
-		p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{m.no_config()}'
-	}
-
-	if error {
-		p role=alert class="mt-4 text-sm text-destructive" '{error}'
-	}
-
-	div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
-		div class="flex items-center gap-1.5" {
-			h2 class="text-lg font-semibold" '{m.app_model()}'
-			InfoTip topic=model
+		if data.group {
+			GroupPanel group={data.group} config={data.config} owner={owner} busy={following}
 		}
-		div class="flex gap-2" {
-			Button size=sm variant=outline disabled={demo} onclick={() => start('scan')} '{data.files.facts.length ? m.scan_again() : m.scan()}'
-			Button size=sm variant=outline disabled={demo || !data.files.config} onclick={() => start('explore')} '{m.explore()}'
+
+		if data.group && !data.files.config && !data.files.configError {
+			p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{data.group.commit === null ? m.flow_group_not_prepared() : m.flow_group_no_config()}'
+		} else if !data.files.initialized {
+			p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{m.not_initialized()}'
+		} else if data.files.configError {
+			p role=alert class="mt-6 rounded-md border border-destructive/40 p-4 text-sm text-destructive" '{say({ code: "config_invalid", params: { detail: data.files.configError } })}'
+		} else if data.files.config {
+			p class="mt-6 text-sm" {
+				span class="text-muted-foreground" '{m.tested_at()}'
+				' {data.files.config.baseUrl}'
+			}
+		} else {
+			p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{m.no_config()}'
 		}
-	}
-	if demo {
-		p class="mt-2 text-sm text-muted-foreground" '{m.needs_key()}'
-	}
-	if data.files.modelError {
-		p role=alert class="mt-2 text-sm text-destructive" '{data.files.modelError}'
-	}
-	if factGroups.length == 0 {
-		p class="mt-2 text-muted-foreground" '{m.no_model()}'
-	} else {
-		details class="mt-3 rounded-md border" {
-			summary class="cursor-pointer px-4 py-3 text-sm" '{m.facts_count({ count: data.files.facts.length })}'
-			div class="divide-y border-t" {
-				each factGroups as group (group.topic) {
-					section class="px-4 py-3" {
-						h3 class="text-sm font-semibold" '{topicNames[group.topic]()}'
-						ul class="mt-1 space-y-1 text-sm" {
-							each group.facts as fact (fact.id) {
-								li {
-									'{fact.fact} '
-									span class="font-mono text-xs text-muted-foreground" '{fact.source}'
+
+		if error {
+			p role=alert class="mt-4 text-sm text-destructive" '{error}'
+		}
+
+		div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
+			div class="flex items-center gap-1.5" {
+				h2 class="text-lg font-semibold" '{m.app_model()}'
+				InfoTip topic=model
+			}
+			div class="flex gap-2" {
+				Button size=sm variant=outline disabled={demo} onclick={() => start('scan')} '{data.files.facts.length ? m.scan_again() : m.scan()}'
+				Button size=sm variant=outline disabled={demo || !data.files.config} onclick={() => start('explore')} '{m.explore()}'
+			}
+		}
+		if demo {
+			p class="mt-2 text-sm text-muted-foreground" '{m.needs_key()}'
+		}
+		if data.files.modelError {
+			p role=alert class="mt-2 text-sm text-destructive" '{data.files.modelError}'
+		}
+		if factGroups.length == 0 {
+			p class="mt-2 text-muted-foreground" '{m.no_model()}'
+		} else {
+			details class="mt-3 rounded-md border" {
+				summary class="cursor-pointer px-4 py-3 text-sm" '{m.facts_count({ count: data.files.facts.length })}'
+				div class="divide-y border-t" {
+					each factGroups as group (group.topic) {
+						section class="px-4 py-3" {
+							h3 class="text-sm font-semibold" '{topicNames[group.topic]()}'
+							ul class="mt-1 space-y-1 text-sm" {
+								each group.facts as fact (fact.id) {
+									li {
+										'{fact.fact} '
+										span class="font-mono text-xs text-muted-foreground" '{fact.source}'
+									}
 								}
 							}
 						}
@@ -221,229 +258,234 @@
 				}
 			}
 		}
-	}
 
-	if data.files.questions.length {
-		div class="mt-10 flex items-center gap-1.5" {
-			h2 class="text-lg font-semibold" '{m.questions()}'
-			InfoTip topic=questions
+		if data.files.questions.length {
+			div class="mt-10 flex items-center gap-1.5" {
+				h2 class="text-lg font-semibold" '{m.questions()}'
+				InfoTip topic=questions
+			}
+			if open.length == 0 {
+				p class="mt-2 text-muted-foreground" '{m.all_answered()}'
+			}
+			ul class="mt-3 divide-y rounded-md border" {
+				each open as question (question.id) {
+					li class="px-4 py-3" {
+						form onsubmit={(event) => answer(event, question.id)} class="grid gap-2" {
+							label for="answer-{question.id}" class="font-medium" '{question.question}'
+							p class="text-sm text-muted-foreground" '{question.why}'
+							textarea id="answer-{question.id}" bind:value={answers[question.id]} required rows=2 class="rounded-md border bg-background px-3 py-2 text-sm"
+							div {
+								Button type=submit size=sm '{m.save_answer()}'
+							}
+						}
+					}
+				}
+				each answered as question (question.id) {
+					li class="px-4 py-3" {
+						p class="font-medium" '{question.question}'
+						p class="mt-1 text-sm" '{question.answer}'
+					}
+				}
+			}
 		}
-		if open.length == 0 {
-			p class="mt-2 text-muted-foreground" '{m.all_answered()}'
+
+		div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
+			div class="flex items-center gap-1.5" {
+				h2 class="text-lg font-semibold" '{m.goals()}'
+				InfoTip topic=goals
+			}
+			div class="flex gap-2" {
+				Button size=sm variant=outline disabled={demo || data.files.facts.length == 0} onclick={() => start('propose')} '{m.propose_flows()}'
+				if data.files.commit {
+					Button size=sm variant=outline disabled={demo} onclick={() => start('changes')} '{m.propose_from_changes()}'
+				}
+			}
 		}
-		ul class="mt-3 divide-y rounded-md border" {
-			each open as question (question.id) {
-				li class="px-4 py-3" {
-					form onsubmit={(event) => answer(event, question.id)} class="grid gap-2" {
-						label for="answer-{question.id}" class="font-medium" '{question.question}'
-						p class="text-sm text-muted-foreground" '{question.why}'
-						textarea id="answer-{question.id}" bind:value={answers[question.id]} required rows=2 class="rounded-md border bg-background px-3 py-2 text-sm"
+		if data.files.goals.length == 0 {
+			p class="mt-2 text-muted-foreground" '{data.files.facts.length ? m.no_goals() : m.no_goals_no_model()}'
+		} else {
+			ul class="mt-3 divide-y rounded-md border" {
+				each goals as goal (goal.id) {
+					li class="flex flex-wrap items-center justify-between gap-4 px-4 py-3" {
 						div {
-							Button type=submit size=sm '{m.save_answer()}'
+							p {
+								span class={['me-2', !goal.covered && 'text-destructive']} aria-hidden=true '{goal.covered ? "✓" : "○"}'
+								'{goal.goal}'
+							}
+							p class="ps-6 text-sm text-muted-foreground" '{goal.covered ? m.covered_by({ flows: goal.titles.join(", ") }) : goal.drafted ? m.goal_drafted() : m.goal_uncovered()}'
+						}
+						if !goal.covered && !goal.drafted {
+							Button size=sm variant=outline href={`${resolve('/projects/[id]/new-flow', { id: data.project.id })}?goal=${goal.id}`} '{m.write_flow()}'
 						}
 					}
 				}
 			}
-			each answered as question (question.id) {
-				li class="px-4 py-3" {
-					p class="font-medium" '{question.question}'
-					p class="mt-1 text-sm" '{question.answer}'
-				}
-			}
 		}
-	}
 
-	div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
-		div class="flex items-center gap-1.5" {
-			h2 class="text-lg font-semibold" '{m.goals()}'
-			InfoTip topic=goals
-		}
-		div class="flex gap-2" {
-			Button size=sm variant=outline disabled={demo || data.files.facts.length == 0} onclick={() => start('propose')} '{m.propose_flows()}'
-			if data.files.commit {
-				Button size=sm variant=outline disabled={demo} onclick={() => start('changes')} '{m.propose_from_changes()}'
+		if data.files.drafts.length {
+			div class="mt-10 flex items-center gap-1.5" {
+				h2 class="text-lg font-semibold" '{m.drafts()}'
+				InfoTip topic=drafts
 			}
-		}
-	}
-	if data.files.goals.length == 0 {
-		p class="mt-2 text-muted-foreground" '{data.files.facts.length ? m.no_goals() : m.no_goals_no_model()}'
-	} else {
-		ul class="mt-3 divide-y rounded-md border" {
-			each goals as goal (goal.id) {
-				li class="flex flex-wrap items-center justify-between gap-4 px-4 py-3" {
-					div {
-						p {
-							span class={['me-2', !goal.covered && 'text-destructive']} aria-hidden=true '{goal.covered ? "✓" : "○"}'
-							'{goal.goal}'
-						}
-						p class="ps-6 text-sm text-muted-foreground" '{goal.covered ? m.covered_by({ flows: goal.titles.join(", ") }) : goal.drafted ? m.goal_drafted() : m.goal_uncovered()}'
-					}
-					if !goal.covered && !goal.drafted {
-						Button size=sm variant=outline href={`${resolve('/projects/[id]/new-flow', { id: data.project.id })}?goal=${goal.id}`} '{m.write_flow()}'
-					}
-				}
-			}
-		}
-	}
-
-	if data.files.drafts.length {
-		div class="mt-10 flex items-center gap-1.5" {
-			h2 class="text-lg font-semibold" '{m.drafts()}'
-			InfoTip topic=drafts
-		}
-		ul class="mt-3 divide-y rounded-md border" {
-			each data.files.drafts as flow (flow.id) {
-				li class="flex flex-wrap items-center justify-between gap-4 px-4 py-3" {
-					div class="min-w-48 flex-1" {
-						p class="font-medium" {
-							a href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} class="underline-offset-4 hover:underline" '{flow.title}'
-						}
-						p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
-						if flow.checks.some((check) => check.guess) {
-							p class="text-sm text-destructive" '{m.guess_count({ count: flow.checks.filter((check) => check.guess).length })}'
-						}
-					}
-					div class="flex flex-wrap gap-2" {
-						Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.open()}'
-						Button size=sm disabled={flow.checks.some((check) => check.guess)} onclick={() => change(async () => { await api().projects.accept(data.project.id, flow.id); })} '{m.accept()}'
-						Button size=sm variant=outline onclick={() => reject(flow.id)} '{m.reject()}'
-					}
-				}
-			}
-		}
-	}
-
-	div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
-		div class="flex items-center gap-1.5" {
-			h2 class="text-lg font-semibold" '{m.flows()}'
-			InfoTip topic=flows
-		}
-		div class="flex gap-2" {
-			Button size=sm variant=outline disabled={!data.files.config || data.files.flows.length == 0 || following} onclick={runAll} '{m.run_all()}'
-			Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
-		}
-	}
-	if owner {
-		form class="mt-3 flex flex-wrap items-center gap-2 text-sm" onsubmit={saveLimit} {
-			label for=set-limit '{m.set_limit()}'
-			input id=set-limit type=number min=0.01 step=0.01 bind:value={limit} aria-describedby=set-limit-hint class="w-28 rounded-md border bg-background px-3 py-1.5"
-			Button type=submit size=sm variant=outline '{m.save()}'
-			p id=set-limit-hint class="w-full text-muted-foreground" '{m.set_limit_hint()}'
-		}
-	}
-	if suite {
-		div role=status class="mt-3 rounded-md border border-dashed p-3 text-sm" {
-			if suite.kind == "breaks" {
-				p class="font-medium" '{m.suite_breaks({ flow: flowTitle(suite.flow ?? null) })}'
-			}
-			if suite.finished {
-				p '{m.suite_done({ passed: suiteJobs.filter((job) => job.status == "passed").length, total: suite.flows.length })}'
-				if suite.reason {
-					p class="mt-1 text-destructive" '{say(suite.reason)}'
-				} else if suite.ended == "stopped" {
-					p class="mt-1" '{m.suite_stopped()}'
-				} else if suite.ended == "interrupted" {
-					p class="mt-1" '{m.suite_interrupted()}'
-				}
-				if notRun.length {
-					p class="mt-1 text-muted-foreground" '{m.suite_not_run({ flows: notRun.map(runName).join(", ") })}'
-				}
-			} else if suite.paused {
-				p '{m.suite_paused({ done: suiteDone, total: suite.flows.length })}'
-				p class="mt-1 text-muted-foreground" '{m.pause_hint()}'
-			} else {
-				p '{m.suite_running({ done: suiteDone, total: suite.flows.length })}'
-			}
-			p class="mt-1 text-muted-foreground" '{suite.limit === null ? m.suite_spent({ spent: amount(suite.spent) }) : m.suite_spent_of({ spent: amount(suite.spent), limit: money(suite.limit) })}'
-			each Object.entries(suite.skipped) as [flow, reason] (flow) {
-				p class="mt-1 text-destructive" '{m.suite_skipped({ flow: runName(flow), reason })}'
-			}
-			if !suite.finished {
-				div class="mt-2 flex gap-2" {
-					if suite.paused {
-						Button size=sm variant=outline onclick={() => control("resume")} '{m.resume()}'
-					} else {
-						Button size=sm variant=outline onclick={() => control("pause")} '{m.pause()}'
-					}
-					Button size=sm variant=outline onclick={() => control("stop")} '{m.stop()}'
-				}
-			}
-		}
-	}
-	if data.files.flows.length == 0 {
-		p class="mt-2 text-muted-foreground" '{m.no_flows()}'
-	} else {
-		ul class="mt-3 divide-y rounded-md border" {
-			each data.files.flows as flow (flow.id) {
-				li class="px-4 py-3" {
-					div class="flex flex-wrap items-center justify-between gap-4" {
+			ul class="mt-3 divide-y rounded-md border" {
+				each data.files.drafts as flow (flow.id) {
+					li class="flex flex-wrap items-center justify-between gap-4 px-4 py-3" {
 						div class="min-w-48 flex-1" {
-							p class="font-medium" '{flow.title}'
+							p class="font-medium" {
+								a href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} class="underline-offset-4 hover:underline" '{flow.title}'
+							}
 							p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
+							if flow.checks.some((check) => check.guess) {
+								p class="text-sm text-destructive" '{m.guess_count({ count: flow.checks.filter((check) => check.guess).length })}'
+							}
 						}
-						div class="flex flex-wrap items-center gap-2" {
-							if lastRun(flow.id) {
-								a href={resolve('/jobs/[id]', { id: lastRun(flow.id)!.id })} aria-label={m.last_run_of_flow({ flow: flow.title })} title={m.last_run_of_flow({ flow: flow.title })} {
-									StatusBadge status={lastRun(flow.id)!.status}
+						div class="flex flex-wrap gap-2" {
+							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.open()}'
+							Button size=sm disabled={flow.checks.some((check) => check.guess)} onclick={() => change(async () => { await api().projects.accept(data.project.id, flow.id); })} '{m.accept()}'
+							Button size=sm variant=outline onclick={() => reject(flow.id)} '{m.reject()}'
+						}
+					}
+				}
+			}
+		}
+
+		div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
+			div class="flex items-center gap-1.5" {
+				h2 class="text-lg font-semibold" '{m.flows()}'
+				InfoTip topic=flows
+			}
+			div class="flex gap-2" {
+				Button size=sm variant=outline disabled={following || (!data.group && (!data.files.config || data.files.flows.length == 0))} onclick={runAll} '{data.group ? m.start() : m.run_all()}'
+				Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
+			}
+		}
+		if owner {
+			form class="mt-3 flex flex-wrap items-center gap-2 text-sm" onsubmit={saveLimit} {
+				label for=set-limit '{m.set_limit()}'
+				input id=set-limit type=number min=0.01 step=0.01 bind:value={limit} aria-describedby=set-limit-hint class="w-28 rounded-md border bg-background px-3 py-1.5"
+				Button type=submit size=sm variant=outline '{m.save()}'
+				p id=set-limit-hint class="w-full text-muted-foreground" '{m.set_limit_hint()}'
+			}
+		}
+		if suite {
+			div role=status class="mt-3 rounded-md border border-dashed p-3 text-sm" {
+				if suite.kind == "breaks" {
+					p class="font-medium" '{m.suite_breaks({ flow: flowTitle(suite.flow ?? null) })}'
+				}
+				if suite.finished {
+					p '{suite.flows.length ? m.suite_done({ passed: suiteJobs.filter((job) => job.status == "passed").length, total: suite.flows.length }) : m.suite_nothing_run()}'
+					if suite.reason {
+						p class="mt-1 text-destructive" '{say(suite.reason)}'
+					} else if suite.ended == "stopped" {
+						p class="mt-1" '{m.suite_stopped()}'
+					} else if suite.ended == "interrupted" {
+						p class="mt-1" '{m.suite_interrupted()}'
+					}
+					if notRun.length {
+						p class="mt-1 text-muted-foreground" '{m.suite_not_run({ flows: notRun.map(runName).join(", ") })}'
+					}
+				} else if preparing && !suite.paused {
+					p '{m.suite_preparing()}'
+				} else if suite.paused {
+					p '{m.suite_paused({ done: suiteDone, total: suite.flows.length })}'
+					p class="mt-1 text-muted-foreground" '{m.pause_hint()}'
+				} else {
+					p '{m.suite_running({ done: suiteDone, total: suite.flows.length })}'
+				}
+				if suite.prepare && data.jobs.some((job) => job.id == suite.prepare) {
+					p class="mt-1" > a href={resolve('/jobs/[id]', { id: suite.prepare })} class="underline underline-offset-4" '{m.prepare_log()}'
+				}
+				p class="mt-1 text-muted-foreground" '{suite.limit === null ? m.suite_spent({ spent: amount(suite.spent) }) : m.suite_spent_of({ spent: amount(suite.spent), limit: money(suite.limit) })}'
+				each Object.entries(suite.skipped) as [flow, reason] (flow) {
+					p class="mt-1 text-destructive" '{m.suite_skipped({ flow: runName(flow), reason })}'
+				}
+				if !suite.finished {
+					div class="mt-2 flex gap-2" {
+						if suite.paused {
+							Button size=sm variant=outline onclick={() => control("resume")} '{m.resume()}'
+						} else {
+							Button size=sm variant=outline onclick={() => control("pause")} '{m.pause()}'
+						}
+						Button size=sm variant=outline onclick={() => control("stop")} '{m.stop()}'
+					}
+				}
+			}
+		}
+		if data.files.flows.length == 0 {
+			p class="mt-2 text-muted-foreground" '{m.no_flows()}'
+		} else {
+			ul class="mt-3 divide-y rounded-md border" {
+				each data.files.flows as flow (flow.id) {
+					li class="px-4 py-3" {
+						div class="flex flex-wrap items-center justify-between gap-4" {
+							div class="min-w-48 flex-1" {
+								p class="font-medium" '{flow.title}'
+								p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
+							}
+							div class="flex flex-wrap items-center gap-2" {
+								if lastRun(flow.id) {
+									a href={resolve('/jobs/[id]', { id: lastRun(flow.id)!.id })} aria-label={m.last_run_of_flow({ flow: flow.title })} title={m.last_run_of_flow({ flow: flow.title })} {
+										StatusBadge status={lastRun(flow.id)!.status}
+									}
 								}
+								Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.edit()}'
+								Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: flow.id })} '{m.break_testing()}'
+								Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
 							}
-							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.edit()}'
-							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: flow.id })} '{m.break_testing()}'
-							Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
 						}
-					}
-					each data.files.review.filter((item) => item.flow == flow.id) as item (item.flow) {
-						div class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed p-3 text-sm" {
-							p '{m.review_note()} {item.why}'
-							Button size=sm variant=outline onclick={() => change(() => api().projects.reviewed(data.project.id, flow.id))} '{m.looked_at()}'
+						each data.files.review.filter((item) => item.flow == flow.id) as item (item.flow) {
+							div class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed p-3 text-sm" {
+								p '{m.review_note()} {item.why}'
+								Button size=sm variant=outline onclick={() => change(() => api().projects.reviewed(data.project.id, flow.id))} '{m.looked_at()}'
+							}
 						}
 					}
 				}
 			}
 		}
-	}
-	each data.files.flowErrors as bad (bad.file) {
-		p role=alert class="mt-2 text-sm text-destructive" '{bad.file}: {bad.error}'
-	}
+		each data.files.flowErrors as bad (bad.file) {
+			p role=alert class="mt-2 text-sm text-destructive" '{bad.file}: {bad.error}'
+		}
 
-	if data.files.config?.login?.roles.length {
-		Accounts projectId={data.project.id} inbox={Boolean(data.files.config.login.inbox)}
-	}
+		if data.files.config?.login?.roles.length {
+			Accounts projectId={data.project.id} inbox={Boolean(data.files.config.login.inbox)}
+		}
 
-	if data.spend.days.length {
-		p class="mt-10 text-sm" '{m.spend_total({ total: amount(data.spend.total), today: amount(data.spend.today) })}'
-		details class="mt-1 text-sm" {
-			summary class="cursor-pointer text-muted-foreground" '{m.spend_by_day()}'
-			ul class="mt-2 space-y-1 text-muted-foreground" {
-				each data.spend.days as day (day.day) {
-					li '{day.day}: {amount(day.cost)}'
+		if data.spend.days.length {
+			p class="mt-10 text-sm" '{m.spend_total({ total: amount(data.spend.total), today: amount(data.spend.today) })}'
+			details class="mt-1 text-sm" {
+				summary class="cursor-pointer text-muted-foreground" '{m.spend_by_day()}'
+				ul class="mt-2 space-y-1 text-muted-foreground" {
+					each data.spend.days as day (day.day) {
+						li '{day.day}: {amount(day.cost)}'
+					}
 				}
 			}
 		}
-	}
 
-	h2 class="mt-10 text-lg font-semibold" '{m.latest_jobs()}'
-	if data.jobs.length == 0 {
-		p class="mt-2 text-muted-foreground" '{m.no_jobs()}'
-	} else {
-		div class="mt-3 overflow-x-auto rounded-md border" {
-			Table {
-				TableHeader > TableRow {
-					TableHead '{m.col_started()}'
-					TableHead '{m.col_flow()}'
-					TableHead '{m.col_executor()}'
-					TableHead '{m.col_status()}'
-				}
-				TableBody {
-					each data.jobs as job (job.id) {
-						TableRow {
-							TableCell class="whitespace-nowrap" {
-								a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateTime(job.createdAt)}'
-							}
-							TableCell '{job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : job.kind == "breaks" ? m.kind_breaks({ flow: job.flow?.title ?? "" }) : job.kind == "hunt" ? m.kind_hunt({ flow: job.flow?.title ?? "" }) : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : job.variantId ? " · " + m.break_attempt() : ""}'
-							TableCell class="text-muted-foreground" '{job.executor}'
-							TableCell {
-								StatusBadge status={job.status} kind={job.kind}
+		h2 class="mt-10 text-lg font-semibold" '{m.latest_jobs()}'
+		if data.jobs.length == 0 {
+			p class="mt-2 text-muted-foreground" '{m.no_jobs()}'
+		} else {
+			div class="mt-3 overflow-x-auto rounded-md border" {
+				Table {
+					TableHeader > TableRow {
+						TableHead '{m.col_started()}'
+						TableHead '{m.col_flow()}'
+						TableHead '{m.col_executor()}'
+						TableHead '{m.col_status()}'
+					}
+					TableBody {
+						each data.jobs as job (job.id) {
+							TableRow {
+								TableCell class="whitespace-nowrap" {
+									a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateTime(job.createdAt)}'
+								}
+								TableCell '{job.kind == "prepare" ? m.kind_prepare() : job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : job.kind == "breaks" ? m.kind_breaks({ flow: job.flow?.title ?? "" }) : job.kind == "hunt" ? m.kind_hunt({ flow: job.flow?.title ?? "" }) : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : job.variantId ? " · " + m.break_attempt() : ""}'
+								TableCell class="text-muted-foreground" '{job.executor}'
+								TableCell {
+									StatusBadge status={job.status} kind={job.kind}
+								}
 							}
 						}
 					}

@@ -9,6 +9,7 @@
 - [Concepts](guide/concepts.md): flow, step, check, verdict, job, executor
 - [Flows](guide/flows.md): the flow file, field by field, and how to write steps and checks
 - [Configuration](guide/configuration.md): `.qa-gard/config.yml` and the server's environment
+- [Flow groups](guide/flow-groups.md): git projects qa-gard clones, a group per set of flows on a branch, preparing, `setup`, the app environment, start, pause, stop and delete, who may do what
 - [The app model](guide/app-model.md): scanning the repository, questions, exploring the running app
 - [Writing flows in the dashboard](guide/authoring.md): the editor, drafts, trying a draft and rewording a step, proposed flows, guesses, goals
 - [Break testing](guide/break-testing.md): `never` rules, the generic checks, the strategy table and coverage, break attempts in `.qa-gard/flows/<id>.breaks.yml`, faults, free exploration with a budget, where they may run

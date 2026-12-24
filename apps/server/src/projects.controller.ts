@@ -1,13 +1,37 @@
-import { Controller, Delete, Get, HttpCode, type Input, inject, Patch, Post, Put, Roles } from 'hinojs';
+import {
+	Controller,
+	Delete,
+	ForbiddenException,
+	Get,
+	HttpCode,
+	type Input,
+	inject,
+	Patch,
+	Post,
+	Put,
+	Roles,
+} from 'hinojs';
+import type { Context } from 'hono';
 import { z } from 'zod';
 import { AccountService } from './accounts.service.js';
+import { CurrentUser } from './auth.js';
+import { GroupService } from './groups.service.js';
 import { JobService } from './jobs.service.js';
 import { ProjectService } from './projects.service.js';
 
 const byId = { params: z.object({ id: z.uuid() }) };
 const add = { body: z.object({ path: z.string().min(1) }) };
+const description = z.string().trim().max(500);
+const addGit = { body: z.object({ url: z.string().trim().min(1).max(2000), description: description.optional() }) };
 // null takes the limit away; left out, nothing changes
-const change = { ...byId, body: z.object({ limit: z.number().positive().max(1_000_000).nullable().optional() }) };
+const change = {
+	...byId,
+	body: z.object({
+		limit: z.number().positive().max(1_000_000).nullable().optional(),
+		description: description.optional(),
+	}),
+};
+const appEnv = { ...byId, body: z.object({ text: z.string().max(65_536) }) };
 const answer = {
 	params: z.object({ id: z.uuid(), questionId: z.string().min(1) }),
 	body: z.object({ answer: z.string().trim().min(1).max(4000) }),
@@ -42,6 +66,7 @@ export class ProjectController {
 	private projects = inject(ProjectService);
 	private jobs = inject(JobService);
 	private accounts = inject(AccountService);
+	private groups = inject(GroupService);
 
 	@Get('')
 	list() {
@@ -53,7 +78,17 @@ export class ProjectController {
 		return this.projects.add(body.path);
 	}
 
-	/** The project, what its `.qa-gard` folder holds, its latest jobs and its latest set of runs. */
+	/** A git project: a repository qa-gard clones itself. Its flows and runs are those of its groups. */
+	@Roles('owner')
+	@Post('git', addGit)
+	addGit({ body }: Input<typeof addGit>) {
+		return this.groups.addProject(body.url, body.description);
+	}
+
+	/**
+	 * The project, what its `.qa-gard` folder holds, its latest jobs and its latest set of
+	 * runs. For a flow group, also what the list of groups says about it.
+	 */
 	@Get(':id', byId)
 	get({ params }: Input<typeof byId>) {
 		const project = this.withLimit(params.id);
@@ -61,15 +96,18 @@ export class ProjectController {
 		const jobs = this.jobs.list(project.id);
 		// whoever shows the set needs all of its runs, however many jobs came after them
 		const listed = new Set(jobs.map((job) => job.id));
-		for (const id of Object.values(suite?.jobs ?? {})) if (!listed.has(id)) jobs.push(this.jobs.get(id));
-		return { project, files: this.projects.files(project), jobs, suite };
+		const needed = [...Object.values(suite?.jobs ?? {}), ...(suite?.prepare ? [suite.prepare] : [])];
+		for (const id of needed) if (!listed.has(id)) jobs.push(this.jobs.get(id));
+		const group = project.parentId === undefined ? {} : { group: this.jobs.group(project.id) };
+		return { project, files: this.projects.files(project), jobs, suite, ...group };
 	}
 
-	/** Changes what qa-gard keeps about a project: its spending limit for a set of runs. */
+	/** Changes what qa-gard keeps about a project: its description, and its spending limit for a set of runs. */
 	@Roles('owner')
 	@Patch(':id', change)
 	change({ params, body }: Input<typeof change>) {
 		if (body.limit !== undefined) this.projects.setLimit(params.id, body.limit);
+		if (body.description !== undefined) this.projects.setDescription(params.id, body.description);
 		return this.withLimit(params.id);
 	}
 
@@ -77,13 +115,30 @@ export class ProjectController {
 		return { ...this.projects.get(id), limit: this.projects.limit(id) };
 	}
 
+	/** The names of the variables of a git project's app. Their values are never given out. */
+	@Get(':id/env', byId)
+	env({ params }: Input<typeof byId>) {
+		return { names: this.groups.envNames(params.id) };
+	}
+
+	@Roles('owner')
+	@Put(':id/env', appEnv)
+	saveEnv({ params, body }: Input<typeof appEnv>) {
+		this.groups.setEnv(params.id, body.text);
+		return { names: this.groups.envNames(params.id) };
+	}
+
+	/**
+	 * Forgets a path project as anyone signed in may. A git project or a flow group has files
+	 * that are lost with it, and only an owner removes one.
+	 */
 	@Delete(':id', byId)
 	@HttpCode(204)
-	async remove({ params }: Input<typeof byId>) {
-		this.projects.get(params.id);
-		// a job that went on would write into a history that is gone
-		await this.jobs.stopProject(params.id);
-		this.projects.remove(params.id);
+	async remove({ params }: Input<typeof byId>, c: Context) {
+		const project = this.projects.get(params.id);
+		const own = project.url !== undefined || project.parentId !== undefined;
+		if (own && CurrentUser.get(c).role !== 'owner') throw new ForbiddenException();
+		await this.jobs.remove(params.id);
 	}
 
 	/** Reads the repository into an app model and a list of questions. A job. */
@@ -101,7 +156,7 @@ export class ProjectController {
 	@Post(':id/questions/:questionId/answer', answer)
 	@HttpCode(204)
 	answer({ params, body }: Input<typeof answer>) {
-		this.projects.answer(this.projects.get(params.id), params.questionId, body.answer);
+		this.projects.answer(this.projects.editable(params.id), params.questionId, body.answer);
 	}
 
 	/** Drafts a flow from a goal, with the model. Nothing is saved: the answer goes to the editor. */
@@ -119,7 +174,7 @@ export class ProjectController {
 	/** Saves a draft: a flow that is not part of the suite yet. */
 	@Post(':id/drafts', saveDraft)
 	saveDraft({ params, body }: Input<typeof saveDraft>) {
-		return this.projects.writeDraft(this.projects.get(params.id), body.flow, body.goal);
+		return this.projects.writeDraft(this.projects.editable(params.id), body.flow, body.goal);
 	}
 
 	/** Tries a draft against the app. A job in which a step that fails can be reworded. */
@@ -130,32 +185,32 @@ export class ProjectController {
 
 	@Post(':id/drafts/:flowId/accept', draft)
 	accept({ params }: Input<typeof draft>) {
-		return this.projects.accept(this.projects.get(params.id), params.flowId);
+		return this.projects.accept(this.projects.editable(params.id), params.flowId);
 	}
 
 	@Post(':id/drafts/:flowId/reject', reject)
 	@HttpCode(204)
 	reject({ params, body }: Input<typeof reject>) {
-		this.projects.reject(this.projects.get(params.id), params.flowId, body.reason || undefined);
+		this.projects.reject(this.projects.editable(params.id), params.flowId, body.reason || undefined);
 	}
 
 	/** Saves a flow of the suite: a changed one, or, with `draft`, a draft that is accepted as edited. */
 	@Post(':id/flows', saveFlow)
 	saveFlow({ params, body }: Input<typeof saveFlow>) {
-		return this.projects.saveFlow(this.projects.get(params.id), body.flow, body.draft);
+		return this.projects.saveFlow(this.projects.editable(params.id), body.flow, body.draft);
 	}
 
 	@Delete(':id/flows/:flowId', run)
 	@HttpCode(204)
 	deleteFlow({ params }: Input<typeof run>) {
-		this.projects.deleteFlow(this.projects.get(params.id), params.flowId);
+		this.projects.deleteFlow(this.projects.editable(params.id), params.flowId);
 	}
 
 	/** The flow has been looked at after a change in the code. */
 	@Post(':id/flows/:flowId/reviewed', run)
 	@HttpCode(204)
 	reviewed({ params }: Input<typeof run>) {
-		this.projects.reviewed(this.projects.get(params.id), params.flowId);
+		this.projects.reviewed(this.projects.editable(params.id), params.flowId);
 	}
 
 	/** The test accounts of the roles the config logs in for. Never a password or a TOTP secret. */
@@ -216,7 +271,7 @@ export class ProjectController {
 	@Delete(':id/flows/:flowId/breaks/:variantId', variant)
 	@HttpCode(204)
 	deleteVariant({ params }: Input<typeof variant>) {
-		this.projects.deleteVariant(this.projects.get(params.id), params.flowId, params.variantId);
+		this.projects.deleteVariant(this.projects.editable(params.id), params.flowId, params.variantId);
 	}
 
 	/** What the project's calls to a model cost, in all and by day. */

@@ -79,6 +79,26 @@ export class Database implements OnApplicationShutdown {
 		if (!columnsOf('accounts').includes('email')) this.sql.exec('alter table accounts add column email text');
 		// ... and one made before 0.17.0 has no spending limit with its projects
 		if (!columnsOf('projects').includes('set_limit')) this.sql.exec('alter table projects add column set_limit real');
+		// ... and one made before git projects has nothing about them and their flow groups.
+		// A group is a project with a parent. Only columns are added: the table is never rebuilt.
+		const project = columnsOf('projects');
+		for (const [name, type] of [
+			['parent_id', 'text references projects(id) on delete cascade'],
+			['url', 'text'],
+			['description', 'text'],
+			['branch', 'text'],
+			// of a group: the commit and the setup command its checkout was last prepared with
+			['prepared', 'text'],
+			// of a group: whether its first flows include those of the branch
+			['branch_flows', 'integer not null default 1'],
+			// of a git project: the environment of its app, as KEY=VALUE lines
+			['app_env', 'text'],
+		] as const) {
+			if (!project.includes(name)) this.sql.exec(`alter table projects add column ${name} ${type}`);
+		}
+		this.sql.exec(
+			'create unique index if not exists group_name on projects(parent_id, name) where parent_id is not null',
+		);
 	}
 
 	onApplicationShutdown() {

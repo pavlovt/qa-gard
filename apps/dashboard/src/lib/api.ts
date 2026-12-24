@@ -3,6 +3,7 @@ import type {
 	Breaks,
 	Cell,
 	Flow,
+	Group,
 	AttemptOutcome,
 	Job,
 	JobEvent,
@@ -46,7 +47,11 @@ export type ProjectDetails = {
 	jobs: Job[];
 	/** The set of runs that started last, or null. */
 	suite: SuiteRun | null;
+	/** Only for a flow group: what the list of all groups says about it. */
+	group?: Group;
 };
+/** What a new flow group of a git project is made of. */
+export type NewGroup = { projectId: string; name: string; branch: string; limit?: number; branchFlows: boolean };
 /** Where the break attempts on a flow stand. */
 export type BreakTable = {
 	flow: Flow;
@@ -106,7 +111,15 @@ export const api = (fetcher: Fetch = fetch) => ({
 	projects: {
 		list: () => call<Project[]>(fetcher, '/projects'),
 		add: (path: string) => call<Project>(fetcher, '/projects', post({ path })),
-		get: (id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
+		/** A git project: a repository qa-gard clones itself. Only an owner may. */
+		addGit: (url: string, description: string) =>
+			call<Project>(fetcher, '/projects/git', post({ url, ...(description ? { description } : {}) })),
+		/** The names of the variables of a git project's app. The server never gives their values. */
+		envNames: (id: string) => call<{ names: string[] }>(fetcher, `/projects/${id}/env`),
+		/** Replaces all variables; an empty text takes them away. */
+		saveEnv: (id: string, text: string) =>
+			call<{ names: string[] }>(fetcher, `/projects/${id}/env`, { ...post({ text }), method: 'PUT' }),
+		get:(id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
 		spend: (id: string) => call<Spend>(fetcher, `/projects/${id}/spend`),
 		/** Sets what a set of runs may spend; null for no limit. Only an owner may. */
 		setLimit: (id: string, limit: number | null) =>
@@ -157,6 +170,18 @@ export const api = (fetcher: Fetch = fetch) => ({
 		/** `pause`, `resume` or `stop` of a set of runs. */
 		controlSuite: (id: string, suiteId: string, verb: 'pause' | 'resume' | 'stop') =>
 			call<void>(fetcher, `/projects/${id}/suites/${suiteId}/${verb}`, post()),
+	},
+	/** Flow groups. What one does with its flows is asked for under `projects`, with its id. */
+	groups: {
+		list: () => call<Group[]>(fetcher, '/groups'),
+		/** Adds a group and starts to prepare its checkout. */
+		add: (group: NewGroup) => call<Group>(fetcher, '/groups', post(group)),
+		remove: (id: string) => call<void>(fetcher, `/groups/${id}`, { method: 'DELETE' }),
+		/** Brings the checkout to the tip of the branch. */
+		update: (id: string) => call<Job>(fetcher, `/groups/${id}/update`, post()),
+		config: (id: string) => call<{ text: string | null }>(fetcher, `/groups/${id}/config`),
+		saveConfig: (id: string, text: string) =>
+			call<{ text: string }>(fetcher, `/groups/${id}/config`, { ...post({ text }), method: 'PUT' }),
 	},
 	jobs: {
 		get: (id: string) => call<JobDetails>(fetcher, `/jobs/${id}`),

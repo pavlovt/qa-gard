@@ -16,6 +16,9 @@ import { badRequest, notFound } from './problems.js';
 /** An empty password is none: the account logs in with what the app sends by e-mail. */
 type Row = { role: string; username: string; password: string; totp: string | null; email: string | null };
 
+/** A flow group has no accounts of its own: those of its git project are used. */
+const ownerOf = (project: Project) => project.parentId ?? project.id;
+
 /**
  * The test accounts of the tested apps, one per project and role. They are kept in the
  * server's data folder, beside the run history and outside every repository, or read from
@@ -47,7 +50,7 @@ export class AccountService {
 	/** What may be shown about the accounts of the roles the config logs in for. */
 	list(project: Project, config: ProjectConfig | null): AccountInfo[] {
 		return (config ? loginRoles(config) : []).map((role) => {
-			const stored = this.stored(project.id, role);
+			const stored = this.stored(ownerOf(project), role);
 			const account = stored ?? accountFromEnv(role, process.env);
 			return {
 				role,
@@ -73,7 +76,7 @@ export class AccountService {
 		if (!config || !loginRoles(config).includes(role)) {
 			throw badRequest('role_not_declared', `The config does not log in for the role '${role}'`, { role });
 		}
-		const before = this.stored(project.id, role);
+		const before = this.stored(ownerOf(project), role);
 		const secret = input.totp === undefined ? before?.totp : input.totp.trim() || undefined;
 		const email = input.email === undefined ? before?.email : input.email.trim() || undefined;
 		const password = input.password || before?.password;
@@ -93,7 +96,7 @@ export class AccountService {
 				'insert into accounts (project_id, role, username, password, totp, email) values (?, ?, ?, ?, ?, ?) on conflict (project_id, role) do update set username = excluded.username, password = excluded.password, totp = excluded.totp, email = excluded.email',
 			)
 			.run(
-				project.id,
+				ownerOf(project),
 				role,
 				account.data.username,
 				account.data.password ?? '',
@@ -103,7 +106,7 @@ export class AccountService {
 	}
 
 	remove(project: Project, role: string) {
-		const done = this.sql.prepare('delete from accounts where project_id = ? and role = ?').run(project.id, role);
+		const done = this.sql.prepare('delete from accounts where project_id = ? and role = ?').run(ownerOf(project), role);
 		if (done.changes === 0) throw notFound('account_missing', `No account is stored for the role '${role}'`, { role });
 	}
 
@@ -112,7 +115,7 @@ export class AccountService {
 	 * A role it does log in for must have an account that can, or the run is refused before it starts.
 	 */
 	login(project: Project, config: ProjectConfig, role: string | undefined): Login | null {
-		const account = role ? this.get(project.id, role) : null;
+		const account = role ? this.get(ownerOf(project), role) : null;
 		const problem = accountProblem(config, role, account);
 		if (problem === 'account_missing') {
 			throw badRequest(problem, `There is no test account for the role '${role}'`, { role: role ?? '' });
@@ -128,7 +131,7 @@ export class AccountService {
 		const logins: Login[] = [];
 		const missing: string[] = [];
 		for (const role of new Set(loginRoles(config))) {
-			const login = loginFor(config, role, this.get(project.id, role));
+			const login = loginFor(config, role, this.get(ownerOf(project), role));
 			if (login) logins.push(login);
 			else missing.push(role);
 		}

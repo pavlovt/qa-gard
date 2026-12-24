@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
-import { Flow, guesses, type Job } from '@qa-gard/core';
+import { Flow, type Group, guesses, isFinal, type Job, type SuiteRun } from '@qa-gard/core';
 import { z } from 'zod';
 import { ApiError, type Client } from './client.js';
-import { type JobReport, jobReport, type SuiteReport, suiteReport } from './report.js';
+import { type JobReport, jobReport, plain, type SuiteReport, suiteReport } from './report.js';
 
 /** What a tool works with. A test gives a `sleep` that does not wait. */
 export type ToolContext = {
@@ -36,7 +36,9 @@ const maxWait = 600;
 const project = z
 	.string()
 	.min(1)
-	.describe("The project: its id, its name, or the full path of the repository's folder");
+	.describe(
+		"The project or flow group: its id, its name, or the full path of the repository's folder. A group also as `project/group`; its name alone works when no project and no other group has it",
+	);
 const flowId = z
 	.string()
 	.regex(/^[a-z0-9][a-z0-9-]*$/)
@@ -55,19 +57,31 @@ const wait = z
 const samePath = (a: string, b: string) =>
 	process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b);
 
-/** The id of the project `ref` names: an id, a name that only one project has, or its folder. */
+/**
+ * The id of the project or flow group `ref` names: an id, a folder, a name that only one has, or
+ * `project/group`. A project's name comes before a group's.
+ */
 async function projectId(client: Client, ref: string): Promise<string> {
 	if (z.uuid().safeParse(ref).success) return ref;
 	const projects = await client.projects.list();
 	const byPath = projects.filter((candidate) => samePath(candidate.path, ref));
-	const found = byPath.length ? byPath : projects.filter((candidate) => candidate.name === ref);
+	let found = (byPath.length ? byPath : projects.filter((candidate) => candidate.name === ref)).map(
+		(candidate) => ({ id: candidate.id, where: candidate.url ?? candidate.path }),
+	);
+	// the list of projects leaves the groups out
+	if (!found.length) {
+		const groups = await client.groups.list();
+		found = groups
+			.filter((group) => group.name === ref || `${group.projectName}/${group.name}` === ref)
+			.map((group) => ({ id: group.id, where: `${group.projectName}/${group.name}, branch ${group.branch}` }));
+	}
 	if (found.length === 1 && found[0]) return found[0].id;
 	throw new ApiError(
 		404,
 		'project_not_found',
 		found.length
-			? `More than one project is named '${ref}': use the id or the folder. ${found.map((p) => `${p.id} is ${p.path}`).join('; ')}`
-			: `qa-gard has no project '${ref}'. add_project adds a repository by the full path of its folder; list_projects shows what there is.`,
+			? `More than one is named '${ref}': use the id, the folder, or project/group. ${found.map((one) => `${one.id} is ${one.where}`).join('; ')}`
+			: `qa-gard has no project or flow group '${ref}'. add_project adds a repository by the full path of its folder; list_projects and list_groups show what there is.`,
 	);
 }
 
@@ -100,7 +114,10 @@ async function followSuite(
 				const { job: found, events } = await client.jobs.get(job);
 				reports.set(flow, jobReport(found, events));
 			}
-			return suiteReport(suite, reports);
+			// a group's set starts by bringing its checkout up to date, before any run of it
+			const before = !suite.finished && !reports.size ? suite.prepare : undefined;
+			const preparing = before && !isFinal((await client.jobs.get(before)).job.status) ? before : undefined;
+			return suiteReport(suite, reports, preparing);
 		}
 		await pause(pollMs);
 	}
@@ -125,6 +142,31 @@ const jobLine = (job: Job) => ({
 	...(job.draft ? { draft: true } : {}),
 	status: job.status,
 	createdAt: job.createdAt,
+});
+
+const setLine = (suite: SuiteRun) => ({
+	suite: suite.id,
+	kind: suite.kind,
+	createdAt: suite.createdAt,
+	finished: suite.finished,
+	...(suite.paused ? { paused: true } : {}),
+	...(suite.ended ? { ended: suite.ended } : {}),
+	...(suite.reason ? { reason: plain(suite.reason) } : {}),
+	spent: suite.spent,
+	limit: suite.limit,
+});
+
+const groupLine = (group: Group) => ({
+	id: group.id,
+	name: group.name,
+	project: group.projectName,
+	branch: group.branch,
+	state: group.state,
+	commit: group.commit,
+	flows: group.flows,
+	limit: group.limit,
+	...(group.prepare ? { preparing: group.prepare } : {}),
+	latestSuite: group.suite ? setLine(group.suite) : null,
 });
 
 const tool = <Shape extends z.ZodRawShape>(definition: Tool<Shape>) => definition as unknown as Tool;
@@ -154,10 +196,20 @@ export const tools: Tool[] = [
 	tool({
 		name: 'list_projects',
 		title: 'List projects',
-		description: 'The repositories qa-gard knows, each with its id, name and folder.',
+		description:
+			'The repositories qa-gard knows, each with its id, name and folder. One with a `url` is a git project: it runs nothing itself, its flow groups do (list_groups).',
 		input: {},
 		readOnly: true,
 		run: (_args, { client }) => client.projects.list(),
+	}),
+	tool({
+		name: 'list_groups',
+		title: 'List flow groups',
+		description:
+			"The flow groups of git projects. A group is a checkout of a branch with flows of its own, and every tool that takes `project` takes a group. `state`: `not_ready` (nothing but run_suite works on it, which prepares it first), `idle`, `preparing`, `running` or `paused`. `latestSuite.suite` is what pause_suite, resume_suite and stop_suite take. Only an owner makes, deletes and configures groups, in qa-gard's dashboard.",
+		input: {},
+		readOnly: true,
+		run: async (_args, { client }) => (await client.groups.list()).map(groupLine),
 	}),
 	tool({
 		name: 'add_project',
@@ -180,7 +232,7 @@ export const tools: Tool[] = [
 		name: 'get_project',
 		title: 'Look at a project',
 		description:
-			"What the `.qa-gard` folder of a project holds and what ran last: the config, the flows of the suite, the drafts (with the checks that are still guesses), the open questions of the scan, the goals of the app's users, the flows a code change may have affected, the test accounts by role (never a password), files that could not be read, and the latest jobs. `facts: true` adds the app model.",
+			"What the `.qa-gard` folder of a project holds and what ran last: the config, the flows of the suite, the drafts (with the checks that are still guesses), the open questions of the scan, the goals of the app's users, the flows a code change may have affected, the test accounts by role (never a password), files that could not be read, the latest jobs, and the latest run of the suite (`latestSuite`, also one started in the dashboard: its `suite` is what wait_for_suite, pause_suite and stop_suite take). For a flow group, also its branch, state and commit. `facts: true` adds the app model.",
 		input: {
 			project,
 			facts: z.boolean().default(false).describe('Also the app model: every fact the scan and the exploration found'),
@@ -188,7 +240,7 @@ export const tools: Tool[] = [
 		readOnly: true,
 		run: async ({ project: ref, facts }, { client }) => {
 			const id = await projectId(client, ref);
-			const { project: found, files, jobs } = await client.projects.get(id);
+			const { project: found, files, jobs, suite, group } = await client.projects.get(id);
 			const accounts = files.config ? await client.projects.accounts(id).catch(() => []) : [];
 			return {
 				project: found,
@@ -210,6 +262,8 @@ export const tools: Tool[] = [
 				...(facts ? { facts: files.facts } : { factCount: files.facts.length }),
 				commit: files.commit,
 				latestJobs: jobs.slice(0, 15).map(jobLine),
+				latestSuite: suite ? setLine(suite) : null,
+				...(group ? { group: groupLine(group) } : {}),
 			};
 		},
 	}),
@@ -358,7 +412,7 @@ export const tools: Tool[] = [
 		name: 'run_suite',
 		title: 'Run the whole suite',
 		description:
-			'Runs every flow of the suite, or the ones named, one after the other in a real browser, and reports each: its verdict, the checks that failed with what was seen, and the step a run could not do. Use it to see where a repository stands and, after fixes, that nothing else broke; while fixing one bug, run_flow on that flow is cheaper. A flow whose test account is missing is skipped with the reason. Stopping it with stop_suite, or one of its runs with stop_job, ends the suite, and so does the spending limit of the project, when it has one (`ended` is then `limit`). It takes minutes for each flow, so expect `finished: false` and go on with wait_for_suite.',
+			'Runs every flow of the suite, or the ones named, one after the other in a real browser, and reports each: its verdict, the checks that failed with what was seen, and the step a run could not do. Use it to see where a repository stands and, after fixes, that nothing else broke; while fixing one bug, run_flow on that flow is cheaper. A flow whose test account is missing is skipped with the reason. Stopping it with stop_suite, or one of its runs with stop_job, ends the suite, and so does the spending limit of the project, when it has one (`ended` is then `limit`). It takes minutes for each flow, so expect `finished: false` and go on with wait_for_suite. On a flow group it first brings the checkout to the tip of the branch and runs the setup (`preparing` names that job, and get_job has its log): when that fails, no flow is run.',
 		input: {
 			project,
 			flows: z

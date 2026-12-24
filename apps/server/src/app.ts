@@ -4,6 +4,7 @@ import { braceAuthPlugin } from 'hinojs/brace-auth';
 import { makeAuth } from './auth.js';
 import { Database } from './db.js';
 import { Env } from './env.js';
+import { GroupController } from './groups.controller.js';
 import { HostCheck } from './host.js';
 import { JobController } from './jobs.controller.js';
 import { InviteController, SessionController, UserController } from './people.controller.js';
@@ -15,6 +16,7 @@ export const options = {
 	// A new controller goes in this list. Services need no list: `inject()` finds them.
 	controllers: [
 		ProjectController,
+		GroupController,
 		JobController,
 		StatusController,
 		SessionController,

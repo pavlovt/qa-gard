@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import {
 	coverage,
 	costOf,
@@ -9,6 +10,7 @@ import {
 	isTestEnvironment,
 	variantFlow,
 	type Flow,
+	type Group,
 	isFinal,
 	type Job,
 	type JobEvent,
@@ -39,6 +41,7 @@ import { HttpException, Injectable, inject, type OnApplicationBootstrap, type On
 import { Database } from './db.js';
 import { AccountService } from './accounts.service.js';
 import { Agents, Executors } from './executors.js';
+import { GroupService } from './groups.service.js';
 import { badRequest, conflict, notFound } from './problems.js';
 import { ProjectService } from './projects.service.js';
 
@@ -86,6 +89,7 @@ const fromRow = (row: Row): Job => ({
 /** A job that is running in this process. */
 type Live = {
 	projectId: string;
+	kind: Job['kind'];
 	control: RunControl;
 	/** The project is being deleted: what still comes in has nowhere to go. */
 	discarded?: boolean;
@@ -112,13 +116,18 @@ type Watch = (event: JobEventData, control: RunControl) => void;
 
 /** What must be up while a job uses the app in a browser: the app itself, and the inbox it sends its mail to. */
 type Needs = { app: AppStart | null; inbox: number | null };
-const needsOf = (config: ProjectConfig, project: Project): Needs => ({
-	app: appStart(config, project.path),
-	inbox: config.login?.inbox?.port ?? null,
-});
-/** What a run needs: nothing for the demo executor, which opens no browser. */
-const runNeeds = (executor: Executor, config: ProjectConfig, project: Project) =>
-	executor.name === 'demo' ? null : needsOf(config, project);
+
+/** What a set of runs runs: with which config, and which flows. */
+type Plan = { config: ProjectConfig; ids: string[] };
+
+/** A refusal or a failure as what a set of runs says about its end. */
+const reasonOf = (error: unknown): Text => {
+	if (error instanceof HttpException) {
+		const { code, params } = error.extensions as Partial<Message>;
+		if (code) return message(code, params);
+	}
+	return message('unexpected', { detail: error instanceof Error ? error.message : String(error) });
+};
 
 /**
  * Starts jobs, records what happens in them, and lets a client follow and control one.
@@ -131,6 +140,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private executors = inject(Executors);
 	private agents = inject(Agents);
 	private accounts = inject(AccountService);
+	private groups = inject(GroupService);
 	private live = new Map<string, Live>();
 	// PORT is where qa-gard itself listens: an app that took it from here would ask for the same
 	private apps = new AppPool({ drop: ['PORT'] });
@@ -191,7 +201,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	/** Starts a run of a flow and returns at once; the run goes on in the background. */
 	startRun(projectId: string, flowId: string, watch?: Watch): Job {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		const flow = this.flow(project, files, flowId);
@@ -201,7 +211,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
-				needs: runNeeds(executor, config, project),
+				needs: this.runNeeds(executor, config, project),
 				work: (control: RunControl) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login }),
 			};
 		};
@@ -214,7 +224,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * (`reword`), tried again as it is (`resume`), or for a stop.
 	 */
 	startTry(projectId: string, draftId: string): Job {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		const flow = files.drafts.find((f) => f.id === draftId);
@@ -225,7 +235,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
-				needs: runNeeds(executor, config, project),
+				needs: this.runNeeds(executor, config, project),
 				work: (control) =>
 					runFlow({
 						flow,
@@ -286,7 +296,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	/** Starts the job that writes break attempts on a flow: variants for the cells of the strategy table. */
 	startBreaks(projectId: string, flowId: string): Job {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const flow = this.flow(project, files, flowId);
 		const existing = this.projects.breaks(project, flowId);
@@ -319,7 +329,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * is saved as break attempts. Like them, it is refused outside a test environment.
 	 */
 	startHunt(projectId: string, flowId: string, turns: number): Job {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		const flow = this.flow(project, files, flowId);
@@ -328,7 +338,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const login = this.accounts.login(project, config, flow.role);
 		return this.start('hunt', projectId, { flow }, (_id, emit) => ({
 			executor: config.models.steps,
-			needs: needsOf(config, project),
+			needs: this.needsOf(config, project),
 			work: (control) =>
 				runTask(control, emit, async (task) => {
 					const found = await this.agents.hunt(
@@ -360,7 +370,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * attempts are destructive, so they are refused outside a test environment.
 	 */
 	startVariant(projectId: string, flowId: string, variantId: string, watch?: Watch): Job {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		const base = this.flow(project, files, flowId);
@@ -377,7 +387,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
-				needs: runNeeds(executor, config, project),
+				needs: this.runNeeds(executor, config, project),
 				work: (control: RunControl) =>
 					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults, login }),
 			};
@@ -390,18 +400,16 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * run of the suite, with the ids of the variants where that one has the ids of flows.
 	 */
 	startVariants(projectId: string, flowId: string) {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const variants = this.projects.breaks(project, flowId)?.variants ?? [];
 		if (!variants.length) return { started: 0, first: null, set: null };
 		const config = this.config(project, this.projects.files(project));
 		const set = this.startSet(
 			project,
-			config,
 			{ kind: 'breaks', flow: flowId },
-			variants.map((variant) => variant.id),
 			(id, watch) => this.startVariant(projectId, flowId, id, watch),
 			// the first is started here, so that what stands in the way is said at once
-			true,
+			{ plan: { config, ids: variants.map((variant) => variant.id) }, firstOrFail: true },
 		);
 		const first = set.jobs[set.flows[0] as string] as string;
 		return { started: variants.length, first: this.get(first), set: set.id };
@@ -412,38 +420,54 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * other, because they share the app and its data. What stands in the way of all of them
 	 * (no config, a flow that does not exist) is refused at once; what stands in the way of
 	 * one, such as a missing test account, skips that one. Stopping a run ends the suite.
+	 *
+	 * A flow group is prepared first, as a job of the set. Before it was ever prepared it has
+	 * no config and no flows: what stands in the way is then found after that, and ends the set.
 	 */
 	startSuite(projectId: string, flowIds?: string[]): SuiteRun {
-		const project = this.projects.get(projectId);
-		const files = this.projects.files(project);
-		const config = this.config(project, files);
-		const flows = flowIds?.length ? [...new Set(flowIds)] : files.flows.map((flow) => flow.id);
-		for (const id of flowIds ?? []) this.flow(project, files, id);
-		return this.startSet(project, config, { kind: 'flows' }, flows, (id, watch) => this.startRun(projectId, id, watch));
+		const found = this.projects.get(projectId);
+		const group = found.parentId !== undefined;
+		const project = group ? found : this.ready(projectId);
+		if (group) {
+			this.noSet(project);
+			this.nothingGoingOn(projectId);
+		}
+		const plan = (): Plan => {
+			const files = this.projects.files(project);
+			const config = this.config(project, files);
+			const ids = flowIds?.length ? [...new Set(flowIds)] : files.flows.map((flow) => flow.id);
+			for (const id of flowIds ?? []) this.flow(project, files, id);
+			return { config, ids };
+		};
+		return this.startSet(
+			project,
+			{ kind: 'flows' },
+			(id, watch) => this.startRun(projectId, id, watch),
+			// a group's home is there once the branch's flows were copied into it
+			group ? { plan: existsSync(project.home) ? plan() : null, later: plan } : { plan: plan() },
+		);
 	}
 
-	/**
-	 * Runs one job after the other in the background. Up to the first wait this runs here, so
-	 * the answer already has the first job. `firstOrFail`: what stands in the way of the first
-	 * is thrown, and nothing is started.
-	 */
-	private startSet(
-		project: Project,
-		config: ProjectConfig,
-		of: { kind: SuiteRun['kind']; flow?: string },
-		ids: string[],
-		startOne: (id: string, watch: Watch) => Job,
-		firstOrFail = false,
-	): SuiteRun {
+	private noSet(project: Project, url = project.name) {
+		if (this.setOf(project.id)) {
+			throw conflict('suite_running', `A set of runs is already working on ${url}`, { url });
+		}
+	}
+
+	/** The address of the app, when a set of runs may start on it with this project's limit. */
+	private free(project: Project, config: ProjectConfig): string {
+		// said for the set as a whole, not once for each of its flows; a due setup is not: the set runs it
+		if (project.parentId !== undefined && !config.start && this.executors.kind !== 'demo') {
+			throw this.noStart(config);
+		}
 		const app = appKey(config.baseUrl);
-		if (this.busy.has(app) || [...this.sets.values()].some((set) => set.run.projectId === project.id)) {
+		if (this.busy.has(app)) {
 			throw conflict('suite_running', `A set of runs is already working on ${config.baseUrl}`, {
 				url: config.baseUrl,
 			});
 		}
-		const limit = this.projects.limit(project.id);
 		// the demo executor calls no model, so it needs no price
-		if (limit !== null && this.executors.kind !== 'demo') {
+		if (this.projects.limit(project.id) !== null && this.executors.kind !== 'demo') {
 			const model = unpricedModel([config.models.steps, config.models.checks]);
 			if (model) {
 				throw badRequest('limit_price_unknown', `The price of the model ${model} is not known: no limit can be kept`, {
@@ -451,17 +475,34 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				});
 			}
 		}
+		return app;
+	}
+
+	/**
+	 * Runs one job after the other in the background. Up to the first wait this runs here, so
+	 * the answer already has the first job. `firstOrFail`: what stands in the way of the first
+	 * is thrown, and nothing is started. With `later`, the group is prepared first, and without
+	 * a `plan` the set gets one from `later` once that is done.
+	 */
+	private startSet(
+		project: Project,
+		of: { kind: SuiteRun['kind']; flow?: string },
+		startOne: (id: string, watch: Watch) => Job,
+		{ plan, later, firstOrFail = false }: { plan: Plan | null; later?: () => Plan; firstOrFail?: boolean },
+	): SuiteRun {
+		this.noSet(project, plan?.config.baseUrl);
+		let app = plan ? this.free(project, plan.config) : null;
 		const run: SuiteRun = {
 			id: randomUUID(),
 			projectId: project.id,
 			...of,
 			createdAt: new Date().toISOString(),
-			flows: ids,
+			flows: plan?.ids ?? [],
 			jobs: {},
 			skipped: {},
 			finished: false,
 			paused: false,
-			limit,
+			limit: this.projects.limit(project.id),
 			spent: 0,
 			ended: null,
 		};
@@ -472,13 +513,32 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			run.jobs[id] = job;
 			return job;
 		};
-		if (firstOrFail && ids[0] !== undefined) startJob(ids[0]);
-		this.busy.add(app);
+		if (firstOrFail && run.flows[0] !== undefined) startJob(run.flows[0]);
+		if (later) run.prepare = this.prepare(project).id;
+		if (app) this.busy.add(app);
 		this.sets.set(run.id, set);
 		this.remember(run);
 		set.done = (async () => {
 			try {
-				for (const id of ids) {
+				if (run.prepare) {
+					await this.live.get(run.prepare)?.done;
+					const prepared = this.get(run.prepare);
+					if (prepared.status !== 'passed') {
+						const last = this.events(prepared.id).findLast((event) => event.type === 'status');
+						run.ended ??= prepared.status === 'stopped' ? 'stopped' : 'error';
+						if (run.ended === 'error') run.reason ??= last?.reason ?? message('prepare_failed');
+						return;
+					}
+					if (set.control.stopped || this.closing) return;
+					if (!plan && later) {
+						const found = later();
+						app = this.free(project, found.config);
+						this.busy.add(app);
+						run.flows = found.ids;
+						this.save(run);
+					}
+				}
+				for (const id of run.flows) {
 					let job = run.jobs[id];
 					if (job === undefined) {
 						if (set.control.paused) await set.control.gate();
@@ -505,7 +565,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				}
 			} catch (error) {
 				run.ended ??= 'error';
-				run.reason ??= message('unexpected', { detail: error instanceof Error ? error.message : String(error) });
+				run.reason ??= reasonOf(error);
 			} finally {
 				// what was not run when the server ends was not stopped by anyone
 				if (this.closing && run.ended !== 'limit') run.ended = 'interrupted';
@@ -513,7 +573,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				run.paused = false;
 				run.finished = true;
 				this.save(run);
-				this.busy.delete(app);
+				if (app) this.busy.delete(app);
 				this.sets.delete(run.id);
 			}
 		})();
@@ -551,6 +611,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		set.run.paused = false;
 		set.control.stop();
 		this.jobOf(set)?.control.stop();
+		if (set.run.prepare) this.live.get(set.run.prepare)?.control.stop();
 		this.save(set.run);
 	}
 
@@ -593,6 +654,117 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			await Promise.allSettled([...sets, ...jobs].map((going) => going.done));
 			// an executor that was cut off may still report what its last call used
 			for (const job of jobs) job.discarded = true;
+		}
+	}
+
+	private setOf(projectId: string) {
+		return [...this.sets.values()].find((set) => set.run.projectId === projectId);
+	}
+
+	/** The job that is preparing a group now. */
+	private preparing(projectId: string): string | null {
+		for (const [id, job] of this.live) if (job.projectId === projectId && job.kind === 'prepare') return id;
+		return null;
+	}
+
+	/** A project that jobs can work on: not a git project, and of the groups one that is prepared. */
+	private ready(projectId: string): Project {
+		const project = this.projects.get(projectId);
+		if (project.url !== undefined) {
+			throw conflict('project_has_groups', `${project.name} is a git project: its groups run, it does not`);
+		}
+		if (project.parentId === undefined) return project;
+		if (this.groups.removing.has(projectId) || this.preparing(projectId)) {
+			throw conflict('group_busy', `${project.name} is being prepared or deleted`);
+		}
+		if (this.groups.prepared(projectId) === null) {
+			throw conflict('group_not_ready', `${project.name} is not ready: update it first`);
+		}
+		return project;
+	}
+
+	/** Preparing changes the checkout under everything that reads it. */
+	private nothingGoingOn(groupId: string) {
+		if (this.groups.removing.has(groupId) || [...this.live.values()].some((job) => job.projectId === groupId)) {
+			throw conflict('group_busy', 'Something is going on for this group');
+		}
+	}
+
+	/** Brings a group's checkout to the tip of its branch. */
+	startPrepare(groupId: string): Job {
+		const group = this.groups.get(groupId);
+		if (this.setOf(groupId)) throw conflict('group_busy', 'A set of runs is going on for this group');
+		this.nothingGoingOn(groupId);
+		return this.prepare(group);
+	}
+
+	private prepare(group: Project): Job {
+		return this.start('prepare', group.id, {}, (_id, emit) => ({
+			executor: 'git',
+			work: async (control) => {
+				let working: Promise<unknown> = Promise.resolve();
+				const status = await runTask(control, emit, (task) => {
+					const preparing = this.groups.prepare(group, task);
+					working = preparing;
+					return preparing;
+				});
+				// a stop ends the job's status at once: git and the setup are still waited for
+				await working.catch(() => {});
+				return status;
+			},
+		}));
+	}
+
+	/** Refuses to write a group's config while it is being prepared, and before it has its folder. */
+	editableConfig(groupId: string) {
+		if (this.preparing(groupId) || this.groups.removing.has(groupId)) {
+			throw conflict('group_busy', 'The group is being prepared or deleted');
+		}
+		this.projects.editable(groupId);
+	}
+
+	/** A group as the list of all groups shows it. */
+	group(groupId: string): Group {
+		const group = this.groups.get(groupId);
+		const set = this.setOf(groupId);
+		const prepare = this.preparing(groupId);
+		const commit = this.groups.prepared(groupId)?.split('\n')[0] ?? null;
+		return {
+			id: group.id,
+			name: group.name,
+			branch: group.branch as string,
+			projectId: group.parentId as string,
+			projectName: this.projects.get(group.parentId as string).name,
+			createdAt: group.createdAt,
+			path: group.path,
+			home: group.home,
+			state: prepare ? 'preparing' : set ? (set.run.paused ? 'paused' : 'running') : commit ? 'idle' : 'not_ready',
+			commit,
+			flows: this.projects.files(group).flows.length,
+			limit: this.projects.limit(groupId),
+			prepare,
+			suite: this.latestSuite(groupId),
+		};
+	}
+
+	/**
+	 * Deletes a project or a group: what is going on for it is stopped, then its files go, then
+	 * its row. When files stay, the row stays too, so that it can be deleted again.
+	 */
+	async remove(projectId: string) {
+		const project = this.projects.get(projectId);
+		if (project.url !== undefined && this.groups.list(projectId).length) {
+			throw conflict('project_has_groups', `${project.name} still has flow groups: delete them first`);
+		}
+		if (this.groups.removing.has(projectId)) throw conflict('group_busy', `${project.name} is being deleted`);
+		this.groups.removing.add(projectId);
+		try {
+			// a job that went on would write into a history that is gone
+			await this.stopProject(projectId);
+			await this.groups.removeFiles(project);
+			this.projects.remove(projectId);
+		} finally {
+			this.groups.removing.delete(projectId);
 		}
 	}
 
@@ -678,7 +850,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	/** Drafts a flow from a goal a person typed. Nothing is saved: the draft goes to the editor. */
 	async draft(projectId: string, goal: string, signal: AbortSignal) {
-		const project = this.projects.get(projectId);
+		const project = this.projects.editable(projectId);
 		const files = this.projects.files(project);
 		this.needModel();
 		const model = files.config?.models.draft ?? Models.parse({}).draft;
@@ -738,7 +910,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * the accepted flows that change may have affected.
 	 */
 	startPropose(projectId: string, changes: boolean): Job {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		this.needModel();
 		const changed = changes ? this.projects.changes(project) : undefined;
@@ -769,7 +941,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	/** Starts a scan of the repository. When it ends well, the app model and the questions are in `.qa-gard`. */
 	startScan(projectId: string): Job {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		this.needModel();
 		const model = files.config?.models.scan ?? Models.parse({}).scan;
@@ -797,7 +969,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * logged in can do real damage, so that part is left out outside a test environment.
 	 */
 	startExplore(projectId: string): Job {
-		const project = this.projects.get(projectId);
+		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
 		this.needModel();
@@ -806,7 +978,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const roles = loginRoles(config);
 		return this.start('explore', projectId, {}, (_id, emit) => ({
 			executor: config.models.steps,
-			needs: needsOf(config, project),
+			needs: this.needsOf(config, project),
 			work: (control) =>
 				runTask(control, emit, async (task) => {
 					if (roles.length && !safe) {
@@ -839,6 +1011,34 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		throw files.configError
 			? badRequest('config_invalid', files.configError, { detail: files.configError })
 			: badRequest('config_missing', `${project.name} has no .qa-gard/config.yml yet`, { project: project.name });
+	}
+
+	/** A group's app is its own: the branch is what is tested, not whatever answers at the address. */
+	private needsOf(config: ProjectConfig, project: Project): Needs {
+		const inbox = config.login?.inbox?.port ?? null;
+		const app = appStart(config, project.path);
+		if (project.parentId === undefined) return { app, inbox };
+		if (!app) throw this.noStart(config);
+		if (this.groups.setupDue(project, config)) {
+			throw conflict(
+				'group_setup_due',
+				`The setup command or the app environment of ${project.name} changed: update or start it first`,
+			);
+		}
+		return { app: { ...app, env: this.groups.appEnv(project), own: true }, inbox };
+	}
+
+	private noStart(config: ProjectConfig) {
+		return badRequest(
+			'group_start_missing',
+			`The group's config.yml has no start command, so whatever answers at ${config.baseUrl} would be tested`,
+			{ url: config.baseUrl },
+		);
+	}
+
+	/** What a run needs: nothing for the demo executor, which opens no browser. */
+	private runNeeds(executor: Executor, config: ProjectConfig, project: Project) {
+		return executor.name === 'demo' ? null : this.needsOf(config, project);
 	}
 
 	private testEnvironment(config: ProjectConfig) {
@@ -876,7 +1076,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			watch?.(event, control);
 			for (const wake of live.listeners) wake();
 		};
-		const live: Live = { projectId, control, seq: 0, listeners: new Set(), done: Promise.resolve(), emit };
+		const live: Live = { projectId, kind, control, seq: 0, listeners: new Set(), done: Promise.resolve(), emit };
 		const { executor, needs, work } = begin(id, emit, live);
 		const job: Job = {
 			id,

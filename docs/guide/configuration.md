@@ -38,6 +38,7 @@ baseUrl: http://localhost:3000
 start:
   command: npm run dev
   readyUrl: http://localhost:3000/health   # left out: baseUrl
+  setup: npm install                       # only for a flow group of a git project
 ```
 
 Every job that opens the app in a browser (a run, a try of a draft, a break attempt, a
@@ -63,6 +64,17 @@ job takes it for an app you started.
 The app gets the environment of qa-gard without the `ANTHROPIC_*` and `QA_GARD_*`
 variables; from the server it also gets no `PORT`, which there is qa-gard's own.
 
+`setup` prepares a checkout that qa-gard made itself, for a flow group of a git project, before
+`command` can work there. It runs like `command`, in that checkout and with the same
+environment, but has to end: it has 10 minutes, then it is stopped with everything it started.
+It runs again when the commit, the line itself or the group's app environment changes. A
+repository registered by its path is yours to prepare, and `pnpm suite` runs after your own
+install, so both ignore `setup`.
+
+A [flow group](flow-groups.md) differs in two ways: the variables of its project's **App
+environment** are added for `setup` and `command`, and something else that already answers at
+`readyUrl` is an error, not used as the app.
+
 With `login.inbox`, the inbox listens before the command runs, so an app that looks for its
 mail server when it starts finds it.
 
@@ -85,7 +97,7 @@ Set these in the environment, or in `apps/server/.env` (see `.env.example` besid
 | `ANTHROPIC_API_KEY` | none | Your Claude API key. Without it the server is in demo mode. |
 | `QA_GARD_EXECUTOR` | `auto` | `auto` uses Claude when there is a key. `claude` and `demo` force one. |
 | `QA_GARD_HEADED` | `false` | `true` shows the browser window of each run. |
-| `QA_GARD_DATA` | `.qa-gard-data` in your home folder | Where the run history and screenshots are kept. |
+| `QA_GARD_DATA` | `.qa-gard-data` in your home folder | Where the run history and screenshots are kept, and the clones, checkouts and flows of [flow groups](flow-groups.md). |
 | `QA_GARD_AUTH` | `on` | `on`: people sign in. `off`: no login, only on this machine. See [Signing in](sign-in.md). |
 | `QA_GARD_DASHBOARD` | `apps/dashboard/build` | The folder of the built dashboard to serve, as a full path, or `off`. Without a build only the API is served; `pnpm start` builds one. `pnpm dev` leaves it to Vite. |
 | `QA_GARD_HOST` | `127.0.0.1` | The address the server listens on. Another one needs `QA_GARD_AUTH=on`. |

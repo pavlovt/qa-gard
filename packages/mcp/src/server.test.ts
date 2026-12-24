@@ -252,3 +252,82 @@ test('run_breaks reports every attempt with its outcome, and one that could not 
 		runs: [{ flow: 'twice', outcome: 'stuck', stoppedAt: { step: 'pay' } }],
 	});
 });
+
+const shop = '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a01';
+const blog = '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a02';
+const group = (id: string, name: string, projectName: string, branch = 'main') => ({
+	id: `0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a${id}`,
+	name,
+	projectName,
+	branch,
+	state: 'idle',
+	commit: 'abc123',
+	flows: 1,
+	limit: null,
+	prepare: null,
+	suite: null,
+});
+const groups = [group('11', 'nightly', 'shop'), group('12', 'nightly', 'blog'), group('13', 'release', 'shop', 'v2')];
+
+test('a flow group is named by its id, its name when only one has it, or project/group', async () => {
+	const asked: string[] = [];
+	const client = await connected(async (url) => {
+		const path = new URL(url).pathname;
+		if (path === '/api/projects') {
+			return json([
+				{ id: shop, name: 'shop', path: '/data/repos/1', url: 'https://git.test/shop.git' },
+				{ id: blog, name: 'blog', path: '/data/repos/2', url: 'https://git.test/blog.git' },
+			]);
+		}
+		if (path === '/api/groups') return json(groups);
+		asked.push(path);
+		return json({ files: { flows: [{ id: 'pay' }], drafts: [] } });
+	});
+	const read = (project: string) => client.callTool({ name: 'get_flow', arguments: { project, flow: 'pay' } });
+
+	for (const ref of ['release', 'blog/nightly', groups[0]?.id ?? '', 'shop']) {
+		expect((await read(ref)).isError).toBeFalsy();
+	}
+	expect(asked).toEqual([groups[2]?.id, groups[1]?.id, groups[0]?.id, shop].map((id) => `/api/projects/${id}`));
+
+	const ambiguous = await read('nightly');
+	expect(ambiguous.isError).toBe(true);
+	expect(textOf(ambiguous)).toContain('shop/nightly, branch main');
+	expect(textOf(ambiguous)).toContain('blog/nightly, branch main');
+	expect(textOf(await read('gone'))).toContain('no project or flow group');
+
+	const listed = await client.callTool({ name: 'list_groups', arguments: {} });
+	expect(JSON.parse(textOf(listed))[2]).toMatchObject({
+		name: 'release',
+		project: 'shop',
+		branch: 'v2',
+		state: 'idle',
+		latestSuite: null,
+	});
+});
+
+test('a set that is still bringing the checkout up to date says so', async () => {
+	const set = '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a21';
+	const prepare = '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a22';
+	const client = await connected(async (url) => {
+		if (new URL(url).pathname.startsWith('/api/jobs/')) {
+			return json({ job: job({ id: prepare, kind: 'prepare', status: 'running' }), events: [] });
+		}
+		return json({
+			id: set,
+			projectId: shop,
+			kind: 'flows',
+			prepare,
+			flows: [],
+			jobs: {},
+			skipped: {},
+			finished: false,
+			paused: false,
+			limit: null,
+			spent: 0,
+			ended: null,
+		});
+	});
+	const result = await client.callTool({ name: 'wait_for_suite', arguments: { project: shop, suite: set, wait: 0 } });
+	expect(JSON.parse(textOf(result))).toMatchObject({ preparing: prepare, finished: false, runs: [] });
+});

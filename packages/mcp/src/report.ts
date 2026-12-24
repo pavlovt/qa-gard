@@ -183,6 +183,8 @@ export type SuiteReport = {
 	finished: boolean;
 	/** No next flow starts until `resume_suite`. */
 	paused?: true;
+	/** The job that is bringing a flow group's checkout up to date, before the first run. */
+	preparing?: string;
 	/** How it ended: `done`, `stopped`, `limit` (the spending limit), `error` or `interrupted` (the server ended). */
 	ended?: SuiteRun['ended'];
 	/** What more there is to say about that. */
@@ -201,7 +203,7 @@ export type SuiteReport = {
 };
 
 /** A run of the suite as one report. `reports` has the job of each flow that was started. */
-export function suiteReport(suite: SuiteRun, reports: Map<string, JobReport>): SuiteReport {
+export function suiteReport(suite: SuiteRun, reports: Map<string, JobReport>, preparing?: string): SuiteReport {
 	const runs = suite.flows.map((flow): SuiteLine => {
 		const report = reports.get(flow);
 		if (!report) {
@@ -245,6 +247,7 @@ export function suiteReport(suite: SuiteRun, reports: Map<string, JobReport>): S
 		suite: suite.id,
 		finished: suite.finished,
 		...(suite.paused ? { paused: true as const } : {}),
+		...(preparing ? { preparing } : {}),
 		...(suite.ended ? { ended: suite.ended } : {}),
 		...(suite.reason ? { reason: plain(suite.reason) } : {}),
 		allPassed: suite.finished && runs.length > 0 && counts.passed === runs.length,

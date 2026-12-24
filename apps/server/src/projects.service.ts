@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -35,10 +34,20 @@ import {
 import type { ProposeResult, ScanResult } from '@qa-gard/scan';
 import { Injectable, inject } from 'hinojs';
 import { Database } from './db.js';
+import { Env } from './env.js';
+import { GitService } from './git.js';
 import { badRequest, conflict, notFound } from './problems.js';
 
-type Row = { id: string; name: string; path: string; created_at: string };
-const fromRow = (row: Row): Project => ({ id: row.id, name: row.name, path: row.path, createdAt: row.created_at });
+type Row = {
+	id: string;
+	name: string;
+	path: string;
+	created_at: string;
+	url: string | null;
+	description: string | null;
+	parent_id: string | null;
+	branch: string | null;
+};
 const message = errorText;
 const isYaml = (file: string) => /\.ya?ml$/.test(file);
 /** The break attempts on a flow are kept beside it, as `<id>.breaks.yml`. */
@@ -46,12 +55,12 @@ const isBreaks = (file: string) => /\.breaks\.ya?ml$/.test(file);
 
 /** A YAML file of the project as data, or undefined when there is none. */
 const read = (project: Project, file: string): unknown => {
-	const path = join(project.path, file);
+	const path = join(project.home, file);
 	return existsSync(path) ? fromYaml(readFileSync(path, 'utf8')) : undefined;
 };
 
 function write(project: Project, file: string, content: string) {
-	const path = join(project.path, file);
+	const path = join(project.home, file);
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, content);
 }
@@ -71,19 +80,75 @@ function flowsIn(dir: string, errors?: { file: string; error: string }[], prefix
 	return found;
 }
 
-/** The repositories qa-gard tests, each registered by its path on this machine, and their `.qa-gard` files. */
+/**
+ * The projects qa-gard tests, flow groups among them, and their `.qa-gard` files. Git projects
+ * and groups are made and removed by `GroupService`.
+ */
 @Injectable()
 export class ProjectService {
 	private sql = inject(Database).sql;
+	private env = inject(Env);
+	private git = inject(GitService);
 
+	/** Whether there is a data folder: clones and checkouts need one. */
+	get keeps() {
+		return this.env.QA_GARD_DATA !== ':memory:';
+	}
+
+	/** Where the clone of a git project is. */
+	repoDir(id: string) {
+		return join(resolve(this.env.QA_GARD_DATA), 'repos', id);
+	}
+
+	/** Where the checkout of a group is. */
+	checkoutDir(id: string) {
+		return join(resolve(this.env.QA_GARD_DATA), 'groups', id, 'code');
+	}
+
+	private fromRow(row: Row): Project {
+		// the folders qa-gard made are wherever the data folder is now
+		const path = row.parent_id !== null ? this.checkoutDir(row.id) : row.url !== null ? this.repoDir(row.id) : row.path;
+		return {
+			id: row.id,
+			name: row.name,
+			path,
+			createdAt: row.created_at,
+			home: row.parent_id !== null ? join(dirname(path), 'files') : path,
+			...(row.url === null ? {} : { url: row.url }),
+			...(row.description === null ? {} : { description: row.description }),
+			...(row.parent_id === null ? {} : { parentId: row.parent_id }),
+			...(row.branch === null ? {} : { branch: row.branch }),
+		};
+	}
+
+	/** The projects. Flow groups have a list of their own. */
 	list(): Project[] {
-		return (this.sql.prepare('select * from projects order by name').all() as Row[]).map(fromRow);
+		const rows = this.sql.prepare('select * from projects where parent_id is null order by name').all() as Row[];
+		return rows.map((row) => this.fromRow(row));
 	}
 
 	get(id: string): Project {
 		const row = this.sql.prepare('select * from projects where id = ?').get(id) as Row | undefined;
 		if (!row) throw notFound('project_not_found', `No project with id ${id}`, { id });
-		return fromRow(row);
+		return this.fromRow(row);
+	}
+
+	/** The project, when it has flows that can be changed: not a git project, nor a group whose flows are not there yet. */
+	editable(id: string): Project {
+		const project = this.get(id);
+		if (project.url !== undefined) {
+			throw conflict('project_has_groups', `${project.name} is a git project: its flows belong to its groups`);
+		}
+		// writing into the folder would pass for the first copy of the branch's flows
+		if (project.parentId !== undefined && !existsSync(project.home)) {
+			throw conflict('group_not_ready', `${project.name} has not been prepared yet`);
+		}
+		return project;
+	}
+
+	setDescription(id: string, description: string) {
+		this.get(id);
+		this.sql.prepare('update projects set description = ? where id = ?').run(description || null, id);
 	}
 
 	/** What a set of runs of this project may spend, in US dollars; null when there is no limit. */
@@ -115,6 +180,7 @@ export class ProjectService {
 			name: basename(full),
 			path: full,
 			createdAt: new Date().toISOString(),
+			home: full,
 		};
 		this.sql
 			.prepare('insert into projects (id, name, path, created_at) values (?, ?, ?, ?)')
@@ -130,7 +196,7 @@ export class ProjectService {
 
 	files(project: Project): ProjectFiles {
 		const files: ProjectFiles = {
-			initialized: existsSync(join(project.path, layout.dir)),
+			initialized: existsSync(join(project.home, layout.dir)),
 			config: null,
 			configError: null,
 			flows: [],
@@ -143,7 +209,7 @@ export class ProjectService {
 			review: [],
 			commit: null,
 		};
-		const configPath = join(project.path, layout.config);
+		const configPath = join(project.home, layout.config);
 		if (existsSync(configPath)) {
 			try {
 				files.config = parseProjectConfig(readFileSync(configPath, 'utf8'));
@@ -151,16 +217,16 @@ export class ProjectService {
 				files.configError = message(error);
 			}
 		}
-		files.flows = flowsIn(join(project.path, layout.flows), files.flowErrors).map((found) => found.flow);
-		files.drafts = flowsIn(join(project.path, layout.drafts), files.flowErrors, 'drafts/').map((found) => found.flow);
+		files.flows = flowsIn(join(project.home, layout.flows), files.flowErrors).map((found) => found.flow);
+		files.drafts = flowsIn(join(project.home, layout.drafts), files.flowErrors, 'drafts/').map((found) => found.flow);
 		try {
-			const modelPath = join(project.path, layout.model);
+			const modelPath = join(project.home, layout.model);
 			if (existsSync(modelPath)) {
 				const model = parseAppModel(readFileSync(modelPath, 'utf8'));
 				files.facts = model.facts;
 				files.commit = model.commit ?? null;
 			}
-			const questionsPath = join(project.path, layout.questions);
+			const questionsPath = join(project.home, layout.questions);
 			if (existsSync(questionsPath)) files.questions = parseQuestions(readFileSync(questionsPath, 'utf8')).questions;
 			files.goals = Goals.parse(read(project, layout.goals) ?? {}).goals;
 			// a flow that was deleted since needs no second look
@@ -183,11 +249,7 @@ export class ProjectService {
 	/** The commit the repository is at, or null when it is not under git. */
 	commit(project: Project): string | null {
 		try {
-			return execFileSync('git', ['rev-parse', 'HEAD'], {
-				cwd: project.path,
-				encoding: 'utf8',
-				stdio: ['ignore', 'pipe', 'ignore'],
-			}).trim();
+			return this.git.read(project.path, ['rev-parse', 'HEAD'], project.parentId !== undefined).trim();
 		} catch {
 			return null;
 		}
@@ -202,11 +264,9 @@ export class ProjectService {
 			});
 		}
 		try {
-			return execFileSync('git', ['diff', '--name-status', since, '--', '.', `:(exclude)${layout.dir}`], {
-				cwd: project.path,
-				encoding: 'utf8',
-				stdio: ['ignore', 'pipe', 'ignore'],
-			}).trim();
+			// `since` is read from a file of the project: it must not pass for an option
+			const args = ['diff', '--name-status', '--end-of-options', since, '--', '.', `:(exclude)${layout.dir}`];
+			return this.git.read(project.path, args, project.parentId !== undefined).trim();
 		} catch (error) {
 			throw badRequest('not_a_git_repository', message(error), { project: project.name });
 		}
@@ -226,7 +286,7 @@ export class ProjectService {
 	saveScan(project: Project, scan: ScanResult) {
 		const old = this.files(project);
 		this.saveModel(project, { ...mergeScan(old, scan), commit: this.commit(project) });
-		if (!existsSync(join(project.path, layout.config)) && scan.baseUrl) {
+		if (!existsSync(join(project.home, layout.config)) && scan.baseUrl) {
 			const start = scan.start
 				? `# The scan found this command to start the app: ${scan.start.replace(/\s+/g, ' ')}\n`
 				: '';
@@ -289,7 +349,7 @@ export class ProjectService {
 	}
 
 	private flowFile(project: Project, folder: string, flowId: string) {
-		const dir = join(project.path, folder);
+		const dir = join(project.home, folder);
 		const found = flowsIn(dir).find((item) => item.flow.id === flowId);
 		return found ? join(dir, found.file) : null;
 	}
@@ -322,7 +382,7 @@ export class ProjectService {
 		if (this.flowFile(project, layout.flows, flow.id)) {
 			throw conflict('flow_exists', `${project.name} already has a flow '${flow.id}'`, { flow: flow.id });
 		}
-		const file = this.flowFile(project, layout.drafts, flow.id) ?? join(project.path, layout.drafts, `${flow.id}.yml`);
+		const file = this.flowFile(project, layout.drafts, flow.id) ?? join(project.home, layout.drafts, `${flow.id}.yml`);
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, writeFlow(flow));
 		this.cover(project, goalId, flow.id);
@@ -366,7 +426,7 @@ export class ProjectService {
 			throw notFound('draft_not_found', `${project.name} has no draft '${draft}'`, { flow: draft });
 		// the reason a model gave for proposing it has done its work
 		const { why: _why, ...kept } = flow;
-		const file = existing ?? join(project.path, layout.flows, `${flow.id}.yml`);
+		const file = existing ?? join(project.home, layout.flows, `${flow.id}.yml`);
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, writeFlow(kept));
 		if (draftFile) unlinkSync(draftFile);
@@ -396,7 +456,7 @@ export class ProjectService {
 
 	/** The file of the break attempts on a flow: the one that names the flow, wherever it is in the flows folder. */
 	private breaksFile(project: Project, flowId: string) {
-		const dir = join(project.path, layout.flows);
+		const dir = join(project.home, layout.flows);
 		const files = existsSync(dir) ? readdirSync(dir).filter(isBreaks) : [];
 		for (const file of files) {
 			try {

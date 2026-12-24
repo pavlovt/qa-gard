@@ -12,7 +12,8 @@ useful at all, and later for customers' projects.
 
 - **Name:** `qa-gard`, with a `.qa-gard` directory in each tested repository.
 - **Shape:** a local single-user app, one server process, written so that it can be hosted
-  later. One server handles several repositories, each registered by its path.
+  later. One server handles several repositories, each registered by its path, or, for a
+  git project, by its address: qa-gard clones it (`docs/guide/flow-groups.md`).
 - **Server:** Hino (`D:\work\hino`) on Node. Run history in SQLite through `node:sqlite`.
 - **Dashboard:** SvelteKit, BraceML, Tailwind v4 and shadcn-svelte. It is the control
   surface: everything is started, followed, paused, resumed and stopped from it, and results
@@ -22,8 +23,10 @@ useful at all, and later for customers' projects.
 - **Layout:** pnpm monorepo: `apps/server`, `apps/dashboard`, `packages/core`.
 - **Storage:** flows and app knowledge are files in the tested repository, with the
   dashboard as their editor. Screenshots and the run database live outside the repository.
-  Secrets (test passwords, TOTP secrets) are never committed: a git-ignored local file or
-  environment variables.
+  The exception is a flow group: its `.qa-gard` is in the data folder, so that updating its
+  checkout can never overwrite it.
+  Secrets (test passwords, TOTP secrets, the app environment of a git project) are never
+  committed: the server's database or environment variables.
 
 ```
 .qa-gard/
@@ -271,7 +274,7 @@ matrix, the `never` list.
 | `authoring.md` | Writing a flow in the dashboard: draft, try, reword, save; reviewing generated drafts | 5 |
 | `break-testing.md` | `never`, strategies, variants, the coverage matrix; test environments only | 6, 7 |
 | `ci.md` | Running in CI and posting on a PR | 8 |
-| `security.md` | The server has no login and listens locally; what the model sees; destructive runs | 2, kept current |
+| `security.md` | Who can reach the server; the commands a repository has run; what the model sees; destructive runs | 2, kept current |
 | `troubleshooting.md` | What each job error means and what to do | grows with every step |
 
 Rules, so the guides stay true:

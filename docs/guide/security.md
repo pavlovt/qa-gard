@@ -31,6 +31,15 @@ repositories whose code and config you would run yourself, and read a change to
 `config.yml` as you would read a change to a script. This matters in CI too: a pull request
 can change the command.
 
+For a [flow group](flow-groups.md) the code comes from a git repository: **preparing and
+starting a group runs that code on the qa-gard machine, as the user qa-gard runs as, with no
+sandbox.** `setup` and `command` run it, and so does anything they call, such as the install
+scripts of packages. Anyone who can push to the branch can run code on that machine. Add only
+repositories whose every writer you would trust with it, or run qa-gard on a machine, or as a
+user, that holds nothing else. Git itself runs no hooks here and speaks only https and ssh.
+Only an owner adds a git project or a group, or edits a group's `config.yml` and app
+environment.
+
 The command does not get any `ANTHROPIC_*` or `QA_GARD_*` variable, but that is no
 sandbox: it gets the rest of the environment, and can read the files that user can read,
 qa-gard's data folder and `apps/server/.env` among them.

@@ -3,8 +3,10 @@
 ## Projects
 
 The list of repositories qa-gard tests. Add one by the full path of its folder on the
-machine the server runs on. Removing a project forgets it and its run history; the
-repository is not touched.
+machine the server runs on, or, as an owner, by the address of a git repository. Removing a
+project forgets it and its run history; the repository is not touched. The table of
+[flow groups](flow-groups.md) is above the list: each with its branch, state, last result,
+what it spent, and **Start**, **Pause**, **Resume**, **Stop** and, for an owner, **Delete**.
 
 ## A project
 

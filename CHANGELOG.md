@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.0
+
+- **Flow groups.** A project can be a git repository (`https`, `ssh` or `user@host:path`, with an
+  optional description) that qa-gard clones itself. It holds flow groups: each tests a branch,
+  not necessarily a different one, with flows of its own. All groups are in one table, where
+  each is started, paused, stopped or deleted. See the guide `docs/guide/flow-groups.md`.
+- **A group's run of the suite first updates its checkout** to the tip of the branch and runs
+  the new `start.setup` of `config.yml`. **App environment** holds variables that are not in git.
+- **Security:** preparing and starting a group runs the repository's code on the qa-gard
+  machine, as its user, with no sandbox. Only an owner adds git projects and groups.
+- **MCP:** `list_groups`; every tool that takes a project takes a group; `get_project` names the
+  latest run of the suite.
+
 ## 0.17.0
 
 - **A spending limit for a set of runs.** A project takes a limit in US dollars, set on its

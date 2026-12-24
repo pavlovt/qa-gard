@@ -1,11 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, expect, test } from 'vitest';
-import { AppPool, type AppStart, appEnv, appStart } from './app.js';
+import { AppPool, type AppStart, appEnv, appStart, runCommand } from './app.js';
 import { ProjectConfig } from './project.js';
 
 // what stands for the tested app: it notes its pid and environment, and answers after a while
@@ -237,4 +237,126 @@ test('the address to wait for is readyUrl, or baseUrl; without `start` there is 
 	);
 	const start = { command: 'x', readyUrl: 'http://localhost:4000/health' };
 	expect(appStart(ProjectConfig.parse({ ...config, start }), '.')?.url).toBe(start.readyUrl);
+});
+
+test('an app of our own is refused when something else is at its address already', async () => {
+	const { app, port, pids } = await fake();
+	const own: AppStart = { ...app, own: true };
+	const server = createServer((_request, response) => response.end('not yours')).listen(port);
+	try {
+		await expect(pool().use(own)).rejects.toMatchObject({ code: 'app_address_taken', params: { url: app.url } });
+		expect(await up(app.url)).toBe(true);
+	} finally {
+		server.close();
+		server.closeAllConnections();
+	}
+	// one that takes connections and says nothing is in the way too: it may only be slow
+	const silent = createTcpServer().listen(port);
+	try {
+		await expect(pool().use(own)).rejects.toMatchObject({ code: 'app_address_taken' });
+	} finally {
+		silent.close();
+	}
+	expect(pids()).toEqual([]);
+
+	// with the address free it is started, and shared by those who ask for it
+	const apps = pool();
+	const [first, second] = await Promise.all([apps.use(own), apps.use(own)]);
+	expect(pids()).toHaveLength(1);
+	await first();
+	await second();
+	await expect.poll(() => alive(pids()[0] ?? 0)).toBe(false);
+});
+
+test('the given environment reaches the app, and another one makes it another app', async () => {
+	const { app, cwd, pids } = await fake();
+	const read = () => JSON.parse(readFileSync(join(cwd, 'env.json'), 'utf8')) as Record<string, string>;
+	process.env.APP_GIVEN = 'inherited';
+	try {
+		const apps = pool();
+		// Windows does not tell the two names apart
+		const name = windows ? 'app_given' : 'APP_GIVEN';
+		const first = await apps.use({ ...app, env: { [name]: 'given', APP_KEY: 'a b=c' } });
+		expect(read()).toMatchObject({ [name]: 'given', APP_KEY: 'a b=c' });
+		expect(Object.values(read())).not.toContain('inherited');
+		const changed = apps.use({ ...app, env: { APP_KEY: 'new' } });
+		await sleep(300);
+		expect(pids()).toHaveLength(1);
+		await first();
+		await (await changed)();
+		expect(pids()).toHaveLength(2);
+		expect(read().APP_KEY).toBe('new');
+	} finally {
+		delete process.env.APP_GIVEN;
+	}
+});
+
+test('a setup command runs to its end, with the environment of an app', async () => {
+	const { cwd } = await fake();
+	writeFileSync(
+		join(cwd, 'setup.mjs'),
+		"console.log([process.env.APP_KEY, process.env.QA_GARD_TEST_SECRET, process.env.PORT].join(' '));",
+	);
+	process.env.QA_GARD_TEST_SECRET = 'secret';
+	process.env.PORT = '1';
+	try {
+		const output = await runCommand({ command: 'node setup.mjs', cwd, env: { APP_KEY: 'given' }, drop: ['PORT'] });
+		expect(output).toBe('given  ');
+	} finally {
+		delete process.env.QA_GARD_TEST_SECRET;
+		delete process.env.PORT;
+	}
+	writeFileSync(join(cwd, 'fail.mjs'), "console.error('Error: no lockfile'); process.exit(3);");
+	await expect(runCommand({ command: 'node fail.mjs', cwd })).rejects.toMatchObject({
+		code: 'setup_failed',
+		params: { command: 'node fail.mjs', code: 3, output: expect.stringContaining('no lockfile') },
+	});
+	await expect(runCommand({ command: 'node fail.mjs', cwd: join(cwd, 'gone') })).rejects.toMatchObject({
+		code: 'setup_failed',
+	});
+	// an error text does not show what was given, also when only its end was kept
+	writeFileSync(
+		join(cwd, 'leak.mjs'),
+		"console.log('x'.repeat(10) + process.env.KEY.repeat(500)); console.log('key=' + process.env.KEY); process.exit(1);",
+	);
+	const failed = await runCommand({ command: 'node leak.mjs', cwd, env: { KEY: 'abcdefghijk' } }).catch(
+		(error) => error.params.output,
+	);
+	expect(failed).toContain('key=***');
+	expect(failed).not.toMatch(/ghij/);
+}, 30_000);
+
+test('a setup command that takes too long, or is stopped, leaves no process', async () => {
+	const { app, cwd, pids } = await fake(60_000);
+	await expect(runCommand({ command: app.command, cwd, timeoutMs: 3000 })).rejects.toMatchObject({
+		code: 'setup_timeout',
+		params: { seconds: 3, output: expect.stringContaining('warming up') },
+	});
+	expect(pids()).toHaveLength(1);
+	await expect.poll(() => alive(pids()[0] ?? 0)).toBe(false);
+
+	const stop = new AbortController();
+	const running = runCommand({ command: app.command, cwd, signal: stop.signal });
+	await expect.poll(() => pids().length, { timeout: 10_000 }).toBe(2);
+	stop.abort();
+	await expect(running).rejects.toThrow('abort');
+	await expect.poll(() => alive(pids()[1] ?? 0)).toBe(false);
+
+	await expect(runCommand({ command: app.command, cwd, signal: stop.signal })).rejects.toThrow('abort');
+	expect(pids()).toHaveLength(2);
+}, 30_000);
+
+test('what a setup command leaves running is ended with it', async () => {
+	const { app, cwd, pids } = await fake(60_000);
+	writeFileSync(join(cwd, 'wait.mjs'), "import { existsSync } from 'node:fs'; while (!existsSync('pids'));");
+	await runCommand({ command: `${background(app.command)}${windows ? ' & ' : ' '}node wait.mjs`, cwd });
+	expect(pids()).toHaveLength(1);
+	await expect.poll(() => alive(pids()[0] ?? 0)).toBe(false);
+}, 30_000);
+
+test('`start.setup` is optional', () => {
+	const config = { baseUrl: 'http://localhost:4000', start: { command: 'x' } };
+	expect(ProjectConfig.parse(config).start?.setup).toBeUndefined();
+	expect(ProjectConfig.parse({ ...config, start: { command: 'x', setup: 'y' } }).start?.setup).toBe('y');
+	expect(() => ProjectConfig.parse({ ...config, start: { command: 'x', setup: '' } })).toThrow();
 });

@@ -294,6 +294,8 @@ test('a suite is paused, resumed and stopped, and a wait does not sit through a 
 	const project = await call('add_project', { path: twoFlows() });
 	const { suite }: SuiteReport = await call('run_suite', { project: project.id, wait: 0 });
 	const of = { project: project.id, suite };
+	// a set that someone else started, such as in the dashboard, is named here
+	expect((await call('get_project', { project: project.id })).latestSuite).toMatchObject({ suite, finished: false });
 
 	const paused: SuiteReport = await call('pause_suite', of);
 	expect(paused).toMatchObject({ paused: true, finished: false, limit: null });

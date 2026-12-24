@@ -5,6 +5,7 @@
 - Your Claude API key.
 - The passwords of test accounts in the tested app, and their TOTP secrets.
 - The codes and sign-in links the app sends those accounts by e-mail.
+- What a [flow group](flow-groups.md)'s app needs and is not in git: its app environment.
 
 ## Where each one goes
 
@@ -12,7 +13,14 @@
 |---|---|---|
 | Claude API key | The `ANTHROPIC_API_KEY` environment variable, or `apps/server/.env` (git ignores it) | In `.qa-gard`, in a flow, in the dashboard |
 | Test accounts: user name, password, TOTP secret | **Test accounts** on the project's page (kept in the server's data folder), or `QA_GARD_ACCOUNT_<ROLE>_…` in the environment | In `.qa-gard/config.yml` or a flow file, which are committed |
+| App environment of a git project | On the project's page, by an owner (kept in the server's data folder) | In the repository or its address |
 | Codes and links by e-mail | The memory of the [test inbox](login.md#codes-and-links-by-e-mail), during one login | On disk, in an event, a flow or a report |
+
+## App environment
+
+The variables are kept as plain text in the server's SQLite file, like the accounts below. The
+server gives out only their names. The setup and the app of every group of the project get
+them, so the repository's code can read them. Use values made for testing.
 
 ## Test accounts
 
