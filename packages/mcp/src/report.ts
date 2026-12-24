@@ -1,0 +1,152 @@
+import { readFileSync } from 'node:fs';
+import { type AttemptOutcome, isFinal, type Job, type JobEvent, type Text, totalCost, type Usage } from '@qa-gard/core';
+
+// qa-gard's own sentences are the dashboard's English messages: one place for the wording
+const messages: Record<string, unknown> = JSON.parse(
+	readFileSync(new URL('../../../apps/dashboard/messages/en.json', import.meta.url), 'utf8'),
+);
+
+/** Words for a model to read: the tested app's and the testing model's as they are, qa-gard's own in English. */
+export function plain(text: Text | undefined): string {
+	if (text === undefined) return '';
+	if (typeof text === 'string') return text;
+	const template = messages[`msg_${text.code}`];
+	if (typeof template !== 'string') return `${text.code}${text.params ? ` ${JSON.stringify(text.params)}` : ''}`;
+	return template.replace(/\{(\w+)\}/g, (_match, name: string) => String(text.params?.[name] ?? ''));
+}
+
+/** How many of a job's last log lines a report carries: a scan writes one for every file it reads. */
+const logLines = 30;
+
+export type StepReport = {
+	id: string;
+	do?: string;
+	state: 'started' | 'done' | 'failed' | 'refused';
+	note?: string;
+	/** A file of the job, for the `get_screenshot` tool. */
+	screenshot?: string;
+};
+export type CheckReport = {
+	id: string;
+	/** `check`: of the flow. `never`: one of its never rules. `oracle`: a generic one, such as no server error. */
+	kind: 'check' | 'never' | 'oracle';
+	expect?: string;
+	passed: boolean;
+	evidence: string;
+	screenshot?: string;
+};
+
+/** What a job came to, or where it stands, for whoever will act on it. */
+export type JobReport = {
+	job: string;
+	kind: Job['kind'];
+	flow?: string;
+	/** The break attempt this run is. */
+	variant?: string;
+	/** A try of a draft: it is not part of the suite's history. */
+	draft?: true;
+	status: Job['status'];
+	/** False while the job is still going: ask again with `wait_for_job`. */
+	finished: boolean;
+	/** For a break attempt: `held` (the app held up), `broke` (it did not), `stuck` (the attempt could not be carried out). */
+	outcome?: AttemptOutcome;
+	/** Why the job ended without a verdict, or what it waits for. */
+	reason?: string;
+	/** The step a try of a draft waits on: reword it with `reword_step`, or end the try with `stop_job`. */
+	waitingOnStep?: string;
+	steps?: StepReport[];
+	checks?: CheckReport[];
+	log?: string[];
+	/** In dollars at list prices; null when a model's price is not known. */
+	cost: number | null;
+	seconds: number | null;
+	next?: string;
+};
+
+/** A job and its events as one report. The verdict is the job's status; the checks say why. */
+export function jobReport(job: Job, events: JobEvent[]): JobReport {
+	const steps = new Map<string, StepReport>();
+	const checks: CheckReport[] = [];
+	const log: string[] = [];
+	const usages: Usage[] = [];
+	let reason: string | undefined;
+	let waiting: string | undefined;
+
+	for (const event of events) {
+		if (event.type === 'step') {
+			const words = job.flow?.steps.find((step) => step.id === event.stepId)?.do;
+			const note = plain(event.note);
+			// a step that is tried again takes the place of its earlier try
+			steps.set(event.stepId, {
+				id: event.stepId,
+				...(words ? { do: words } : {}),
+				state: event.state,
+				...(note ? { note } : {}),
+				...(event.screenshot ? { screenshot: event.screenshot } : {}),
+			});
+		} else if (event.type === 'check') {
+			const kind = event.kind ?? 'check';
+			const expect =
+				kind === 'oracle'
+					? undefined
+					: (kind === 'never' ? job.flow?.never : job.flow?.checks)?.find((check) => check.id === event.checkId)
+							?.expect;
+			checks.push({
+				id: event.checkId,
+				kind,
+				...(expect ? { expect } : {}),
+				passed: event.passed,
+				evidence: plain(event.evidence),
+				...(event.screenshot ? { screenshot: event.screenshot } : {}),
+			});
+		} else if (event.type === 'log') {
+			log.push(plain(event.message));
+		} else if (event.type === 'usage') {
+			const { type: _type, seq: _seq, at: _at, ...usage } = event;
+			usages.push(usage);
+		} else {
+			reason = event.reason ? plain(event.reason) : undefined;
+			waiting =
+				event.status === 'paused' && typeof event.reason === 'object' && event.reason.code === 'step_waiting'
+					? String(event.reason.params?.step ?? '')
+					: undefined;
+		}
+	}
+
+	const finished = isFinal(job.status);
+	const failed = checks.filter((check) => !check.passed);
+	const outcome: AttemptOutcome | undefined = !job.variantId
+		? undefined
+		: job.status === 'passed'
+			? 'held'
+			: job.status !== 'failed'
+				? undefined
+				: failed.length
+					? 'broke'
+					: 'stuck';
+	const end = job.finishedAt ?? events.at(-1)?.at;
+	const next = waiting
+		? `The step '${waiting}' could not be done and the try waits. Give it new words with reword_step, or end the try with stop_job.`
+		: finished
+			? undefined
+			: `Still ${job.status}. Call wait_for_job with job '${job.id}' for the result.`;
+
+	return {
+		job: job.id,
+		kind: job.kind,
+		...(job.flowId ? { flow: job.flowId } : {}),
+		...(job.variantId ? { variant: job.variantId } : {}),
+		...(job.draft ? { draft: true as const } : {}),
+		status: job.status,
+		finished,
+		...(outcome ? { outcome } : {}),
+		...(reason ? { reason } : {}),
+		...(waiting ? { waitingOnStep: waiting } : {}),
+		...(steps.size ? { steps: [...steps.values()] } : {}),
+		...(checks.length ? { checks } : {}),
+		...(log.length ? { log: log.slice(-logLines) } : {}),
+		cost: totalCost(usages),
+		seconds: end ? Math.round((Date.parse(end) - Date.parse(job.createdAt)) / 100) / 10 : null,
+		...(next ? { next } : {}),
+	};
+}

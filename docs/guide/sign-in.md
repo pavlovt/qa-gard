@@ -57,6 +57,11 @@ that changes something when the browser says another site started it.
 
 After 5 wrong passwords or codes for one email, signing in is blocked for 15 minutes.
 
+A program that is not a browser, such as the [MCP server](mcp.md), sends a session's token in
+an `Authorization: Bearer` header instead. `pnpm mcp-token <email>` on the server's machine
+prints one for an account, good for 90 days (`--days` changes that). Changing the account's
+password ends it, with the account's other sessions.
+
 ## Without sign-in
 
 For one person on their own machine, sign-in can be turned off:

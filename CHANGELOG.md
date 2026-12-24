@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+- **An MCP server.** `pnpm mcp` lets a model that edits code, such as Claude Code or Claude
+  Desktop, drive a running qa-gard server: add a repository, scan it, draft, try and accept
+  flows, run them, read each failed check with its evidence and screenshot, and run break
+  attempts. qa-gard finds and reports, and the model fixes the app. Confirming a guess,
+  changing a flow of the suite and test accounts stay with a person. `pnpm mcp-token <email>`
+  prints the token it signs in with. See [Driving qa-gard from a model](docs/guide/mcp.md).
+
 ## 0.11.0
 
 - **One process.** The server also serves the built dashboard, on the same port as `/api`.

@@ -1,0 +1,25 @@
+{
+	"name": "@qa-gard/mcp",
+	"version": "0.12.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"start": "tsx src/main.ts",
+		"test": "vitest run",
+		"check": "tsc -p ."
+	},
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "^1.32.3",
+		"@qa-gard/core": "workspace:*",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.12",
+		"tsx": "^4.20.0",
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.2"
+	}
+}

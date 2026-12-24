@@ -22,6 +22,7 @@ export const order = [
 	'dashboard',
 	'measuring',
 	'ci',
+	'mcp',
 	'cost',
 	'sign-in',
 	'secrets',

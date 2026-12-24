@@ -20,6 +20,8 @@ pass or fail with evidence. A dashboard starts, follows, pauses, resumes and sto
 | `packages/browser` | The Playwright driver for Claude's browser tool, the executor that runs a flow with it, and the exploration of a running app. |
 | `packages/scan` | The jobs that read a repository: the scan into an app model, drafting a flow, proposing flows. Read-only, and never a secret file. |
 | `packages/measure` | `pnpm measure`: runs the flows against seeded bugs and counts false passes and false fails. |
+| `packages/ci` | `pnpm suite`: runs the flows without the dashboard, for a pipeline. |
+| `packages/mcp` | `pnpm mcp`: the MCP server, so that a model such as Claude Code drives a running qa-gard server: it adds a repository, writes and runs flows, and reads what failed. |
 | `examples/sample` | A folder with a `.qa-gard` directory, to try the dashboard with. |
 | `vendor` | Hino as a packed tarball, until it is on npm. |
 
@@ -79,6 +81,7 @@ pnpm check   # TypeScript everywhere; the dashboard through `braceml check`
 pnpm lint
 pnpm measure examples/sample   # real runs against seeded bugs; needs the API key, costs about $0.50
 pnpm suite examples/sample     # the flows without the dashboard, for CI; exit code 0, 1 or 2
+pnpm mcp                       # the MCP server on stdin and stdout; a client starts it, see docs/guide/mcp.md
 ```
 
 The dashboard's words live in `apps/dashboard/messages/en.json`, never in a component, and

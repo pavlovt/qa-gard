@@ -1,0 +1,446 @@
+import { resolve } from 'node:path';
+import { Flow, guesses, type Job } from '@qa-gard/core';
+import { z } from 'zod';
+import { ApiError, type Client } from './client.js';
+import { type JobReport, jobReport } from './report.js';
+
+/** What a tool works with. A test gives a `sleep` that does not wait. */
+export type ToolContext = {
+	client: Client;
+	sleep?: (ms: number) => Promise<void>;
+	/** Aborts when the caller gave up on the call. */
+	signal?: AbortSignal;
+};
+
+/** A picture for the model to look at, in place of data. */
+export type Image = { image: string; mimeType: string };
+export const isImage = (value: unknown): value is Image =>
+	typeof value === 'object' && value !== null && 'image' in value && 'mimeType' in value;
+
+export type Tool<Shape extends z.ZodRawShape = z.ZodRawShape> = {
+	name: string;
+	title: string;
+	description: string;
+	input: Shape;
+	/** It changes nothing: a client may call it without asking. */
+	readOnly?: true;
+	run: (args: z.infer<z.ZodObject<Shape>>, context: ToolContext) => Promise<unknown>;
+};
+
+/** How often a waiting tool asks the server where the job stands. */
+const pollMs = 1000;
+/** Clients give up on a call after about a minute unless told otherwise, so a wait stays under that by default. */
+const defaultWait = 45;
+const maxWait = 600;
+
+const project = z
+	.string()
+	.min(1)
+	.describe("The project: its id, its name, or the full path of the repository's folder");
+const flowId = z
+	.string()
+	.regex(/^[a-z0-9][a-z0-9-]*$/)
+	.describe('The id of the flow, as in its file name');
+const jobId = z.uuid().describe('The id of the job');
+const wait = z
+	.number()
+	.int()
+	.min(0)
+	.max(maxWait)
+	.default(defaultWait)
+	.describe(
+		`Seconds to wait for the job to end before answering. 0 answers at once. A job that is still going is not lost: wait_for_job goes on waiting for it`,
+	);
+
+const samePath = (a: string, b: string) =>
+	process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b);
+
+/** The id of the project `ref` names: an id, a name that only one project has, or its folder. */
+async function projectId(client: Client, ref: string): Promise<string> {
+	if (z.uuid().safeParse(ref).success) return ref;
+	const projects = await client.projects.list();
+	const byPath = projects.filter((candidate) => samePath(candidate.path, ref));
+	const found = byPath.length ? byPath : projects.filter((candidate) => candidate.name === ref);
+	if (found.length === 1 && found[0]) return found[0].id;
+	throw new ApiError(
+		404,
+		'project_not_found',
+		found.length
+			? `More than one project is named '${ref}': use the id or the folder. ${found.map((p) => `${p.id} is ${p.path}`).join('; ')}`
+			: `qa-gard has no project '${ref}'. add_project adds a repository by the full path of its folder; list_projects shows what there is.`,
+	);
+}
+
+/** Where a job stands after waiting up to `seconds` for it: ended, waiting on a step, or still going. */
+async function follow({ client, sleep, signal }: ToolContext, id: string, seconds: number): Promise<JobReport> {
+	const pause = sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+	const until = Date.now() + seconds * 1000;
+	for (;;) {
+		const { job, events } = await client.jobs.get(id);
+		const report = jobReport(job, events);
+		if (report.finished || report.waitingOnStep || Date.now() >= until || signal?.aborted) return report;
+		await pause(pollMs);
+	}
+}
+
+const started = (context: ToolContext, job: Job, seconds: number) => follow(context, job.id, seconds);
+
+const flowLine = (flow: Flow) => ({
+	id: flow.id,
+	title: flow.title,
+	goal: flow.goal,
+	...(flow.role ? { role: flow.role } : {}),
+	steps: flow.steps.length,
+	checks: flow.checks.length,
+});
+
+const jobLine = (job: Job) => ({
+	job: job.id,
+	kind: job.kind,
+	...(job.flowId ? { flow: job.flowId } : {}),
+	...(job.variantId ? { variant: job.variantId } : {}),
+	...(job.draft ? { draft: true } : {}),
+	status: job.status,
+	createdAt: job.createdAt,
+});
+
+const tool = <Shape extends z.ZodRawShape>(definition: Tool<Shape>) => definition as unknown as Tool;
+
+export const tools: Tool[] = [
+	tool({
+		name: 'status',
+		title: 'Status of qa-gard',
+		description:
+			'Whether the qa-gard server answers, who it takes this connection for, and what does the runs: `claude` (a real browser) or `demo` (no API key: nothing is really checked). Call it first when another tool fails.',
+		input: {},
+		readOnly: true,
+		run: async (_args, { client }) => {
+			const session = await client.session();
+			if (session.required && !session.user) await client.status(); // refused, with what to do about it
+			const { executor } = await client.status();
+			return {
+				server: client.url,
+				executor,
+				signIn: session.required ? `signed in as ${session.user?.email}` : 'off',
+				...(executor === 'demo'
+					? { warning: 'The server has no ANTHROPIC_API_KEY: runs are a demo, and their verdicts mean nothing.' }
+					: {}),
+			};
+		},
+	}),
+	tool({
+		name: 'list_projects',
+		title: 'List projects',
+		description: 'The repositories qa-gard knows, each with its id, name and folder.',
+		input: {},
+		readOnly: true,
+		run: (_args, { client }) => client.projects.list(),
+	}),
+	tool({
+		name: 'add_project',
+		title: 'Add a repository',
+		description:
+			"Makes a repository on the server's machine a project, by the full path of its folder. Answers with the project that is already there when the folder was added before. A repository with no `.qa-gard/config.yml` needs one before anything runs: write it yourself (baseUrl, and how to start the app), as docs/guide/configuration.md of qa-gard says.",
+		input: { path: z.string().min(1).describe('The full path of the repository on the machine the server runs on') },
+		run: async ({ path }, { client }) => {
+			try {
+				return await client.projects.add(path);
+			} catch (error) {
+				if (!(error instanceof ApiError) || error.code !== 'project_exists') throw error;
+				const existing = (await client.projects.list()).find((candidate) => samePath(candidate.path, path));
+				if (!existing) throw error;
+				return existing;
+			}
+		},
+	}),
+	tool({
+		name: 'get_project',
+		title: 'Look at a project',
+		description:
+			"What the `.qa-gard` folder of a project holds and what ran last: the config, the flows of the suite, the drafts (with the checks that are still guesses), the open questions of the scan, the goals of the app's users, the flows a code change may have affected, the test accounts by role (never a password), files that could not be read, and the latest jobs. `facts: true` adds the app model.",
+		input: {
+			project,
+			facts: z.boolean().default(false).describe('Also the app model: every fact the scan and the exploration found'),
+		},
+		readOnly: true,
+		run: async ({ project: ref, facts }, { client }) => {
+			const id = await projectId(client, ref);
+			const { project: found, files, jobs } = await client.projects.get(id);
+			const accounts = files.config ? await client.projects.accounts(id).catch(() => []) : [];
+			return {
+				project: found,
+				initialized: files.initialized,
+				config: files.config,
+				...(files.configError ? { configError: files.configError } : {}),
+				flows: files.flows.map(flowLine),
+				...(files.flowErrors.length ? { flowErrors: files.flowErrors } : {}),
+				drafts: files.drafts.map((draft) => ({
+					...flowLine(draft),
+					...(draft.why ? { why: draft.why } : {}),
+					guesses: guesses(draft).map((check) => check.id),
+				})),
+				questions: files.questions,
+				goals: files.goals,
+				review: files.review,
+				accounts,
+				...(files.modelError ? { modelError: files.modelError } : {}),
+				...(facts ? { facts: files.facts } : { factCount: files.facts.length }),
+				commit: files.commit,
+				latestJobs: jobs.slice(0, 15).map(jobLine),
+			};
+		},
+	}),
+	tool({
+		name: 'get_flow',
+		title: 'Read a flow',
+		description: 'A flow of the suite or a draft, whole: its goal, steps, checks and never rules.',
+		input: { project, flow: flowId },
+		readOnly: true,
+		run: async ({ project: ref, flow }, { client }) => {
+			const { files } = await client.projects.get(await projectId(client, ref));
+			const accepted = files.flows.find((candidate) => candidate.id === flow);
+			const draft = files.drafts.find((candidate) => candidate.id === flow);
+			if (!accepted && !draft) throw new ApiError(404, 'flow_not_found', `The project has no flow or draft '${flow}'`);
+			return { ...(accepted ? { flow: accepted } : {}), ...(draft ? { draft } : {}) };
+		},
+	}),
+	tool({
+		name: 'scan',
+		title: 'Scan the repository',
+		description:
+			'Reads the repository into an app model (`.qa-gard/knowledge`) and a list of questions it could not answer. Read-only on the code. Do this once before drafting or proposing flows, and again after large changes. Costs model calls and takes minutes.',
+		input: { project, wait },
+		run: async ({ project: ref, wait: seconds }, context) =>
+			started(context, await context.client.projects.scan(await projectId(context.client, ref)), seconds),
+	}),
+	tool({
+		name: 'explore',
+		title: 'Explore the running app',
+		description:
+			'Walks the running app in a browser, corrects the app model and proposes flows as drafts. qa-gard starts the app when the config says how. It logs in by role only in a test environment. Takes minutes.',
+		input: { project, wait },
+		run: async ({ project: ref, wait: seconds }, context) =>
+			started(context, await context.client.projects.explore(await projectId(context.client, ref)), seconds),
+	}),
+	tool({
+		name: 'propose_flows',
+		title: 'Propose flows',
+		description:
+			"Proposes flows from the code, as drafts, and the goals of the app's users. With `changes`, only for what changed in the code since the last scan, and it marks accepted flows the change may have affected. Needs a scan first. The drafts are in get_project afterwards.",
+		input: {
+			project,
+			changes: z.boolean().default(false).describe('Only what changed in the code since the last scan'),
+			wait,
+		},
+		run: async ({ project: ref, changes, wait: seconds }, context) =>
+			started(context, await context.client.projects.propose(await projectId(context.client, ref), changes), seconds),
+	}),
+	tool({
+		name: 'answer_question',
+		title: 'Answer a question of the scan',
+		description:
+			'Answers one of the open questions of get_project, so that flows can rest on it. Only answer what the user told you or what a document of the repository states: an answer is taken as the rule the app must follow, so never guess one from how the code happens to behave.',
+		input: {
+			project,
+			question: z.string().min(1).describe('The id of the question'),
+			answer: z.string().trim().min(1).max(4000),
+		},
+		run: async ({ project: ref, question, answer }, { client }) => {
+			await client.projects.answer(await projectId(client, ref), question, answer);
+			return { answered: question };
+		},
+	}),
+	tool({
+		name: 'draft_flow',
+		title: 'Draft a flow for a goal',
+		description:
+			'Asks qa-gard\'s model for a flow that reaches a goal ("a customer returns a delivered order"), from the app model. Nothing is saved: look at the answer, change what is wrong, and give it to save_draft. A check marked `guess` rests on the implementation alone and may describe a bug as the rule.',
+		input: {
+			project,
+			goal: z.string().trim().min(3).max(2000).describe('What the user is trying to do, in one sentence'),
+		},
+		run: async ({ project: ref, goal }, { client }) => client.projects.draft(await projectId(client, ref), goal),
+	}),
+	tool({
+		name: 'save_draft',
+		title: 'Save a draft',
+		description:
+			'Saves a flow as a draft (`.qa-gard/drafts/<id>.yml`): not part of the suite yet. A draft of the same id is replaced. Steps are single actions in plain words; checks say what must be true at the end, in words someone can see on the page. Mark a check `guess: true` when only the code stands behind it, and leave a `guess` that is there: a person confirms or rewords those in the dashboard, and removing the mark yourself would turn a possible bug into the rule.',
+		input: {
+			project,
+			flow: Flow,
+			goal: z.string().optional().describe('The goal the draft was made for, when it came from draft_flow'),
+		},
+		run: async ({ project: ref, flow, goal }, { client }) => {
+			const saved = await client.projects.saveDraft(await projectId(client, ref), flow, goal);
+			return { draft: saved, guesses: guesses(saved).map((check) => check.id) };
+		},
+	}),
+	tool({
+		name: 'try_draft',
+		title: 'Try a draft against the app',
+		description:
+			"Runs a draft in a real browser. A step that cannot be done does not end the try: the job waits (`waitingOnStep`), and reword_step gives the step new words and goes on. The result says which steps were done and what each check saw. A try is not part of the suite's history.",
+		input: { project, flow: flowId, wait },
+		run: async ({ project: ref, flow, wait: seconds }, context) =>
+			started(context, await context.client.projects.try(await projectId(context.client, ref), flow), seconds),
+	}),
+	tool({
+		name: 'reword_step',
+		title: 'Reword the step a try waits on',
+		description:
+			'Gives new words to the step a try of a draft is waiting on, saves them in the draft, and goes on with the try. For a step that was worded badly, not for one the app cannot do: that is a finding to report.',
+		input: {
+			job: jobId,
+			step: z.string().min(1).describe('The id of the step, as `waitingOnStep` gave it'),
+			do: z.string().trim().min(1).max(2000).describe('The new words of the step'),
+			wait,
+		},
+		run: async ({ job, step, do: words, wait: seconds }, context) => {
+			await context.client.jobs.reword(job, step, words);
+			return follow(context, job, seconds);
+		},
+	}),
+	tool({
+		name: 'accept_draft',
+		title: 'Accept a draft into the suite',
+		description:
+			'Moves a draft to the suite (`.qa-gard/flows/<id>.yml`). Refused while any of its checks is still a guess: tell the user which, and let them confirm or reword those in the dashboard.',
+		input: { project, flow: flowId },
+		run: async ({ project: ref, flow }, { client }) => ({
+			accepted: await client.projects.accept(await projectId(client, ref), flow),
+		}),
+	}),
+	tool({
+		name: 'reject_draft',
+		title: 'Reject a draft',
+		description:
+			'Removes a draft, and remembers it so that it is not proposed again. Give the reason when there is one.',
+		input: { project, flow: flowId, reason: z.string().trim().max(1000).optional() },
+		run: async ({ project: ref, flow, reason }, { client }) => {
+			await client.projects.reject(await projectId(client, ref), flow, reason);
+			return { rejected: flow };
+		},
+	}),
+	tool({
+		name: 'run_flow',
+		title: 'Run a flow',
+		description:
+			"Runs a flow of the suite in a real browser and reports the verdict: `passed` only when every check passed, `failed` when a check did not or a step could not be done. Each failed check comes with what was seen and a screenshot name for get_screenshot. Run the flows of a project one at a time: they share the app and its data. After fixing the app, run the same flow again; a flow that fails is fixed in the app's code, never by weakening its checks.",
+		input: { project, flow: flowId, wait },
+		run: async ({ project: ref, flow, wait: seconds }, context) =>
+			started(context, await context.client.projects.run(await projectId(context.client, ref), flow), seconds),
+	}),
+	tool({
+		name: 'get_job',
+		title: 'Look at a job',
+		description:
+			'Where a job stands or what it came to: status, steps, checks with their evidence, the last log lines, cost.',
+		input: { job: jobId },
+		readOnly: true,
+		run: ({ job }, context) => follow(context, job, 0),
+	}),
+	tool({
+		name: 'wait_for_job',
+		title: 'Wait for a job',
+		description:
+			'Waits for a job to end, or for a try to stop at a step that needs new words, and reports it. Answers with `finished: false` when the time is up first: call it again.',
+		input: { job: jobId, wait },
+		readOnly: true,
+		run: ({ job, wait: seconds }, context) => follow(context, job, seconds),
+	}),
+	tool({
+		name: 'stop_job',
+		title: 'Stop a job',
+		description: 'Stops a job that is running or waiting. It ends as `stopped`, with no verdict.',
+		input: { job: jobId },
+		run: async ({ job }, context) => {
+			await context.client.jobs.stop(job);
+			return follow(context, job, 10);
+		},
+	}),
+	tool({
+		name: 'get_screenshot',
+		title: 'See a screenshot of a job',
+		description: 'A screenshot a job kept as evidence, by the name a step or a check of its report gave.',
+		input: {
+			job: jobId,
+			file: z
+				.string()
+				.regex(/^[a-z0-9][a-z0-9-]*\.jpg$/)
+				.describe('The `screenshot` of a step or a check'),
+		},
+		readOnly: true,
+		run: async ({ job, file }, { client }): Promise<Image> => ({
+			image: await client.jobs.screenshot(job, file),
+			mimeType: 'image/jpeg',
+		}),
+	}),
+	tool({
+		name: 'get_breaks',
+		title: 'Look at the break attempts on a flow',
+		description:
+			'The break attempts on a flow (wrong input, steps out of order, a double submit, a failing request and so on): each variant, the table of strategy by step with what held and what broke, and the last run of each variant.',
+		input: { project, flow: flowId },
+		readOnly: true,
+		run: async ({ project: ref, flow }, { client }) => {
+			const table = await client.projects.breaks(await projectId(client, ref), flow);
+			return {
+				flow: table.flow.id,
+				variants: table.breaks?.variants ?? [],
+				skipped: table.breaks?.skipped ?? [],
+				// a cell with nothing to try and nothing tried says nothing
+				cells: table.cells.filter((cell) => cell.state !== 'none' && cell.state !== 'na'),
+				untried: table.cells.filter((cell) => cell.state === 'none').length,
+				last: table.last,
+			};
+		},
+	}),
+	tool({
+		name: 'write_breaks',
+		title: 'Write break attempts for a flow',
+		description:
+			"Has qa-gard's model write break attempts for the cells of the strategy table that have none, into `.qa-gard/flows/<id>.breaks.yml`. They are in get_breaks afterwards.",
+		input: { project, flow: flowId, wait },
+		run: async ({ project: ref, flow, wait: seconds }, context) =>
+			started(context, await context.client.projects.writeBreaks(await projectId(context.client, ref), flow), seconds),
+	}),
+	tool({
+		name: 'run_break',
+		title: 'Run one break attempt',
+		description:
+			'Runs one break attempt on a flow. Only against a test environment (`environment: test` in the config). The `outcome` is `held` (the app held up), `broke` (a check, a never rule or a generic check failed: a bug to fix) or `stuck` (the attempt could not be carried out, which says nothing about the app).',
+		input: { project, flow: flowId, variant: flowId.describe('The id of the variant, from get_breaks'), wait },
+		run: async ({ project: ref, flow, variant, wait: seconds }, context) =>
+			started(
+				context,
+				await context.client.projects.runVariant(await projectId(context.client, ref), flow, variant),
+				seconds,
+			),
+	}),
+	tool({
+		name: 'run_breaks',
+		title: 'Run every break attempt on a flow',
+		description:
+			'Runs all break attempts on a flow, one after the other, in the background. Answers with how many were started and the first job; get_breaks shows the last run of each variant as they end.',
+		input: { project, flow: flowId },
+		run: async ({ project: ref, flow }, { client }) => {
+			const { started: count, first } = await client.projects.runBreaks(await projectId(client, ref), flow);
+			return { started: count, ...(first ? { first: jobLine(first) } : {}) };
+		},
+	}),
+	tool({
+		name: 'hunt',
+		title: 'Hunt for bugs around a flow',
+		description:
+			"Lets qa-gard's model look for bugs around a flow with no script, within a budget of turns. Only against a test environment. Its findings are in the log of the report. Costs more than a run.",
+		input: {
+			project,
+			flow: flowId,
+			turns: z.number().int().min(5).max(120).default(40).describe('The budget: how many actions the hunt may take'),
+			wait,
+		},
+		run: async ({ project: ref, flow, turns, wait: seconds }, context) =>
+			started(context, await context.client.projects.hunt(await projectId(context.client, ref), flow, turns), seconds),
+	}),
+];

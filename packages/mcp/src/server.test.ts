@@ -1,0 +1,169 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { Job, JobEvent } from '@qa-gard/core';
+import { expect, test } from 'vitest';
+import { createClient, type Fetch } from './client.js';
+import { jobReport } from './report.js';
+import { createServer } from './server.js';
+import { tools } from './tools.js';
+
+const json = (body: unknown, status = 200) =>
+	new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/** An MCP client connected to the server, whose calls to qa-gard are answered by `answer`. */
+async function connected(answer: Fetch, token?: string) {
+	const server = createServer(
+		createClient({ url: 'http://qa-gard.test', fetch: answer, ...(token ? { token } : {}) }),
+		{
+			sleep: async () => {},
+		},
+	);
+	const client = new Client({ name: 'test', version: '0' });
+	const [here, there] = InMemoryTransport.createLinkedPair();
+	await Promise.all([server.connect(there), client.connect(here)]);
+	return client;
+}
+
+const textOf = (result: unknown) => (result as { content: { type: string; text: string }[] }).content[0]?.text ?? '';
+
+test('a client is told how the work is divided, and gets every tool with a schema', async () => {
+	const client = await connected(async () => json([]));
+	expect(client.getInstructions()).toContain('qa-gard finds and reports, you fix');
+
+	const listed = (await client.listTools()).tools;
+	expect(listed.map((tool) => tool.name)).toEqual(tools.map((tool) => tool.name));
+	const run = listed.find((tool) => tool.name === 'run_flow');
+	expect(run?.inputSchema.required).toEqual(['project', 'flow']);
+	expect(run?.annotations?.readOnlyHint).toBe(false);
+	expect(listed.find((tool) => tool.name === 'get_job')?.annotations?.readOnlyHint).toBe(true);
+	// a flow is given as data, with the schema of the flow files
+	expect(JSON.stringify(listed.find((tool) => tool.name === 'save_draft')?.inputSchema)).toContain('"checks"');
+});
+
+test('a call goes to the API with the token, and the answer comes back as JSON', async () => {
+	const seen: { url: string; authorization: string | null }[] = [];
+	const client = await connected(async (url, init) => {
+		seen.push({ url, authorization: new Headers(init?.headers).get('authorization') });
+		return json([{ id: 'p1', name: 'shop', path: '/work/shop', createdAt: '2026-01-01T00:00:00.000Z' }]);
+	}, 'secret');
+	const result = await client.callTool({ name: 'list_projects', arguments: {} });
+	expect(JSON.parse(textOf(result))[0].name).toBe('shop');
+	expect(seen).toEqual([{ url: 'http://qa-gard.test/api/projects', authorization: 'Bearer secret' }]);
+});
+
+test('a refusal, a server that is not there and a wrong input are errors the model can read', async () => {
+	const refused = await connected(async () => json({ code: 'flow_not_found', detail: "shop has no flow 'pay'" }, 404));
+	const id = '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a11';
+	const result = await refused.callTool({ name: 'run_flow', arguments: { project: id, flow: 'pay' } });
+	expect(result.isError).toBe(true);
+	expect(textOf(result)).toBe("flow_not_found: shop has no flow 'pay'");
+
+	const down = await connected(async () => {
+		throw new Error('connect ECONNREFUSED');
+	});
+	const unreachable = await down.callTool({ name: 'status', arguments: {} });
+	expect(unreachable.isError).toBe(true);
+	expect(textOf(unreachable)).toContain('pnpm start');
+
+	const wrong = await refused.callTool({ name: 'run_flow', arguments: { project: id, flow: 'Not An Id' } });
+	expect(wrong.isError).toBe(true);
+});
+
+test('a screenshot comes back as a picture', async () => {
+	const client = await connected(async () => new Response(new Uint8Array([255, 216, 255]), { status: 200 }));
+	const result = await client.callTool({
+		name: 'get_screenshot',
+		arguments: { job: '0b0e7a52-6c1f-4e0a-9d39-0d2f3b6f8a11', file: 'check-dashboard.jpg' },
+	});
+	expect(result.content).toEqual([{ type: 'image', data: '/9j/', mimeType: 'image/jpeg' }]);
+});
+
+const job = (parts: Partial<Job>): Job => ({
+	id: 'j1',
+	kind: 'run',
+	projectId: 'p1',
+	flowId: 'pay',
+	flow: {
+		id: 'pay',
+		title: 'Pay',
+		goal: 'Pay for the cart',
+		needs: [],
+		steps: [{ id: 'pay', do: 'Press Pay' }],
+		checks: [{ id: 'paid', expect: 'The order is paid' }],
+		never: [{ id: 'twice', expect: 'The card is charged twice' }],
+	},
+	draft: false,
+	variantId: null,
+	status: 'failed',
+	executor: 'claude',
+	createdAt: '2026-01-01T00:00:00.000Z',
+	finishedAt: '2026-01-01T00:00:12.340Z',
+	...parts,
+});
+const events = (list: Record<string, unknown>[]) =>
+	list.map((data, index) => ({ ...data, seq: index + 1, at: '2026-01-01T00:00:01.000Z' })) as JobEvent[];
+
+test('a report says what each kind of check found, in English, with the cost', () => {
+	const report = jobReport(
+		job({}),
+		events([
+			{ type: 'status', status: 'running' },
+			{ type: 'step', stepId: 'pay', state: 'done', screenshot: 'step-pay.jpg' },
+			{ type: 'usage', model: 'claude-haiku-5-5', inputTokens: 1_000_000, outputTokens: 0 },
+			{ type: 'check', checkId: 'paid', passed: true, evidence: 'Order 12 says paid' },
+			{ type: 'check', checkId: 'twice', kind: 'never', passed: false, evidence: 'Two charges are listed' },
+			{
+				type: 'check',
+				checkId: 'no-server-error',
+				kind: 'oracle',
+				passed: false,
+				evidence: { code: 'unexpected', params: { detail: 'POST /pay 500' } },
+			},
+			{ type: 'status', status: 'failed' },
+		]),
+	);
+	expect(report).toMatchObject({ status: 'failed', finished: true, cost: 0.1, seconds: 12.3 });
+	expect(report.steps).toEqual([{ id: 'pay', do: 'Press Pay', state: 'done', screenshot: 'step-pay.jpg' }]);
+	expect(report.checks?.[1]).toEqual({
+		id: 'twice',
+		kind: 'never',
+		expect: 'The card is charged twice',
+		passed: false,
+		evidence: 'Two charges are listed',
+	});
+	expect(report.checks?.[2]).toMatchObject({ id: 'no-server-error', kind: 'oracle', passed: false });
+	expect(report.checks?.[2]?.evidence).toContain('POST /pay 500');
+	expect(report.outcome).toBeUndefined();
+});
+
+test('a break attempt has an outcome: held, broke, or stuck when it could not be carried out', () => {
+	const attempt = (status: Job['status'], list: Record<string, unknown>[]) =>
+		jobReport(job({ variantId: 'double-submit', status }), events(list)).outcome;
+	expect(attempt('passed', [])).toBe('held');
+	expect(
+		attempt('failed', [{ type: 'check', checkId: 'twice', kind: 'never', passed: false, evidence: 'Two charges' }]),
+	).toBe('broke');
+	expect(attempt('failed', [{ type: 'step', stepId: 'pay', state: 'failed', note: 'No Pay button' }])).toBe('stuck');
+	expect(attempt('error', [])).toBeUndefined();
+});
+
+test('a job with no verdict says why, and one that is going says how to go on', () => {
+	const error = jobReport(
+		job({ status: 'error' }),
+		events([
+			{
+				type: 'status',
+				status: 'error',
+				reason: { code: 'app_unreachable', params: { url: 'http://localhost:4000' } },
+			},
+		]),
+	);
+	expect(error.reason).toContain('http://localhost:4000');
+
+	const running = jobReport(
+		job({ status: 'running', finishedAt: null }),
+		events([{ type: 'status', status: 'running' }]),
+	);
+	expect(running).toMatchObject({ finished: false });
+	expect(running.next).toContain("wait_for_job with job 'j1'");
+});

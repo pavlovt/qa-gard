@@ -1,0 +1,142 @@
+import type {
+	AccountInfo,
+	AttemptOutcome,
+	Breaks,
+	Cell,
+	Flow,
+	Job,
+	JobEvent,
+	JobStatus,
+	Project,
+	ProjectFiles,
+} from '@qa-gard/core';
+
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export type ClientOptions = {
+	/** The server's address, without `/api`: `http://127.0.0.1:4310`. */
+	url: string;
+	/** A token of `pnpm mcp-token`. Not needed when the server runs with `QA_GARD_AUTH=off`. */
+	token?: string;
+	/** A test gives the app's own `fetch`. */
+	fetch?: Fetch;
+};
+
+/** A refusal of the server, or no answer from it, in words a model can act on. */
+export class ApiError extends Error {
+	constructor(
+		readonly status: number,
+		/** The server's code for the refusal, such as `flow_not_found`; `unreachable` when nothing answered. */
+		readonly code: string,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
+export type ProjectDetails = { project: Project; files: ProjectFiles; jobs: Job[] };
+export type JobDetails = { job: Job; events: JobEvent[] };
+export type BreakTable = {
+	flow: Flow;
+	breaks: Breaks | null;
+	cells: Cell[];
+	/** The last run of each variant, by the variant's id. */
+	last: Record<string, { jobId: string; status: JobStatus; outcome: AttemptOutcome | null }>;
+};
+export type Session = { required: boolean; setupRequired: boolean; user: { email: string; role: string } | null };
+
+/** The calls to a running qa-gard server that the tools are made of. */
+export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptions) {
+	const base = `${url.replace(/\/+$/, '')}/api`;
+
+	async function send(path: string, init: RequestInit = {}): Promise<Response> {
+		let response: Response;
+		try {
+			response = await fetcher(`${base}${path}`, {
+				...init,
+				headers: { ...init.headers, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+			});
+		} catch (error) {
+			throw new ApiError(
+				0,
+				'unreachable',
+				`No qa-gard server answers at ${url} (${error instanceof Error ? error.message : String(error)}). Start it with \`pnpm start\` in the qa-gard folder, or set QA_GARD_URL.`,
+			);
+		}
+		if (response.ok) return response;
+		const problem = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+		const code = String(problem?.code ?? problem?.error ?? response.status);
+		if (response.status === 401) {
+			throw new ApiError(
+				401,
+				code,
+				token
+					? 'The qa-gard server does not accept QA_GARD_TOKEN: it is wrong or has expired. `pnpm mcp-token <email>` in the qa-gard folder prints a new one.'
+					: 'The qa-gard server needs a sign-in. Set QA_GARD_TOKEN to what `pnpm mcp-token <email>` prints in the qa-gard folder.',
+			);
+		}
+		const detail = problem?.detail ?? problem?.title ?? response.statusText;
+		throw new ApiError(
+			response.status,
+			code,
+			`${code}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`,
+		);
+	}
+
+	async function call<T>(path: string, init?: RequestInit): Promise<T> {
+		const response = await send(path, init);
+		return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+	}
+
+	const post = (body?: unknown): RequestInit => ({
+		method: 'POST',
+		...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+	});
+
+	return {
+		url,
+		status: () => call<{ executor: string }>('/status'),
+		session: () => call<Session>('/session'),
+		projects: {
+			list: () => call<Project[]>('/projects'),
+			add: (path: string) => call<Project>('/projects', post({ path })),
+			get: (id: string) => call<ProjectDetails>(`/projects/${id}`),
+			scan: (id: string) => call<Job>(`/projects/${id}/scan`, post()),
+			explore: (id: string) => call<Job>(`/projects/${id}/explore`, post()),
+			propose: (id: string, changes: boolean) => call<Job>(`/projects/${id}/propose`, post({ changes })),
+			answer: (id: string, question: string, answer: string) =>
+				call<void>(`/projects/${id}/questions/${encodeURIComponent(question)}/answer`, post({ answer })),
+			draft: (id: string, goal: string) =>
+				call<{ flow: Flow; cost: number | null }>(`/projects/${id}/draft`, post({ goal })),
+			saveDraft: (id: string, flow: unknown, goal?: string) =>
+				call<Flow>(`/projects/${id}/drafts`, post({ flow, goal })),
+			try: (id: string, flow: string) => call<Job>(`/projects/${id}/drafts/${flow}/try`, post()),
+			accept: (id: string, flow: string) => call<Flow>(`/projects/${id}/drafts/${flow}/accept`, post()),
+			reject: (id: string, flow: string, reason?: string) =>
+				call<void>(`/projects/${id}/drafts/${flow}/reject`, post({ reason })),
+			run: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/runs`, post()),
+			accounts: (id: string) => call<AccountInfo[]>(`/projects/${id}/accounts`),
+			breaks: (id: string, flow: string) => call<BreakTable>(`/projects/${id}/flows/${flow}/breaks`),
+			writeBreaks: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/breaks`, post()),
+			hunt: (id: string, flow: string, turns: number) =>
+				call<Job>(`/projects/${id}/flows/${flow}/breaks/hunt`, post({ turns })),
+			runBreaks: (id: string, flow: string) =>
+				call<{ started: number; first: Job | null }>(`/projects/${id}/flows/${flow}/breaks/runs`, post()),
+			runVariant: (id: string, flow: string, variant: string) =>
+				call<Job>(`/projects/${id}/flows/${flow}/breaks/${variant}/runs`, post()),
+		},
+		jobs: {
+			get: (id: string) => call<JobDetails>(`/jobs/${id}`),
+			reword: (id: string, step: string, text: string) =>
+				call<void>(`/jobs/${id}/steps/${encodeURIComponent(step)}`, post({ do: text })),
+			stop: (id: string) => call<void>(`/jobs/${id}/stop`, post()),
+			/** A screenshot a job kept, as base64. */
+			screenshot: async (id: string, file: string) =>
+				Buffer.from(await (await send(`/jobs/${id}/artifacts/${encodeURIComponent(file)}`)).arrayBuffer()).toString(
+					'base64',
+				),
+		},
+	};
+}
+
+export type Client = ReturnType<typeof createClient>;

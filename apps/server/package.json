@@ -1,12 +1,13 @@
 {
 	"name": "@qa-gard/server",
-	"version": "0.11.0",
+	"version": "0.12.0",
 	"private": true,
 	"type": "module",
 	"scripts": {
 		"dev": "tsx watch --env-file-if-exists=.env src/main.ts --dev",
 		"start": "tsx --env-file-if-exists=.env src/main.ts",
 		"reset-password": "tsx --env-file-if-exists=.env src/reset.ts",
+		"mcp-token": "tsx --env-file-if-exists=.env src/token.ts",
 		"test": "vitest run",
 		"check": "tsc -p ."
 	},
@@ -21,6 +22,7 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
+		"@qa-gard/mcp": "workspace:*",
 		"@types/node": "^26.6.12",
 		"esbuild": "^0.28.2",
 		"tsx": "^4.23.16",
