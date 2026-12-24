@@ -149,6 +149,13 @@ export class ProjectController {
 		return { ...this.projects.get(id), limit: this.projects.limit(id), automation: this.automation.of(id) };
 	}
 
+	/** The branches of a git project's repository, for the one who makes its groups. */
+	@Roles('owner')
+	@Get(':id/branches', byId)
+	async branches({ params }: Input<typeof byId>) {
+		return { branches: await this.groups.branches(params.id) };
+	}
+
 	/** The names of the variables of a git project's app. Their values are never given out. */
 	@Get(':id/env', byId)
 	env({ params }: Input<typeof byId>) {

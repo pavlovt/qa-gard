@@ -109,9 +109,12 @@ export class GroupService {
 		branchFlows: boolean;
 	}): Promise<Project> {
 		const { projectId, name, branch } = input;
-		this.gitProject(projectId);
+		const { url } = this.gitProject(projectId);
 		try {
 			await this.git.checkBranch(branch);
+			// asked now: a mistyped name would only show when the group is prepared, as a group that is never ready
+			const branches = await this.git.lsRemote(url as string);
+			if (!branches.includes(branch)) throw new GitError('branch_not_found', { branch });
 		} catch (error) {
 			throw refusal(error);
 		}
@@ -211,6 +214,16 @@ export class GroupService {
 		return Object.keys(parseEnv(this.envText(projectId)));
 	}
 
+	/** The branches the repository of a git project has now, by name: what a new group can test. */
+	async branches(projectId: string): Promise<string[]> {
+		const { url } = this.gitProject(projectId);
+		try {
+			return (await this.git.lsRemote(url as string)).sort((a, b) => a.localeCompare(b));
+		} catch (error) {
+			throw refusal(error);
+		}
+	}
+
 	/** Keeps the app's environment of a git project; an empty text takes it away. */
 	setEnv(projectId: string, text: string) {
 		this.gitProject(projectId);
@@ -283,7 +296,10 @@ export class GroupService {
 			// a checkout that was just made holds nothing of what an earlier setup installed
 			if (setup && (made || before !== wanted)) {
 				log('prepare_setup', { command: setup });
+				const began = Date.now();
 				await runCommand({ command: setup, cwd: group.path, env, drop: ['PORT'], signal });
+				// the command says nothing while it runs: its end is the first sign that it was not stuck
+				log('prepare_setup_done', { seconds: String(Math.round((Date.now() - began) / 1000)) });
 			}
 			signal.throwIfAborted();
 			this.setPrepared(group.id, wanted);

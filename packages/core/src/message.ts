@@ -82,6 +82,7 @@ export const messageCodes = [
 	'prepare_checkout',
 	'prepare_reset',
 	'prepare_setup',
+	'prepare_setup_done',
 	'prepare_failed',
 	// what the server answers to a request it refuses
 	'groups_need_data',

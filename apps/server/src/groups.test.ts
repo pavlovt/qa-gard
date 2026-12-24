@@ -376,15 +376,29 @@ test('a group that could not be prepared runs nothing, and what it wrote shows n
 	const from = await remote();
 	const { id } = await app.project(from, 'FAIL=yes-fail\n');
 
+	// a name the repository does not have is refused when the group is made, not when it is prepared
+	expect((await app.send('POST', '/groups', { projectId: id, name: 'typo', branch: 'gone' })).body).toMatchObject({
+		status: 400,
+		code: 'branch_not_found',
+		params: { branch: 'gone' },
+	});
+	expect((await app.send('GET', '/groups')).body).toEqual([]);
+
+	// a branch that is deleted later: the next preparing says so, and nothing runs
+	expect((await app.send('GET', `/projects/${id}/branches`)).body).toEqual({ branches: ['main'] });
+	git(from.work, ['push', '--quiet', 'origin', 'HEAD:refs/heads/gone']);
+	// asked of the repository each time: a branch that was just pushed is there
+	expect((await app.send('GET', `/projects/${id}/branches`)).body).toEqual({ branches: ['gone', 'main'] });
 	const lost = await app.addGroup(id, 'lost', { branch: 'gone' });
-	expect(await app.settled(lost.id)).toMatchObject({ state: 'not_ready', commit: null });
+	expect(await app.settled(lost.id)).toMatchObject({ state: 'not_ready' });
+	git(from.work, ['push', '--quiet', 'origin', '--delete', 'gone']);
+	await app.send('POST', `/groups/${lost.id}/update`);
+	expect(await app.settled(lost.id)).toMatchObject({ state: 'not_ready' });
 	const [prepare] = (await app.send('GET', `/projects/${lost.id}`)).body.jobs;
 	expect((await app.job(prepare.id)).events.at(-1)).toMatchObject({
 		status: 'error',
 		reason: { code: 'branch_not_found', params: { branch: 'gone' } },
 	});
-	// no folder of its own yet: nothing is written that would pass for the branch's flows
-	expect((await app.send('PUT', `/groups/${lost.id}/config`, { text: from.config })).body.code).toBe('group_not_ready');
 	expect((await app.send('POST', `/projects/${lost.id}/flows/login/runs`)).body.code).toBe('group_not_ready');
 
 	const broken = await app.addGroup(id, 'broken');

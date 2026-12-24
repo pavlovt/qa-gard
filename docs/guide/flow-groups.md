@@ -32,7 +32,8 @@ Git projects need a data folder: with `QA_GARD_DATA=:memory:` they are refused.
 On the page of the git project, an owner gives:
 
 - **Name**: unique within the project.
-- **Branch**: two groups may test the same branch, each with its own flows.
+- **Branch**: one the repository has now. The field suggests them, and a name it does not have
+  is refused. Two groups may test the same branch, each with its own flows.
 - **Limit for a set of runs**, in US dollars, optional. See
   [A spending limit](cost.md#a-spending-limit).
 - **Start with the branch's flows**: when off, the flows and drafts the branch has are left out.
@@ -98,7 +99,11 @@ Changes to tracked files in the checkout are thrown away, and the log names them
 files such as `node_modules` stay. **Update** does only this.
 
 When it fails, the group is **not ready** until a later Start or Update succeeds. Nothing is
-run on older code.
+run on older code. The group's page says so and links to the log of the preparing that failed.
+
+The setup command prints nothing to the log while it runs; the log says when it ended and how
+long it took. A checkout with its installed packages can take hundreds of megabytes in the
+data folder: one of a mid-sized pnpm workspace took 650 MB.
 
 ## Start, pause, stop, delete
 

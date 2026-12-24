@@ -53,6 +53,11 @@
 	// The set of runs that started last. It comes from the server, so a page opened later sees it.
 	let suite = $derived(data.suite);
 	/** Something is going: the page follows it, and a second set would run beside it in the same app. */
+	// the latest preparing of a group, when it failed: why the group is not ready
+	let failedPrepare = $derived.by(() => {
+		const last = data.jobs.find((job) => job.kind === 'prepare');
+		return last && (last.status === 'error' || last.status === 'failed') ? last : undefined;
+	});
 	let busy = $derived(data.jobs.some((job) => job.status === 'queued' || job.status === 'running'));
 	let following = $derived(busy || (suite !== null && !suite.finished));
 	let suiteJobs = $derived(
@@ -237,8 +242,17 @@
 			GroupPanel group={data.group} config={data.config} owner={owner} busy={following}
 		}
 
+		if data.group?.state === 'not_ready' && failedPrepare {
+			p role=alert class="mt-6 rounded-md border border-dashed border-destructive/50 p-4 text-sm" {
+				'{m.flow_group_prepare_failed()} '
+				a class="underline" href={resolve('/jobs/[id]', { id: failedPrepare.id })} '{m.flow_group_prepare_log()}'
+			}
+		}
+
 		if data.group && !data.files.config && !data.files.configError {
-			p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{data.group.commit === null ? m.flow_group_not_prepared() : m.flow_group_no_config()}'
+			if !failedPrepare || data.group.state !== 'not_ready' {
+				p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{data.group.commit === null ? m.flow_group_not_prepared() : m.flow_group_no_config()}'
+			}
 		} else if !data.files.initialized {
 			p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{m.not_initialized()}'
 		} else if data.files.configError {

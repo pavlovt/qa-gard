@@ -16,6 +16,15 @@
 
 	let name = $state('');
 	let branch = $state('');
+	// the branches the repository has, as suggestions: the form works without them
+	let branches = $state<string[]>([]);
+	$effect(() => {
+		if (!owner) return;
+		api()
+			.projects.branches(projectId)
+			.then((found) => (branches = found.branches))
+			.catch(() => (branches = []));
+	});
 	let limit = $state<number | null>(null);
 	let branchFlows = $state(true);
 	let adding = $state(false);
@@ -95,7 +104,12 @@
 				}
 				label class="grid gap-1" {
 					'{m.flow_group_branch()}'
-					input bind:value={branch} required maxlength=200 placeholder="main" autocapitalize=off spellcheck=false class={field}
+					input bind:value={branch} required maxlength=200 placeholder="main" autocapitalize=off spellcheck=false list=group-branches class={field}
+					datalist id=group-branches {
+						each branches as name (name) {
+							option value={name}
+						}
+					}
 				}
 				label class="grid gap-1" {
 					'{m.flow_group_new_limit()}'

@@ -504,12 +504,15 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 		};
 		this.#context.on('page', hear);
 		try {
+			const began = Date.now();
 			await this.#press(page, target, options);
-			// the wait starts once the click is done: a slow click must not use it up
+			// the wait starts once the click is done, and is longer on a machine that was slow to click:
+			// the tab takes as long to appear there
 			if (!opened) {
+				const patience = Math.min(2000, Math.max(300, (Date.now() - began) * 2));
 				await new Promise<void>((resolve) => {
 					heard = resolve;
-					setTimeout(resolve, 300);
+					setTimeout(resolve, patience);
 				});
 			}
 		} finally {

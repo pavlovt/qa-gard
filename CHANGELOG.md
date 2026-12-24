@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.1
+
+What trying flow groups on brace-cms found.
+
+- **Flow groups: a branch the repository does not have is refused** when the group is made. It
+  used to make a group that was never ready. The **Branch** field suggests the repository's
+  branches (`GET /api/projects/<id>/branches`, for an owner).
+- **Flow groups: a group whose last preparing failed says so** on its page, with a link to the
+  log. It used to say only "not ready", or that it was not prepared yet.
+- **Flow groups: the log of a preparing says when the setup command ended** and how long it took.
+- **Fixed:** a tab that a click opens is waited for longer on a machine that was slow to click,
+  so the answer to the click names the new tab there too.
+
 ## 0.19.0
 
 - **A phone-sized screen.** A run can be made on a 390 px wide touch browser with a mobile

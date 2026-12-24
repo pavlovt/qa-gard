@@ -120,6 +120,8 @@ export const api = (fetcher: Fetch = fetch) => ({
 		addGit: (url: string, description: string) =>
 			call<Project>(fetcher, '/projects/git', post({ url, ...(description ? { description } : {}) })),
 		/** The names of the variables of a git project's app. The server never gives their values. */
+		/** The branches a git project's repository has now. Only an owner may ask. */
+		branches: (id: string) => call<{ branches: string[] }>(fetcher, `/projects/${id}/branches`),
 		envNames: (id: string) => call<{ names: string[] }>(fetcher, `/projects/${id}/env`),
 		/** Replaces all variables; an empty text takes them away. */
 		saveEnv: (id: string, text: string) =>
