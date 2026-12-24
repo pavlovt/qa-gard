@@ -48,6 +48,23 @@ export const ProjectConfig = z.object({
 			setup: z.string().min(1).optional(),
 		})
 		.optional(),
+	/**
+	 * Puts the app's test data back to a known state before every job that uses the app in a
+	 * browser. It is destructive, so it runs only against a test environment.
+	 */
+	reset: z
+		.object({
+			/** Runs through the shell, with the repository as its folder, and has to end. */
+			command: z.string().min(1),
+			/**
+			 * The command needs the app to answer: it asks the app to reset itself. Left out, it runs
+			 * before qa-gard starts the app, as one that replaces a database file has to.
+			 */
+			afterStart: z.literal(true).optional(),
+			/** How long it may take, in seconds. */
+			timeout: z.number().int().min(1).max(3600).default(300),
+		})
+		.optional(),
 	models: Models.default(() => Models.parse({})),
 	/**
 	 * What kind of environment `baseUrl` is. Break attempts are destructive and run only

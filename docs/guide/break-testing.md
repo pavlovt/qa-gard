@@ -248,11 +248,10 @@ Ordinary runs of flows are not affected by this setting.
 
 ## What it does not do yet
 
-- The app's data is not reset between attempts. The model is told so, and gives each
-  attempt its own values, but an attempt can still meet what an earlier one left. When a
-  result surprises you, read the evidence: it says what was on the page. Resetting the
-  test data between runs is yours to do for now.
-
+- The app's data is reset between attempts only when `config.yml` has a
+  [`reset` command](configuration.md#resetting-the-test-data). Without one the model is told
+  so, and gives each attempt its own values, but an attempt can still meet what an earlier one
+  left. When a result surprises you, read the evidence: it says what was on the page.
 - A run has one browser tab. The "changed elsewhere" and "stale page" strategies need two
   on most apps, so their cells are usually marked as not applicable, with that reason.
 - "Session ended" is written as steps too (log out by address, clear what the app lets a

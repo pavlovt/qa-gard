@@ -39,7 +39,7 @@ import {
 	unpricedModel,
 	type Usage,
 } from '@qa-gard/core';
-import { AppPool, type AppStart, appStart } from '@qa-gard/core/app';
+import { AppPool, type AppStart, appStart, type Reset, resetOf, runReset } from '@qa-gard/core/app';
 import { inboxes } from '@qa-gard/core/inbox';
 import { HttpException, Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
 import { Database } from './db.js';
@@ -121,7 +121,7 @@ type LiveSet = {
 type Watch = (event: JobEventData, control: RunControl) => void;
 
 /** What must be up while a job uses the app in a browser: the app itself, and the inbox it sends its mail to. */
-type Needs = { app: AppStart | null; inbox: number | null };
+type Needs = { app: AppStart | null; inbox: number | null; reset: Reset | null };
 
 /** What a set of runs runs: with which config, and which flows. */
 type Plan = { config: ProjectConfig; ids: string[] };
@@ -1030,7 +1030,16 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private needsOf(config: ProjectConfig, project: Project): Needs {
 		const inbox = config.login?.inbox?.port ?? null;
 		const app = appStart(config, project.path);
-		if (project.parentId === undefined) return { app, inbox };
+		const reset = resetOf(config, project.path);
+		// it wipes data: never against what may be the real app
+		if (reset && !isTestEnvironment(config)) {
+			throw badRequest(
+				'reset_not_test_environment',
+				`config.yml has a reset command, and ${config.baseUrl} is not marked as a test environment`,
+				{ url: config.baseUrl },
+			);
+		}
+		if (project.parentId === undefined) return { app, inbox, reset };
 		if (!app) throw this.noStart(config);
 		if (this.groups.setupDue(project, config)) {
 			throw conflict(
@@ -1038,7 +1047,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				`The setup command or the app environment of ${project.name} changed: update or start it first`,
 			);
 		}
-		return { app: { ...app, env: this.groups.appEnv(project), own: true }, inbox };
+		const env = this.groups.appEnv(project);
+		return { app: { ...app, env, own: true }, inbox, reset: reset && { ...reset, env } };
 	}
 
 	private noStart(config: ProjectConfig) {
@@ -1137,7 +1147,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * mail server when it starts, and may send mail at any step.
 	 */
 	private async withNeeds(
-		{ app, inbox }: Needs,
+		{ app, inbox, reset }: Needs,
 		control: RunControl,
 		emit: (event: JobEventData) => void,
 		work: () => Promise<JobStatus>,
@@ -1148,6 +1158,13 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		};
 		try {
 			if (inbox) held.push(await inboxes.hold(inbox, control.signal));
+			const resetData = async () => {
+				if (!reset) return;
+				emit({ type: 'status', status: 'running' });
+				emit({ type: 'log', message: message('reset_running', { command: reset.command }) });
+				await runReset(reset, { signal: control.signal, drop: ['PORT'] });
+			};
+			if (!reset?.afterStart) await resetData();
 			if (app) {
 				const free = await this.apps.use(app, {
 					signal: control.signal,
@@ -1159,6 +1176,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				});
 				held.push(free);
 			}
+			if (reset?.afterStart) await resetData();
 		} catch (error) {
 			await release();
 			const status = control.stopped ? 'stopped' : 'error';

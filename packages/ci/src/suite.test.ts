@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -322,4 +322,100 @@ test('a model without a price cannot be given a limit', () => {
 	expect(limitProblem({ ...config, models: { ...config.models, checks: 'some-new-model' } })).toContain(
 		'some-new-model',
 	);
+});
+
+/** A repository whose app listens on a free port, with a reset command that notes whether the app was up. */
+async function resettable(reset: string) {
+	const port = await new Promise<number>((resolve) => {
+		const server = createServer().listen(0, () => {
+			const { port } = server.address() as AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+	const url = `http://127.0.0.1:${port}`;
+	const dir = repository(`baseUrl: ${url}\nstart:\n  command: node app.mjs\nreset:\n${reset}`);
+	writeFileSync(
+		join(dir, 'app.mjs'),
+		`import { createServer } from 'node:http';\ncreateServer((request, response) => response.end()).listen(${port});`,
+	);
+	writeFileSync(
+		join(dir, 'reset.mjs'),
+		`import { appendFileSync } from 'node:fs';
+const up = await fetch('${url}').then(() => true, () => false);
+appendFileSync('resets.txt', up ? 'up ' : 'down ');
+if (process.argv[2] === 'fail') { console.error('no such table'); process.exit(3); }`,
+	);
+	const resets = () => (existsSync(join(dir, 'resets.txt')) ? readFileSync(join(dir, 'resets.txt'), 'utf8').trim() : '');
+	return { dir, url, resets };
+}
+
+test('the test data is reset before every run: with the app down, or once it answers', async () => {
+	const lines: string[] = [];
+	const options = { executor: executor([], []), account: admin, log: (line: string) => lines.push(line) };
+	const starts = () => lines.filter((line) => line.startsWith('Starting the app')).length;
+
+	// a command that needs the app down: the app is started after it, for each run anew
+	const down = await resettable('  command: node reset.mjs\n');
+	expect(exitCode(await runSuite(loadSuite(down.dir), options))).toBe(0);
+	expect(down.resets()).toBe('down down');
+	expect(starts()).toBe(2);
+	expect(lines.filter((line) => line.startsWith('Resetting the test data'))).toHaveLength(2);
+	await expect(fetch(down.url)).rejects.toThrow();
+
+	// one that asks the app: the app is started once, and stays
+	lines.length = 0;
+	const up = await resettable('  command: node reset.mjs\n  afterStart: true\n');
+	expect(exitCode(await runSuite(loadSuite(up.dir), options))).toBe(0);
+	expect(up.resets()).toBe('up up');
+	expect(starts()).toBe(1);
+});
+
+test('a reset that fails leaves its run without a verdict, and a reset is refused outside a test environment', async () => {
+	const opened: string[] = [];
+	const { dir } = await resettable('  command: node reset.mjs fail\n');
+	const results = await runSuite(loadSuite(dir), { executor: executor([], opened), account: admin });
+	expect(results.map((result) => [result.status, result.reason?.includes('no such table')])).toEqual([
+		['error', true],
+		['error', true],
+	]);
+	expect(results[0]?.reason).toContain('failed with code 3');
+	// nothing was run on data nobody knows the state of
+	expect(opened).toEqual([]);
+	expect(exitCode(results)).toBe(2);
+
+	const elsewhere = repository('baseUrl: https://shop.example.com\nreset:\n  command: node reset.mjs\n');
+	expect(() => loadSuite(elsewhere)).toThrow(/reset command.*not marked as a test environment/);
+	const marked = repository('baseUrl: https://staging.example.com\nenvironment: test\nreset:\n  command: node reset.mjs\n');
+	expect(loadSuite(marked).config.reset).toMatchObject({ command: 'node reset.mjs', timeout: 300 });
+});
+
+test('with --devices every flow runs on each screen, and a run on a phone is named by it', async () => {
+	const dir = repository();
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'wide.yml'),
+		'id: wide\ntitle: Wide table\ngoal: Read the table\ndevices: [desktop]\nsteps:\n  - { id: open, do: Open the table }\nchecks:\n  - { id: shown, expect: The table is shown }\n',
+	);
+	const suite = loadSuite(dir, { devices: ['desktop', 'phone'], flows: ['add', 'wide'], breaks: true });
+	expect(suite.items.map((item) => `${item.variant ?? item.flow.id}${item.device ? `@${item.device}` : ''}`)).toEqual([
+		'add',
+		'wide',
+		'add@phone',
+		'add-twice',
+		'add-lost',
+		'add-twice@phone',
+		'add-lost@phone',
+	]);
+	const devices: string[] = [];
+	const results = await runSuite(loadSuite(dir, { devices: ['phone'], flows: ['add'] }), {
+		executor: () => ({
+			name: 'seen',
+			open: async (context) => void devices.push(context.device ?? 'desktop'),
+			act: async () => ({ ok: true }),
+			check: async (check) => ({ passed: !check.never, evidence: 'seen' }),
+			close: async () => {},
+		}),
+		account: admin,
+	});
+	expect(devices).toEqual(['phone']);
+	expect(results.map((result) => [result.flow, result.status])).toEqual([['add@phone', 'failed']]);
 });

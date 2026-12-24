@@ -25,8 +25,8 @@ header is refused before anything is read.
 
 ## A repository can make qa-gard run a command
 
-With `start` in `.qa-gard/config.yml`, a run executes `start.command` through a shell, on
-the machine qa-gard runs on, with the rights of the user that runs qa-gard. Add only
+With `start` in `.qa-gard/config.yml`, a run executes `start.command` through a shell, and
+with `reset` its `reset.command` too, on the machine qa-gard runs on, with the rights of the user that runs qa-gard. Add only
 repositories whose code and config you would run yourself, and read a change to
 `config.yml` as you would read a change to a script. This matters in CI too: a pull request
 can change the command.

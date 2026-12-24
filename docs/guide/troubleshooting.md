@@ -55,6 +55,19 @@ you: reword the step on the job's page, try it again as it is, or stop.
 **"There is nothing to compare with" on "Propose from what changed".** The repository is
 not under git, or it was scanned before it was. Scan it again.
 
+## "The reset command (…) failed", or "did not end within … seconds"
+
+The [`reset` command](configuration.md#resetting-the-test-data) of `config.yml` ended with
+another code than 0, or took longer than its `timeout`. Nothing was run. The message has the
+last lines the command wrote. Run the command by hand in the repository's folder: it must work
+there with the app in the state qa-gard has it in, stopped unless the config says
+`afterStart: true`.
+
+## "config.yml has a reset command … not marked as a test environment"
+
+A reset wipes data, so it runs only against a test environment: an app on this machine, or
+one whose `config.yml` says `environment: test`. Say that if it is true, or take `reset` out.
+
 ## "Break attempts run only against a test environment"
 
 The `baseUrl` is not on this machine, and `config.yml` does not say `environment: test`.

@@ -23,6 +23,26 @@ export const appStart = (config: ProjectConfig, cwd: string): AppStart | null =>
 		? { command: config.start.command, cwd, url: new URL(config.start.readyUrl ?? config.baseUrl).href }
 		: null;
 
+/** The command that puts the app's test data back, where to run it, and whether the app has to answer first. */
+export type Reset = {
+	command: string;
+	cwd: string;
+	afterStart: boolean;
+	timeoutMs: number;
+	env?: Record<string, string>;
+};
+
+/** How the test data of a repository's app is reset, or null when its config has no such command. */
+export const resetOf = (config: ProjectConfig, cwd: string): Reset | null =>
+	config.reset
+		? {
+				command: config.reset.command,
+				cwd,
+				afterStart: config.reset.afterStart === true,
+				timeoutMs: config.reset.timeout * 1000,
+			}
+		: null;
+
 /** The environment of the app: the tested repository's code must not see qa-gard's secrets. */
 export function appEnv(env: NodeJS.ProcessEnv, drop: readonly string[] = []): NodeJS.ProcessEnv {
 	return Object.fromEntries(
@@ -404,6 +424,28 @@ export async function runCommand({ command, cwd, env, drop, timeoutMs = 600_000,
 		});
 	}
 	return lastLines(run.output());
+}
+
+/**
+ * Puts the test data back before a job: runs the reset command to its end. What goes wrong is
+ * said as the reset's failure, with the last lines the command wrote.
+ */
+export async function runReset(reset: Reset, options: { signal?: AbortSignal; drop?: readonly string[] } = {}) {
+	try {
+		await runCommand({
+			command: reset.command,
+			cwd: reset.cwd,
+			timeoutMs: reset.timeoutMs,
+			...(reset.env ? { env: reset.env } : {}),
+			...(options.drop ? { drop: options.drop } : {}),
+			...(options.signal ? { signal: options.signal } : {}),
+		});
+	} catch (error) {
+		if (error instanceof CodedError && (error.code === 'setup_failed' || error.code === 'setup_timeout')) {
+			throw new CodedError(error.code === 'setup_failed' ? 'reset_failed' : 'reset_timeout', error.params);
+		}
+		throw error;
+	}
 }
 
 /** The Windows program that ends a process and what it started. */

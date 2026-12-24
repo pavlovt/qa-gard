@@ -47,8 +47,9 @@ A model writes these when it drafts a flow: see
 [Where a check comes from](authoring.md#where-a-check-comes-from).
 
 A flow whose `role` is one the project logs in for starts logged in: see
-[Logging in](login.md). `needs` is recorded and told to the model, but qa-gard does not
-create data for you yet.
+[Logging in](login.md). `needs` is recorded and told to the model. qa-gard does not create that
+data itself: the [`reset` command](configuration.md#resetting-the-test-data) of `config.yml` is
+where it is made, before every run.
 
 ## Writing steps
 

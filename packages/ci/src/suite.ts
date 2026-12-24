@@ -31,7 +31,7 @@ import {
 	type Usage,
 	variantFlow,
 } from '@qa-gard/core';
-import { AppPool, appStart } from '@qa-gard/core/app';
+import { AppPool, appStart, resetOf, runReset } from '@qa-gard/core/app';
 import { inboxes } from '@qa-gard/core/inbox';
 import { plain, type SuiteResult } from './report.js';
 
@@ -68,6 +68,11 @@ export function loadSuite(
 		config.baseUrl = new URL(options.baseUrl).toString().replace(/\/$/, '');
 		// someone else runs the app at that address
 		delete config.start;
+	}
+	if (config.reset && !isTestEnvironment(config)) {
+		throw new Error(
+			`config.yml has a reset command, which is destructive, and ${config.baseUrl} is not marked as a test environment (environment: test in config.yml)`,
+		);
 	}
 	const facts = existsSync(join(root, layout.model)) ? parseAppModel(read(layout.model)).facts : [];
 
@@ -172,26 +177,39 @@ const described = (item: SuiteItem) => ({
 /**
  * Runs the items one after the other, each in a browser of its own. A config with `start`
  * has its app started once, for all of them, and ended afterwards; one with a test inbox
- * has that listening for as long.
+ * has that listening for as long. With a `reset` command the test data is put back before
+ * every run, and the app is started for each run anew when the command has to run before it.
  */
 export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<SuiteResult[]> {
 	const log = options.log ?? (() => {});
 	const app = appStart(suite.config, suite.root);
 	const inbox = suite.config.login?.inbox;
+	const reset = resetOf(suite.config, suite.root);
+	/** The reset has to run while the app is down: the app is started after it, for each run. */
+	const perRun = Boolean(app && reset && !reset.afterStart);
 
 	const apps = options.apps ?? new AppPool();
+	const useApp = () =>
+		app
+			? apps.use(app, {
+					...(options.signal ? { signal: options.signal } : {}),
+					onStarting: () => log(plain({ code: 'app_starting', params: { command: app.command } })),
+					onReady: () => log(plain({ code: 'app_ready', params: { url: app.url } })),
+				})
+			: Promise.resolve(async () => {});
+	/** What a run needs just before it: the data reset, and its own app. Returns what to call after the run. */
+	const before = async () => {
+		if (!reset) return async () => {};
+		log(plain({ code: 'reset_running', params: { command: reset.command } }));
+		await runReset(reset, options.signal ? { signal: options.signal } : {});
+		return perRun ? useApp() : async () => {};
+	};
 	let closeInbox = async () => {};
 	try {
 		try {
 			// before the app: it may look for its mail server when it starts
 			if (inbox) closeInbox = await inboxes.hold(inbox.port, options.signal);
-			if (app) {
-				await apps.use(app, {
-					...(options.signal ? { signal: options.signal } : {}),
-					onStarting: () => log(plain({ code: 'app_starting', params: { command: app.command } })),
-					onReady: () => log(plain({ code: 'app_ready', params: { url: app.url } })),
-				});
-			}
+			if (!perRun) await useApp();
 		} catch (error) {
 			// without the app, or the mail it sends, nothing has a verdict, and every run says why
 			const stopped = options.signal?.aborted;
@@ -215,14 +233,18 @@ export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<
 				),
 			];
 		}
-		return await runItems(suite, options);
+		return await runItems(suite, options, before);
 	} finally {
 		await apps.close();
 		await closeInbox();
 	}
 }
 
-async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteResult[]> {
+async function runItems(
+	suite: Suite,
+	options: RunSuiteOptions,
+	before: () => Promise<() => Promise<void>>,
+): Promise<SuiteResult[]> {
 	const { config } = suite;
 	const log = options.log ?? (() => {});
 	const results: SuiteResult[] = unread(suite);
@@ -258,6 +280,21 @@ async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteRe
 			continue;
 		}
 
+		let after: () => Promise<void>;
+		try {
+			after = await before();
+		} catch (error) {
+			if (options.signal?.aborted) break;
+			// without its data in a known state, or its app, a run would say nothing
+			const reason =
+				error instanceof CodedError
+					? plain(error.asMessage)
+					: plain({ code: 'unexpected', params: { detail: error instanceof Error ? error.message : String(error) } });
+			log(`${name}: ${reason}`);
+			results.push({ ...base, status: 'error', failed: [], reason, cost: 0, seconds: 0 });
+			continue;
+		}
+
 		log(`${name}: running`);
 		const started = Date.now();
 		const events: JobEventData[] = [];
@@ -290,6 +327,7 @@ async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteRe
 			...(item.device ? { device: item.device } : {}),
 		});
 		options.signal?.removeEventListener('abort', stop);
+		await after();
 
 		const failed = events.flatMap((event) => {
 			if (event.type !== 'check' || event.passed) return [];

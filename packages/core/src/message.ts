@@ -18,6 +18,10 @@ export const messageCodes = [
 	'app_address_taken',
 	'setup_failed',
 	'setup_timeout',
+	'reset_running',
+	'reset_failed',
+	'reset_timeout',
+	'reset_not_test_environment',
 	// the test inbox, for a config with `login.inbox`
 	'inbox_port_in_use',
 	'inbox_not_listening',

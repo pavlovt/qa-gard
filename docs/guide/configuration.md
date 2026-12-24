@@ -28,6 +28,7 @@ language: en
 | `environment` | no | `test` or `production`. Break attempts run only against a test environment. Left out, an app on this machine counts as one and anything else does not. See [Where break attempts may run](break-testing.md#where-break-attempts-may-run). |
 | `login` | no | `url`, `roles` and `hint`: which roles start a run logged in. `inbox.port`: where qa-gard takes the mail of the app, for [codes and links by e-mail](login.md#codes-and-links-by-e-mail). The accounts are not in this file. See [Logging in](login.md). |
 | `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. See [Starting the app](#starting-the-app). |
+| `reset` | no | `command`, to put the app's test data back before every run. See [Resetting the test data](#resetting-the-test-data). |
 
 There are no secrets in this file: it is committed.
 
@@ -87,6 +88,48 @@ The other files of `.qa-gard` are described where they are used: `flows/` in
 [Flows](flows.md); `flows/<id>.breaks.yml` in [Break testing](break-testing.md); `knowledge/app.yml` and `questions.yml` in
 [The app model](app-model.md); `drafts/`, `rejected.yml`, `review.yml` and `knowledge/goals.yml` in
 [Writing flows in the dashboard](authoring.md); `measure.yml` in [Measuring](measuring.md).
+
+## Resetting the test data
+
+A run changes the app's data, and the next run meets what it left: an item that is on the
+list already, a counter that is one higher. Then a flow passes or fails because of the run
+before it, not because of the app. With `reset`, qa-gard puts the data back first:
+
+```yaml
+baseUrl: http://localhost:3000
+start:
+  command: npm run dev
+reset:
+  command: node scripts/reset-test-data.mjs
+```
+
+`command` runs through the shell with the repository as its folder, before every job that
+opens the app in a browser (a run, a try of a draft, a break attempt, a hunt, an exploration)
+and before every run of `pnpm suite`. It has to end, and to end with code 0. What it does is
+yours: copy a database file into place, run the seed script, call the app. It is also where
+the data a flow [`needs`](flows.md#fields) is made.
+
+| Field | What it is |
+|---|---|
+| `command` | What to run. |
+| `afterStart` | `true` when the command needs the app to answer, because it asks the app to reset itself. Left out, the command runs **before** qa-gard starts the app, as one that replaces a database file has to. |
+| `timeout` | How long it may take, in seconds. 300 when left out. |
+
+- **Before the app starts** means: qa-gard starts the app for each run anew, after the
+  command. In the server that is how runs go anyway. `pnpm suite`, which otherwise starts the
+  app once for all runs, then starts it for each. An app that runs already, one that qa-gard
+  did not start, is not stopped: the command runs beside it.
+- **When the command fails**, or does not end in time, the job ends as an error with the last
+  lines the command wrote, and nothing is run: a verdict on data nobody knows the state of
+  would mean nothing.
+- **Only against a test environment.** The command wipes data, so a config with `reset` is
+  refused where the app is not on this machine and the config does not say
+  `environment: test`.
+- Like `start.command`, it does not get the `ANTHROPIC_*` and `QA_GARD_*` variables. In a
+  [flow group](flow-groups.md) it gets the app environment of the git project.
+
+Every run logs in again after a reset, so a reset that empties the users must put the
+[test accounts](login.md) back.
 
 ## The server: environment
 

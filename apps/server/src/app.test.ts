@@ -1506,3 +1506,67 @@ test('a set runs every flow on each screen named, and leaves a flow out where it
 	expect((await api.request(`${url}/flows/login/runs?device=watch`, post())).status).toBeGreaterThanOrEqual(400);
 	await api.close();
 });
+
+test('the test data is reset before a run starts the app, and a reset that fails runs nothing', async () => {
+	const { dir, up } = await startable();
+	const config = join(dir, '.qa-gard', 'config.yml');
+	const started = readFileSync(config, 'utf8');
+	writeFileSync(
+		join(dir, 'reset.mjs'),
+		`import { writeFileSync } from 'node:fs';
+writeFileSync('reset.txt', process.env.QA_GARD_DATA ?? process.env.ANTHROPIC_API_KEY ?? 'clean');
+if (process.argv[2] === 'fail') { console.error('no such table'); process.exit(3); }`,
+	);
+	writeFileSync(config, `${started}reset:\n  command: node reset.mjs\n`);
+	let acted = 0;
+	const executor: Executor = {
+		name: 'looking',
+		open: async () => {},
+		act: async () => {
+			acted++;
+			return { ok: true };
+		},
+		check: async () => ({ passed: true, evidence: 'seen' }),
+		close: async () => {},
+	};
+	const api = await app(executor);
+	const first = await ran(api, dir);
+	expect(first.last).toMatchObject({ status: 'passed' });
+	// before the app, which a command that replaces a database file needs
+	expect(first.logs).toEqual(['reset_running', 'app_starting', 'app_ready']);
+	// it is a command of the tested repository: it does not see qa-gard's own variables
+	expect(readFileSync(join(dir, 'reset.txt'), 'utf8')).toBe('clean');
+
+	writeFileSync(config, `${started}reset:\n  command: node reset.mjs\n  afterStart: true\n`);
+	const project = (await json(await api.request('/api/projects'))).find((found: { path: string }) => found.path === dir);
+	const url = `/api/projects/${project.id}/flows/login/runs`;
+	const follow = async (job: Job) => {
+		const stream = await (await api.request(`/api/jobs/${job.id}/events`)).text();
+		return stream
+			.split('\n')
+			.filter((line) => line.startsWith('data: {"type"'))
+			.map((line) => JSON.parse(line.slice(6)) as JobEvent);
+	};
+	const codes = (events: JobEvent[]) =>
+		events.flatMap((event) => (event.type === 'log' && typeof event.message !== 'string' ? [event.message.code] : []));
+	expect(codes(await follow(await json(await api.request(url, post()))))).toEqual([
+		'app_starting',
+		'app_ready',
+		'reset_running',
+	]);
+
+	const before = acted;
+	writeFileSync(config, `${started}reset:\n  command: node reset.mjs fail\n`);
+	const failed = await follow(await json(await api.request(url, post())));
+	expect(failed.findLast((event) => event.type === 'status')).toMatchObject({
+		status: 'error',
+		reason: { code: 'reset_failed', params: { code: 3 } },
+	});
+	expect(acted).toBe(before);
+	expect(await up()).toBe(false);
+
+	// a command that wipes data is never run against what may be the real app
+	writeFileSync(config, 'baseUrl: https://shop.example.com\nreset:\n  command: node reset.mjs\n');
+	expect(await json(await api.request(url, post()))).toMatchObject({ status: 400, code: 'reset_not_test_environment' });
+	await api.close();
+});
