@@ -17,17 +17,20 @@ repository is not touched.
   [Writing flows in the dashboard](authoring.md).
 - **Flows** are the files in `.qa-gard/flows`, read again each time the page loads. A file
   that cannot be read is listed with what is wrong in it. **New flow** and **Edit** open
-  the editor; **Run** starts a job.
+  the editor; **Run** starts a job; **Break testing** opens the flow's break attempts,
+  their coverage and free exploration. See [Break testing](break-testing.md).
 - **Latest jobs** are the last fifty, newest first, each with the executor that ran it.
 
 ## A job
 
 The page follows the job live.
 
-- **Steps** show ○ waiting, … running, ✓ done or ✗ could not be done, with the model's
+- **Steps** show ○ waiting, … running, ✓ done, ✗ could not be done or, in a break
+  attempt, ⊘ refused by the app, with the model's
   note and a screenshot of the page after the step.
 - **Checks** show ✓ or ✗ with the evidence and a screenshot. Click a screenshot for the
-  full picture.
+  full picture. After the flow's checks come its `never` rules, marked **Never**, and the
+  four generic checks, marked **Always**.
 - **Cost** is what the job has cost so far at list prices, with the tokens per model and
   how many of them came from the prompt cache. See [Cost](cost.md).
 - **Events** is the raw record, in order.

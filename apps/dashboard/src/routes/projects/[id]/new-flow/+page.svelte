@@ -8,7 +8,7 @@
 	// a goal of the app model starts the flow off; the rest is typed or drafted
 	let start = $derived(
 		data.goal
-			? { id: '', title: '', goal: data.goal.goal, ...(data.goal.role ? { role: data.goal.role } : {}), needs: [], steps: [], checks: [] }
+			? { id: '', title: '', goal: data.goal.goal, ...(data.goal.role ? { role: data.goal.role } : {}), needs: [], never: [], steps: [], checks: [] }
 			: null,
 	);
 </script>

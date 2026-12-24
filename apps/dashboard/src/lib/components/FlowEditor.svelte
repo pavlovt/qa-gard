@@ -47,6 +47,7 @@
 	let why = $state('');
 	let steps = $state<Line[]>([]);
 	let checks = $state<Line[]>([]);
+	let never = $state<Line[]>([]);
 	let error = $state('');
 	let busy = $state('');
 	let cost = $state<number | null>(null);
@@ -61,6 +62,7 @@
 		why = from?.why ?? '';
 		steps = from ? from.steps.map((step) => line(step.id, step.do)) : [line()];
 		checks = from ? from.checks.map((check) => line(check.id, check.expect, check)) : [line()];
+		never = (from?.never ?? []).map((rule) => line(rule.id, rule.expect));
 	}
 	// the form starts from the flow of the page; what is typed afterwards is the form's own
 	// svelte-ignore state_referenced_locally
@@ -92,8 +94,9 @@
 
 	/** The form as a flow. Lines left empty are dropped; a line without an id gets one from its words. */
 	function built(): Flow {
-		const withIds = (lines: Line[], fallback: string) => {
-			const used = new Set(lines.map((item) => item.id).filter(Boolean));
+		// a check and a never rule share one space of ids
+		const judged = new Set([...checks, ...never].map((item) => item.id).filter(Boolean));
+		const withIds = (lines: Line[], fallback: string, used = new Set(lines.map((item) => item.id).filter(Boolean))) => {
 			return lines
 				.filter((item) => item.text.trim())
 				.map((item, index) => ({ ...item, id: item.id || unique(slug(item.text) || `${fallback}-${index + 1}`, used) }));
@@ -108,7 +111,8 @@
 				.map((need) => need.trim())
 				.filter(Boolean),
 			steps: withIds(steps, 'step').map((step) => ({ id: step.id, do: step.text.trim() })),
-			checks: withIds(checks, 'check').map((check) => ({
+			never: withIds(never, 'never', judged).map((rule) => ({ id: rule.id, expect: rule.text.trim() })),
+			checks: withIds(checks, 'check', judged).map((check) => ({
 				id: check.id,
 				expect: check.text.trim(),
 				...(check.source ? { source: check.source } : {}),
@@ -289,6 +293,23 @@
 			Button type=button size=sm variant=outline class="mt-2" onclick={() => checks.push(line())} '{m.add_check()}'
 		}
 
+		section {
+			div class="flex items-center gap-1" {
+				h2 class="text-lg font-semibold" '{m.never_rules()}'
+				InfoTip topic=never
+			}
+			p class="mt-2 text-sm text-muted-foreground" '{m.never_explained()}'
+			ul class="mt-3 grid gap-2" {
+				each never as rule, index (rule.key) {
+					li class="flex items-start gap-2" {
+						textarea bind:value={rule.text} rows=1 aria-label={m.never_n({ n: index + 1 })} class={field}
+						Button type=button size=sm variant=ghost aria-label={m.remove_line()} onclick={() => never.splice(index, 1)} '✕'
+					}
+				}
+			}
+			Button type=button size=sm variant=outline class="mt-2" onclick={() => never.push(line())} '{m.add_never()}'
+		}
+
 		if error {
 			p role=alert class="text-sm text-destructive" '{error}'
 		}
@@ -297,6 +318,7 @@
 			if kind == 'flow' {
 				Button type=button disabled={busy != ''} onclick={() => act('accept', async () => { await api().projects.saveFlow(project.id, built()); await goto(home(), { invalidateAll: true }); })} '{m.save()}'
 				Button type=button variant=outline disabled={busy != '' || !canRun} onclick={run} '{m.save_and_run()}'
+				Button variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: project.id, flowId: id })} '{m.break_testing()}'
 				Button type=button variant=destructive class="ms-auto" disabled={busy != ''} onclick={remove} '{m.delete_flow()}'
 			} else {
 				Button type=button disabled={busy != '' || !canRun} onclick={tryIt} '{busy == "try" ? m.starting() : m.try_it()}'

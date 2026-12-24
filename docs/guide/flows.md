@@ -31,8 +31,14 @@ checks:
 | `needs` | no | Data that must exist before the run, as a list of sentences. |
 | `steps` | yes, at least one | Each has an `id` and a `do`. |
 | `checks` | yes, at least one | Each has an `id` and an `expect`. |
+| `never` | no | What must never be true at the end, each with an `id` and an `expect`. See [Break testing](break-testing.md). |
 
-The `id` of a step or a check is unique within its list.
+The `id` of a step is unique among the steps. A check and a `never` rule share one list
+of ids.
+
+Every run is also judged by four generic checks that nobody writes: no server error, no
+uncaught error in the page, no blank page, nothing left loading. See
+[What decides that the app broke](break-testing.md#what-decides-that-the-app-broke).
 
 A check may also have a `source`, and in a draft `guess: true`; a draft may have a `why`.
 A model writes these when it drafts a flow: see

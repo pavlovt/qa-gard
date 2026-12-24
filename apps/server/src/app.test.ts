@@ -176,6 +176,7 @@ test('a scan writes the app model, an answer is kept across scans, and an explor
 		title: 'Open the login page',
 		goal: 'A visitor finds where to log in',
 		needs: [],
+		never: [],
 		steps: [{ id: 'click', do: 'Click "Log in"' }],
 		checks: [{ id: 'there', expect: 'The address ends with /login' }],
 	};
@@ -405,4 +406,169 @@ test('a goal is drafted into a flow, and a proposal keeps goals, drafts, questio
 
 	// comparing with the last scan needs a scan of a git commit
 	expect((await json(await api.request(`${url}/propose`, post({ changes: true })))).code).toBe('not_a_git_repository');
+});
+
+test('break attempts are written, run one after the other, and counted in the coverage table', async () => {
+	const acted: string[] = [];
+	const executor: Executor = {
+		name: 'literal',
+		open: async (context) => {
+			acted.push(`open ${(context.faults ?? []).map((fault) => fault.kind).join(',')}`);
+		},
+		act: async (step) => {
+			acted.push(step.do);
+			if (step.do.includes('Cannot')) return { ok: false, note: 'No such control' };
+			return step.do.includes('empty') ? { ok: false, refused: true, note: 'The form asks for a value' } : { ok: true };
+		},
+		check: async (check) => ({ passed: !check.expect.includes('once'), evidence: 'seen' }),
+		close: async () => {},
+	};
+	const dir = repository();
+	const variants = [
+		{
+			id: 'login-empty',
+			title: 'Log in with nothing',
+			strategy: 'input-empty' as const,
+			step: 'submit',
+			steps: [{ id: 'submit', do: 'Leave both fields empty and submit', mayRefuse: true as const }],
+			checks: [{ id: 'still-out', expect: 'The login page is still shown' }],
+			faults: [],
+		},
+		{
+			id: 'login-twice',
+			title: 'Submit twice',
+			strategy: 'sequence-double-submit' as const,
+			step: 'submit',
+			steps: [{ id: 'submit', do: 'Submit twice quickly' }],
+			checks: [{ id: 'once', expect: 'The user is logged in once' }],
+			faults: [{ kind: 'slow' as const, ms: 3000 }],
+		},
+		{
+			id: 'login-back',
+			title: 'Go back after logging in',
+			strategy: 'sequence-back' as const,
+			step: 'submit',
+			steps: [{ id: 'back', do: 'Cannot be found' }],
+			checks: [{ id: 'out', expect: 'The login page is shown' }],
+			faults: [],
+		},
+	];
+	let budget = 0;
+	const api = await app(executor, {
+		hunt: async (options) => {
+			budget = options.maxTurns ?? 0;
+			return {
+				findings: [
+					{
+						id: 'login-case',
+						title: 'The user name is matched exactly',
+						found: 'ADMIN logged in as admin.',
+						strategy: 'input-boundary',
+						step: 'submit',
+						steps: [{ id: 'submit', do: 'Log in as "ADMIN"' }],
+						checks: [{ id: 'refused', expect: 'The login is refused' }],
+						faults: [],
+					},
+					// one whose id is taken already is left out
+					{ ...options.existing[0], found: 'again' } as (typeof options.existing)[number],
+				],
+				summary: 'Tried the case of the user name.',
+			};
+		},
+		breaks: async (options) => ({
+			flow: options.flow.id,
+			variants,
+			skipped: [{ strategy: 'input-empty', step: 'open', why: 'Opening has no field' }],
+		}),
+	});
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const url = `/api/projects/${project.id}/flows/login/breaks`;
+
+	let table = await json(await api.request(url));
+	expect(table.breaks).toBeNull();
+	expect(table.cells.every((cell: { state: string }) => cell.state === 'none')).toBe(true);
+
+	const written = await json(await api.request(url, post()));
+	expect(written.kind).toBe('breaks');
+	expect((await ended_(api, written.id)).job.status).toBe('passed');
+	expect(existsSync(join(dir, '.qa-gard', 'flows', 'login.breaks.yml'))).toBe(true);
+	// the file of break attempts is not a flow, and is not listed as one that cannot be read
+	const files = (await json(await api.request(`/api/projects/${project.id}`))).files;
+	expect(files.flows.map((flow: { id: string }) => flow.id)).toEqual(['login']);
+	expect(files.flowErrors).toEqual([]);
+
+	const all = await json(await api.request(`${url}/runs`, post()));
+	expect(all.started).toBe(3);
+	const cell = async (strategy: string, step: string) =>
+		(await json(await api.request(url))).cells.find(
+			(c: { strategy: string; step: string }) => c.strategy === strategy && c.step === step,
+		);
+	for (let attempt = 0; attempt < 200 && !(await json(await api.request(url))).last['login-back']?.outcome; attempt++) {
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	// the app refused the empty form, which is what holding up looks like; the double submit broke it
+	expect((await cell('input-empty', 'submit')).state).toBe('held');
+	expect((await cell('sequence-double-submit', 'submit')).state).toBe('broke');
+	expect(await cell('input-empty', 'open')).toMatchObject({ state: 'na', why: 'Opening has no field' });
+	// an attempt that stopped at a step was not carried out: that is no verdict on the app
+	expect((await cell('sequence-back', 'submit')).state).toBe('untried');
+	expect((await json(await api.request(url))).last['login-back']).toMatchObject({ status: 'failed', outcome: 'stuck' });
+	expect(acted).toEqual([
+		'open ',
+		'Leave both fields empty and submit',
+		'open slow',
+		'Submit twice quickly',
+		'open ',
+		'Cannot be found',
+	]);
+
+	table = await json(await api.request(url));
+	const run = await json(await api.request(`/api/jobs/${table.last['login-empty'].jobId}`));
+	expect(run.job).toMatchObject({ kind: 'run', flowId: 'login', variantId: 'login-empty', status: 'passed' });
+	expect(run.job.flow.title).toBe('Log in with nothing');
+	expect(run.events.find((event: JobEvent) => event.type === 'step' && event.state !== 'started')).toMatchObject({
+		state: 'refused',
+	});
+
+	// an attempt that was edited since its run has no result yet
+	const file = join(dir, '.qa-gard', 'flows', 'login.breaks.yml');
+	writeFileSync(
+		file,
+		readFileSync(file, 'utf8').replace('Leave both fields empty and submit', 'Submit with nothing typed'),
+	);
+	expect((await cell('input-empty', 'submit')).state).toBe('untried');
+	expect((await json(await api.request(url))).last['login-empty']).toBeUndefined();
+
+	// free exploration adds what it found to the same file, as attempts with no verdict yet
+	const hunted = await json(await api.request(`${url}/hunt`, post({ turns: 10 })));
+	expect(hunted.kind).toBe('hunt');
+	expect((await ended_(api, hunted.id)).job.status).toBe('passed');
+	expect(budget).toBe(10);
+	const after = await json(await api.request(url));
+	expect(after.breaks.variants.at(-1)).toMatchObject({ id: 'login-case', found: 'ADMIN logged in as admin.' });
+	expect((await cell('input-boundary', 'submit')).state).toBe('untried');
+
+	// a variant is pruned, and one that is not there cannot be run
+	expect((await api.request(`${url}/login-twice`, { method: 'DELETE' })).status).toBe(204);
+	expect((await api.request(`${url}/login-twice/runs`, post())).status).toBe(404);
+	expect((await cell('sequence-double-submit', 'submit')).state).toBe('none');
+});
+
+test('a break attempt is refused when the app is not a test environment', async () => {
+	const dir = repository();
+	writeFileSync(join(dir, '.qa-gard', 'config.yml'), 'baseUrl: https://shop.example.com\n');
+	writeFileSync(
+		join(dir, '.qa-gard', 'flows', 'login.breaks.yml'),
+		'flow: login\nvariants:\n  - { id: v, title: V, strategy: input-empty, step: open, steps: [{ id: a, do: x }], checks: [{ id: c, expect: y }] }\n',
+	);
+	const api = await app(heldExecutor().executor);
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const refused = await api.request(`/api/projects/${project.id}/flows/login/breaks/v/runs`, post());
+	expect(refused.status).toBe(400);
+	expect((await json(refused)).code).toBe('not_test_environment');
+	expect((await json(await api.request(`/api/projects/${project.id}/flows/login/breaks/hunt`, post({})))).code).toBe(
+		'not_test_environment',
+	);
+	// an ordinary run of the flow is not a break attempt, and is allowed
+	expect((await api.request(`/api/projects/${project.id}/flows/login/runs`, post())).status).toBe(201);
 });

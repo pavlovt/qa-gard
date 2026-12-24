@@ -1,4 +1,14 @@
-import type { Flow, Job, JobEvent, Project, ProjectFiles } from '@qa-gard/core';
+import type {
+	Breaks,
+	Cell,
+	Flow,
+	AttemptOutcome,
+	Job,
+	JobEvent,
+	JobStatus,
+	Project,
+	ProjectFiles,
+} from '@qa-gard/core';
 
 import { ApiError } from '#lib/say.js';
 
@@ -20,6 +30,14 @@ const post = (body?: unknown): RequestInit => ({
 });
 
 export type ProjectDetails = { project: Project; files: ProjectFiles; jobs: Job[] };
+/** Where the break attempts on a flow stand. */
+export type BreakTable = {
+	flow: Flow;
+	breaks: Breaks | null;
+	cells: Cell[];
+	/** The last run of each variant, by the variant's id. */
+	last: Record<string, { jobId: string; status: JobStatus; outcome: AttemptOutcome | null }>;
+};
 export type JobDetails = { job: Job; events: JobEvent[] };
 
 /** `fetcher` is the `fetch` of a load function; elsewhere the default is right. */
@@ -50,6 +68,16 @@ export const api = (fetcher: Fetch = fetch) => ({
 		deleteFlow: (id: string, flowId: string) =>
 			call<void>(fetcher, `/projects/${id}/flows/${flowId}`, { method: 'DELETE' }),
 		reviewed: (id: string, flowId: string) => call<void>(fetcher, `/projects/${id}/flows/${flowId}/reviewed`, post()),
+		breaks: (id: string, flowId: string) => call<BreakTable>(fetcher, `/projects/${id}/flows/${flowId}/breaks`),
+		writeBreaks: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks`, post()),
+		hunt: (id: string, flowId: string, turns: number) =>
+			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks/hunt`, post({ turns })),
+		runBreaks: (id: string, flowId: string) =>
+			call<{ started: number; first: Job | null }>(fetcher, `/projects/${id}/flows/${flowId}/breaks/runs`, post()),
+		runVariant: (id: string, flowId: string, variantId: string) =>
+			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks/${variantId}/runs`, post()),
+		deleteVariant: (id: string, flowId: string, variantId: string) =>
+			call<void>(fetcher, `/projects/${id}/flows/${flowId}/breaks/${variantId}`, { method: 'DELETE' }),
 		run: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/flows/${flowId}/runs`, post()),
 	},
 	jobs: {

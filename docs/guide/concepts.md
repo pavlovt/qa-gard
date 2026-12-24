@@ -43,6 +43,13 @@ A flow that is not part of the suite yet: one you are writing in the dashboard, 
 job proposed. It lives in `.qa-gard/drafts` and is never run with the suite. See
 [Writing flows in the dashboard](authoring.md).
 
+## Break attempt
+
+A variant of a flow that tries what the app should not allow: an empty form, a double
+click, the wrong role, a network that fails. It passes when the app held up. A flow's
+`never` rules say what must not be true after any of them. See
+[Break testing](break-testing.md).
+
 ## App model
 
 What qa-gard knows about the app before it opens it, as facts with their source. See

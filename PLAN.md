@@ -337,7 +337,11 @@ of the project it is measured on.
    guesses, proposals from a difference, `docs/guide/authoring.md`.
 6. Break testing 1–4: `never` invariants and generic oracles, refused steps, the strategy
    catalogue, variant generation, fault injection, the coverage matrix.
-7. Break testing 5: free exploration.
+   Done: `never` rules, the generic oracles, refused steps and faults in the executor,
+   `.qa-gard/flows/<id>.breaks.yml`, the coverage table and its page, `environment` in
+   `config.yml`, guide `break-testing.md`.
+7. Break testing 5: free exploration. Done: `huntFlow` in `packages/browser`, a budget of
+   turns, findings saved as break attempts with what was seen.
 8. TOTP login, a CI hook that posts results on a PR.
 
 Each step from 2 on includes its guides and its help entries in the dashboard.

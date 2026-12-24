@@ -21,7 +21,8 @@ create table if not exists jobs (
 	created_at text not null,
 	finished_at text,
 	flow text,
-	draft integer not null default 0
+	draft integer not null default 0,
+	variant_id text
 );
 create index if not exists jobs_project on jobs(project_id, created_at);
 create table if not exists job_events (
@@ -49,6 +50,7 @@ export class Database implements OnApplicationShutdown {
 			(column) => column.name,
 		);
 		if (!columns.includes('flow')) this.sql.exec('alter table jobs add column flow text');
+		if (!columns.includes('variant_id')) this.sql.exec('alter table jobs add column variant_id text');
 		if (!columns.includes('draft')) this.sql.exec('alter table jobs add column draft integer not null default 0');
 	}
 

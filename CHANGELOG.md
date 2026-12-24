@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.0
+
+- **Break testing.** A flow's *Break testing* page has the model write break attempts:
+  variants of the flow that try what the app should not allow, from a fixed list of 19
+  strategies (input, sequence, state, role, environment). They are saved to
+  `.qa-gard/flows/<id>.breaks.yml`, pruned by you, and run as written. An attempt passes
+  when the app held up.
+- **Coverage.** A table of strategy by step says for each cell whether the app held,
+  broke, has an attempt with no verdict, does not apply, or has nothing written.
+- **Free exploration.** On the same page, the model looks for bugs around the flow with no
+  script, within a budget of 20, 40 or 80 turns. Each finding is saved as a break attempt
+  with what was seen, and is a claim until it is run.
+- **`never` rules.** A flow can say what must never be true at the end. They are judged in
+  every run of the flow and of every break attempt on it.
+- **Generic checks.** Every run now also fails on a server error (5xx), an uncaught error
+  in the page, a blank page, or something left loading. Existing flows are judged by them
+  too, so a run that passed before can fail now.
+- **Refused steps and faults.** A step marked `mayRefuse` that the app refuses ends the
+  steps without failing the run. A break attempt can slow the network, fail requests or go
+  offline from a given step.
+- **`environment` in `config.yml`.** Break attempts are refused unless the app is on this
+  machine or the config says `environment: test`.
+
 ## 0.6.0
 
 - **The flow editor.** *New flow*, and *Edit* on a flow, open an editor for the goal, the

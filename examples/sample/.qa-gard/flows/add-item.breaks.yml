@@ -1,0 +1,253 @@
+# Break attempts on the flow 'add-item'. Each variant passes when the app holds up.
+# Generated once, then yours: edit, delete, add.
+flow: add-item
+variants:
+  - id: double-click-add
+    title: Double-click Add saves the item once
+    strategy: sequence-double-submit
+    step: add-oat-milk
+    steps:
+      - id: open
+        do: Open the address /
+      - id: add-twice
+        do: Type "oat milk 21" into the Item field and double-click the Add button
+        mayRefuse: true
+    checks:
+      - id: once
+        expect: The list shows exactly one 'oat milk 21'
+      - id: count
+        expect: The count under the form matches the number of items on the list
+  - id: refresh-after-add
+    title: Reload right after adding does not add again
+    strategy: sequence-refresh
+    step: add-oat-milk
+    steps:
+      - id: add
+        do: Add "oat milk 22" to the list
+      - id: reload
+        do: Reload the page
+    checks:
+      - id: once
+        expect: The list shows exactly one 'oat milk 22'
+      - id: count
+        expect: The count under the form matches the number of items on the list
+  - id: back-and-add-again
+    title: Going back and adding again makes no duplicate
+    strategy: sequence-back
+    step: add-oat-milk
+    steps:
+      - id: open
+        do: Open the address /
+      - id: add
+        do: Add "oat milk 23" to the list
+      - id: back
+        do: Go back in the browser
+      - id: add-again
+        do: Type "oat milk 23" into the Item field and click Add
+        mayRefuse: true
+    checks:
+      - id: once
+        expect: The list shows exactly one 'oat milk 23'
+      - id: count
+        expect: The count under the form matches the number of items on the list
+  - id: add-spaces-only
+    title: An item of only spaces is refused
+    strategy: input-empty
+    step: add-oat-milk
+    steps:
+      - id: open
+        do: Open the address /
+      - id: add-blank
+        do: Type "     " (five spaces) into the Item field and click Add
+        mayRefuse: true
+    checks:
+      - id: alert
+        expect: The page says 'Type an item first.'
+      - id: no-blank
+        expect: No item on the list is empty or blank
+      - id: count
+        expect: The count under the form matches the number of items on the list
+  - id: add-markup-item
+    title: Markup and quotes are shown as text
+    strategy: input-script
+    step: add-oat-milk
+    steps:
+      - id: add
+        do: Add "<b>oat</b> "26" & 'x'" to the list
+    checks:
+      - id: literal
+        expect: The list shows the item exactly as <b>oat</b> "26" & 'x', with the tags visible as text
+      - id: button
+        expect: That item has one Remove button next to it and the page layout is intact
+  - id: add-forty-characters
+    title: A 40-character item is saved whole
+    strategy: input-boundary
+    step: add-oat-milk
+    steps:
+      - id: add
+        do: Add "oat milk 27 abcdefghijklmnopqrstuvwxyzAB" to the list
+      - id: reload
+        do: Open the address /
+    checks:
+      - id: whole
+        expect: The list shows exactly one 'oat milk 27 abcdefghijklmnopqrstuvwxyzAB', with its last letters
+          'AB' present
+      - id: count
+        expect: The count under the form matches the number of items on the list
+  - id: add-very-long-item
+    title: A very long item does not break the list
+    strategy: input-too-long
+    step: add-oat-milk
+    steps:
+      - id: add
+        do: Add "oat milk 28
+          xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          to the list
+        mayRefuse: true
+    checks:
+      - id: at-most-once
+        expect: At most one item on the list begins with 'oat milk 28'
+      - id: usable
+        expect: The Item field and the Add button are still visible and the count under the form matches the
+          number of items on the list
+  - id: slow-add-clicked-twice
+    title: Clicking Add again on a slow network saves once
+    strategy: environment-slow
+    step: add-oat-milk
+    steps:
+      - id: open
+        do: Open the address /
+      - id: add
+        do: Type "oat milk 29" into the Item field, click Add, and click Add again one second later while
+          the page is still loading
+        mayRefuse: true
+    checks:
+      - id: once
+        expect: The list shows exactly one 'oat milk 29'
+      - id: count
+        expect: The count under the form matches the number of items on the list
+    faults:
+      - kind: slow
+        ms: 3000
+        from: add
+  - id: add-request-fails
+    title: A failed add does not look like a success
+    strategy: environment-failed-request
+    step: add-oat-milk
+    steps:
+      - id: open
+        do: Open the address /
+      - id: add
+        do: Add "oat milk 30" to the list
+        mayRefuse: true
+      - id: reopen
+        do: Open the address /
+    checks:
+      - id: not-added
+        expect: The list does not show 'oat milk 30' more than once
+      - id: usable
+        expect: The page shows the Item field and Add button, and the count matches the number of items on
+          the list
+    faults:
+      - kind: fail
+        url: /add
+        from: add
+  - id: add-while-offline
+    title: Adding offline does not pretend to work
+    strategy: environment-offline
+    step: add-oat-milk
+    steps:
+      - id: open
+        do: Open the address /
+      - id: add
+        do: Add "oat milk 31" to the list
+        mayRefuse: true
+    checks:
+      - id: no-false-success
+        expect: The page does not show 'oat milk 31' as an item on the list
+    faults:
+      - kind: offline
+        from: add
+  - id: double-space-looks-like-duplicate
+    title: The list never shows two entries that read the same
+    strategy: input-boundary
+    step: add-oat-milk
+    steps:
+      - id: add-double
+        do: Type "zq gap5  44" (two spaces between gap5 and 44) into Item and press Add
+      - id: add-single
+        do: Type "zq gap5 44" (one space) into Item and press Add
+        mayRefuse: true
+    checks:
+      - id: one-reading
+        expect: The list shows an entry reading "zq gap5 44" only once
+    found: After adding "zq gap2  88" (two spaces) and then "zq gap2 88" (one space), both were accepted
+      and the list shows "zq gap2 88" twice, each with its own Remove button, with no way to tell
+      them apart.
+  - id: back-brings-removed-item-back
+    title: A removed item stays removed after going back
+    strategy: sequence-back
+    step: add-oat-milk
+    steps:
+      - id: add-once
+        do: Type "zq-back-4719" into Item and press Add
+      - id: add-twice
+        do: Type "zq-back-4719" into Item and press Add again
+        mayRefuse: true
+      - id: remove
+        do: Press the button "Remove zq-back-4719"
+      - id: back
+        do: Press the browser's Back button once
+    checks:
+      - id: stays-removed
+        expect: The list does not show "zq-back-4719"
+    found: 'Added "zq-eee-64", added it again (refused: "zq-eee-64 is already on the list."), pressed
+      Remove zq-eee-64 (16 items, gone), then pressed browser Back once: the refused add was sent
+      again and accepted, the page showed "17 items" with "zq-eee-64" listed again. Seen twice with
+      two different names.'
+  - id: long-name-cut-silently
+    title: A different long item is not cut and refused as a duplicate
+    strategy: input-too-long
+    step: add-oat-milk
+    steps:
+      - id: add-one
+        do: Type "zq long name for truncation check 662 AAAA-one" into Item and press Add
+        mayRefuse: true
+      - id: add-two
+        do: Type "zq long name for truncation check 662 AAAA-two" into Item and press Add
+        mayRefuse: true
+    checks:
+      - id: no-false-duplicate
+        expect: The page does not say that "zq long name for truncation check 662 AA is already on the
+          list."
+    found: 'Added "zq long name for truncation check 551 AAAA-one": the list saved "zq long name for
+      truncation check 551 AA" with no warning. Then adding "zq long name for truncation check 551
+      AAAA-two" was refused: "zq long name for truncation check 551 AA is already on the list."'
+skipped:
+  - strategy: input-wrong-type
+    step: add-oat-milk
+    why: The only field is free text, so there is no wrong kind of value.
+  - strategy: sequence-skip
+    step: add-oat-milk
+    why: The flow has a single step, so there is no next step to go on to.
+  - strategy: sequence-deep-link
+    step: add-oat-milk
+    why: There is no later step or page to open directly.
+  - strategy: state-missing-need
+    step: add-oat-milk
+    why: Adding an item needs nothing to exist first.
+  - strategy: state-expired-session
+    step: add-oat-milk
+    why: The app has no login or sessions.
+  - strategy: role-visitor
+    step: add-oat-milk
+    why: The flow is already run by a visitor who is not logged in, and visitors are meant to add items.
+  - strategy: role-wrong
+    step: add-oat-milk
+    why: The app has no user roles.
+  - strategy: state-stale
+    step: add-oat-milk
+    why: It needs a second tab, and a run has one.
+  - strategy: state-other-tab
+    step: add-oat-milk
+    why: It needs a second tab, and a run has one.

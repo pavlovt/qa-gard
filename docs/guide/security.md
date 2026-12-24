@@ -10,6 +10,11 @@ result, so do not put it behind a proxy or bind it to another address.
 The model clicks, types and submits in the tested app. Point `baseUrl` at a test copy with
 test data, never at production.
 
+Break attempts go further: they submit junk, repeat actions and make requests fail on
+purpose. The server refuses to start one unless the app is on this machine or
+`config.yml` says `environment: test`. See
+[Where break attempts may run](break-testing.md#where-break-attempts-may-run).
+
 ## What the browser may open
 
 - A run may open pages only on the host and port of `baseUrl`, over http or https. This

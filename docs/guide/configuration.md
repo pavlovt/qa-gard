@@ -15,6 +15,9 @@ models:
 
 # The language the model writes its notes and evidence in. English by default.
 language: en
+
+# Say `test` to allow break attempts against an app that is not on this machine.
+# environment: test
 ```
 
 | Field | Required | What it is |
@@ -22,12 +25,13 @@ language: en
 | `baseUrl` | yes | The address of the app. A run starts there, and may only open pages on this host and port. |
 | `models` | no | A Claude model per job. Any model that supports the browser tool works for `steps` and `checks`. |
 | `language` | no | A language tag such as `en` or `bg`. What the model writes for you is in this language. Flows are never translated, and the tested app can be in any language. |
+| `environment` | no | `test` or `production`. Break attempts run only against a test environment. Left out, an app on this machine counts as one and anything else does not. See [Where break attempts may run](break-testing.md#where-break-attempts-may-run). |
 | `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. Recorded, not acted on yet. |
 
 There are no secrets in this file: it is committed.
 
 The other files of `.qa-gard` are described where they are used: `flows/` in
-[Flows](flows.md); `knowledge/app.yml` and `questions.yml` in
+[Flows](flows.md); `flows/<id>.breaks.yml` in [Break testing](break-testing.md); `knowledge/app.yml` and `questions.yml` in
 [The app model](app-model.md); `drafts/`, `rejected.yml`, `review.yml` and `knowledge/goals.yml` in
 [Writing flows in the dashboard](authoring.md); `measure.yml` in [Measuring](measuring.md).
 

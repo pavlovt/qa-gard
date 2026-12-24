@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {
-	type Check,
+	type CheckSpec,
 	type CheckResult,
 	CodedError,
 	type Executor,
@@ -13,6 +13,7 @@ import {
 import { type Browser, chromium } from 'playwright';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { PlaywrightBrowser, VIEWPORT } from './driver.js';
+import { Environment } from './environment.js';
 
 export type ClaudeExecutorOptions = {
 	/** The model that drives the browser, and the one that judges the checks. */
@@ -56,21 +57,36 @@ How to work:
 		: ''
 }`;
 
-const stepTask = (step: Step, context: RunContext) => `${context.describe()}
+const stepTask = (step: Step, context: RunContext, faults: string[] = []) => `${context.describe()}
 
 Do this one step now, and nothing beyond it:
 "${step.do}"
 
-Then call report_step. Use ok=true only if the action was really carried out. If the app would not let you do it, or you could not find how, use ok=false and say what stood in the way.`;
+Then call report_step. Use ok=true only if the action was really carried out. If the app would not let you do it, or you could not find how, use ok=false and say what stood in the way. With ok=false, set refused=true when you tried and the app itself refused: a validation message, a disabled control, a page that sends you to log in, an error it shows. Leave refused false when you could not find how to do the step at all.${
+	step.mayRefuse
+		? '\nThis step tries something the app may be right to refuse. Do it exactly as written, once, and report what the app did. Do not look for another way around a refusal.'
+		: ''
+}${
+	faults.length
+		? `\nThis run breaks the network on purpose, to see what the app makes of it. During this step: ${faults.join('; ')}. Do the action once, as written. Use ok=true if you made the action (typed, clicked), whatever came of it, and say in the note what the page showed afterwards. Do not reload, retry or open another page to get around it: what the app did is judged after the steps, with the network back.`
+		: ''
+}`;
 
-const checkTask = (check: Check, context: RunContext) => `${context.describe()}
+const checkTask = (check: CheckSpec, context: RunContext) => `${context.describe()}
 
-All steps are done. Now judge one expectation about the app as it is at this moment:
-"${check.expect}"
+${
+	check.never
+		? `The steps are over. Now judge one rule about the app as it is at this moment. This must NEVER be the case:\n"${check.expect}"`
+		: `The steps are over. Now judge one expectation about the app as it is at this moment:\n"${check.expect}"`
+}
 
 Look at the page to decide: read it, and take a screenshot if that helps. You may scroll, hover, and open a page of the app to look. Do not change anything: do not submit forms, and do not click what creates, edits or deletes.
 
-Then call report_check. Use passed=true only if you saw that the expectation holds. If you could not tell, it has not passed. The evidence is what you saw, in a sentence or two, with the exact words or numbers from the page.`;
+${
+	check.never
+		? 'Then call report_check. Use passed=true if you looked where it would show and it is NOT the case: the app held. Use passed=false if it is the case, or if you could not look. The evidence is what you saw, in a sentence or two, with the exact words or numbers from the page.'
+		: 'Then call report_check. Use passed=true only if you saw that the expectation holds. If you could not tell, it has not passed. The evidence is what you saw, in a sentence or two, with the exact words or numbers from the page.'
+}`;
 
 const reportStep = {
 	name: 'report_step',
@@ -79,6 +95,7 @@ const reportStep = {
 		type: 'object' as const,
 		properties: {
 			ok: { type: 'boolean', description: 'True only if the step was really carried out.' },
+			refused: { type: 'boolean', description: 'With ok=false: true when the app itself refused the action.' },
 			note: { type: 'string', description: 'What you did, or what stood in the way. One or two sentences.' },
 		},
 		required: ['ok', 'note'],
@@ -134,6 +151,7 @@ export class ClaudeExecutor implements Executor {
 	#signal: AbortSignal | undefined;
 	#baseUrl = '';
 	#context = new RunContext();
+	#environment: Environment | undefined;
 	#shots = 0;
 
 	constructor(options: ClaudeExecutorOptions) {
@@ -152,6 +170,7 @@ export class ClaudeExecutor implements Executor {
 		this.#browser = await PlaywrightBrowser.create(browserContext, {
 			allowedHosts: [host, ...(this.#options.allowedHosts ?? [])],
 		});
+		this.#environment = await Environment.create(browserContext, this.#browser.page, context.faults);
 		context.signal.addEventListener('abort', () => void this.close(), { once: true });
 		await this.#browser.page.goto(context.baseUrl, { waitUntil: 'domcontentloaded' }).catch((error) => {
 			throw new CodedError('app_unreachable', {
@@ -162,23 +181,40 @@ export class ClaudeExecutor implements Executor {
 	}
 
 	async act(step: Step): Promise<StepResult> {
-		const report = await this.#converse(this.#options.models.steps, stepTask(step, this.#context), reportStep);
+		await this.#environment?.at(step.id);
+		const report = await this.#converse(
+			this.#options.models.steps,
+			stepTask(step, this.#context, this.#environment?.describe()),
+			reportStep,
+		);
 		const screenshot = await this.#evidence(step.id);
 		const result: StepResult = report
-			? { ok: report.ok === true, note: String(report.note ?? '') }
+			? {
+					ok: report.ok === true,
+					...(report.ok !== true && report.refused === true ? { refused: true } : {}),
+					note: String(report.note ?? ''),
+				}
 			: { ok: false, note: message('step_gave_up') };
 		const said = typeof result.note === 'string' && result.note ? `: ${result.note}` : '';
-		this.#context.done.push(`${step.do} — ${result.ok ? 'done' : 'NOT done'}${said}`);
+		this.#context.done.push(
+			`${step.do} — ${result.ok ? 'done' : result.refused ? 'REFUSED by the app' : 'NOT done'}${said}`,
+		);
 		return { ...result, ...(screenshot ? { screenshot } : {}) };
 	}
 
-	async check(check: Check): Promise<CheckResult> {
+	async check(check: CheckSpec): Promise<CheckResult> {
+		// the faults of a break attempt end with the steps: the checks look at what the app made of them
+		await this.#environment?.lift();
 		const report = await this.#converse(this.#options.models.checks, checkTask(check, this.#context), reportCheck);
 		const screenshot = await this.#evidence(`check-${check.id}`);
 		const result: CheckResult = report
 			? { passed: report.passed === true, evidence: String(report.evidence ?? '') }
 			: { passed: false, evidence: message('check_gave_up') };
 		return { ...result, ...(screenshot ? { screenshot } : {}) };
+	}
+
+	async oracles() {
+		return (await this.#environment?.oracles()) ?? [];
 	}
 
 	async close() {

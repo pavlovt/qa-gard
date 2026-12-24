@@ -6,9 +6,10 @@
 4. [Configuration](configuration.md): `.qa-gard/config.yml` and the server's environment.
 5. [The app model](app-model.md): the scan, the questions, exploring.
 6. [Writing flows in the dashboard](authoring.md): the editor, drafts, trying, proposals, goals.
-7. [The dashboard](dashboard.md): each screen; pause, resume and stop.
-8. [Measuring](measuring.md): seeded bugs, false passes and false fails.
-9. [Cost](cost.md): what a run costs, and how to make it cheaper.
-10. [Secrets](secrets.md): what is never committed.
-11. [Security](security.md): what a run may do, and what the model sees.
-12. [Troubleshooting](troubleshooting.md): what each error means.
+7. [Break testing](break-testing.md): `never` rules, strategies, coverage, break attempts, free exploration.
+8. [The dashboard](dashboard.md): each screen; pause, resume and stop.
+9. [Measuring](measuring.md): seeded bugs, false passes and false fails.
+10. [Cost](cost.md): what a run costs, and how to make it cheaper.
+11. [Secrets](secrets.md): what is never committed.
+12. [Security](security.md): what a run may do, and what the model sees.
+13. [Troubleshooting](troubleshooting.md): what each error means.

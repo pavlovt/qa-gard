@@ -288,6 +288,7 @@
 						}
 						div class="flex shrink-0 gap-2" {
 							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.edit()}'
+							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: flow.id })} '{m.break_testing()}'
 							Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
 						}
 					}
@@ -323,7 +324,7 @@
 							TableCell class="whitespace-nowrap" {
 								a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateTime(job.createdAt)}'
 							}
-							TableCell '{job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : ""}'
+							TableCell '{job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : job.kind == "breaks" ? m.kind_breaks({ flow: job.flow?.title ?? "" }) : job.kind == "hunt" ? m.kind_hunt({ flow: job.flow?.title ?? "" }) : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : job.variantId ? " · " + m.break_attempt() : ""}'
 							TableCell class="text-muted-foreground" '{job.executor}'
 							TableCell {
 								StatusBadge status={job.status} kind={job.kind}

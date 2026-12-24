@@ -1,9 +1,18 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ClaudeExecutor, type ExploreOptions, type ExploreResult, exploreApp } from '@qa-gard/browser';
+import {
+	ClaudeExecutor,
+	type ExploreOptions,
+	type ExploreResult,
+	exploreApp,
+	type HuntOptions,
+	type HuntResult,
+	huntFlow,
+} from '@qa-gard/browser';
 import {
 	type Check,
+	type Breaks,
 	type Executor,
 	type Flow,
 	type ExecutorContext,
@@ -14,7 +23,9 @@ import {
 	type TaskContext,
 } from '@qa-gard/core';
 import {
+	type BreaksOptions,
 	type DraftOptions,
+	writeVariants,
 	draftFlow,
 	type ProposeOptions,
 	type ProposeResult,
@@ -129,8 +140,16 @@ export class Agents {
 		return draftFlow(options, task);
 	}
 
+	breaks(options: BreaksOptions, task: TaskContext): Promise<Breaks> {
+		return writeVariants(options, task);
+	}
+
 	propose(options: ProposeOptions, task: TaskContext): Promise<ProposeResult> {
 		return proposeFlows(options, task);
+	}
+
+	hunt(options: HuntOptions, task: TaskContext): Promise<HuntResult> {
+		return huntFlow({ ...options, headed: this.env.QA_GARD_HEADED }, task);
 	}
 
 	explore(options: ExploreOptions, task: TaskContext): Promise<ExploreResult> {

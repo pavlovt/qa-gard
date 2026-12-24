@@ -79,6 +79,5 @@ pnpm --filter @qa-gard/dashboard messages   # compile the message files after ch
 
 ## What is not built yet
 
-- Break testing: attacking a flow with variants, and free exploration for bugs.
 - Logging in for a flow by its role, TOTP and a test inbox, and a CI hook.
 - Serving the built dashboard from the server, for one process and one port.

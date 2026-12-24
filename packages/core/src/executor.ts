@@ -1,9 +1,15 @@
+import type { Fault, OracleId } from './breaks.js';
 import type { Check, Step } from './flow.js';
 import type { Text } from './message.js';
 
 export type StepResult = {
 	/** False when the action could not be done, so the run cannot go on. */
 	ok: boolean;
+	/**
+	 * With `ok` false: the step was tried and the app refused it (a validation message, a
+	 * disabled button, a login page), as opposed to the step not being possible at all.
+	 */
+	refused?: boolean;
 	/** What was done, or why it could not be. */
 	note?: Text;
 	/** A file name in the job's artifact folder. */
@@ -17,11 +23,19 @@ export type CheckResult = {
 	screenshot?: string;
 };
 
+/** What a check asks: that something holds, or, with `never`, that something is not the case. */
+export type CheckSpec = Check & { never?: boolean };
+
+/** What a generic oracle saw: one of the checks every run gets without anyone writing it. */
+export type OracleResult = { id: OracleId; passed: boolean; evidence: Text };
+
 export type ExecutorContext = {
 	baseUrl: string;
 	role?: string;
 	/** Aborts when the run is stopped. Pass it to whatever the executor waits for. */
 	signal: AbortSignal;
+	/** What is wrong with the environment in this run: a slow network, failing requests. */
+	faults?: Fault[];
 };
 
 /**
@@ -33,7 +47,9 @@ export interface Executor {
 	readonly name: string;
 	open(context: ExecutorContext): Promise<void>;
 	act(step: Step): Promise<StepResult>;
-	check(check: Check): Promise<CheckResult>;
+	check(check: CheckSpec): Promise<CheckResult>;
+	/** What the generic oracles saw during the run. An executor that cannot tell leaves it out. */
+	oracles?(): Promise<OracleResult[]>;
 	/** Always called, also after an error or a stop. */
 	close(): Promise<void>;
 }

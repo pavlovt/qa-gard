@@ -42,6 +42,12 @@ export const ProjectConfig = z.object({
 	start: z.object({ command: z.string().min(1), readyUrl: z.url().optional() }).optional(),
 	models: Models.default(() => Models.parse({})),
 	/**
+	 * What kind of environment `baseUrl` is. Break attempts are destructive and run only
+	 * against `test`. Left out, an app on this machine counts as a test environment and
+	 * anything else does not.
+	 */
+	environment: z.enum(['test', 'production']).optional(),
+	/**
 	 * The language the model writes in for people (notes, evidence, questions), as a tag
 	 * like `en` or `bg`. Flows are never translated: they stay as they were written.
 	 */

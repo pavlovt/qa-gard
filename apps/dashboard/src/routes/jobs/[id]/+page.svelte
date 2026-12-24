@@ -62,12 +62,22 @@
 			return { ...step, ...(typeof reworded === 'string' ? { do: reworded } : {}), state: last?.state ?? ('waiting' as const), note: last?.note, screenshot: last?.screenshot };
 		}),
 	);
-	let checks = $derived(
-		(data.flow?.checks ?? []).map((check) => ({
+	/** The checks of the flow, then its never rules, then what the generic oracles saw. */
+	let checks = $derived([
+		...(data.flow?.checks ?? []).map((check) => ({
 			...check,
-			result: checkEvents.find((event) => event.checkId === check.id),
+			kind: 'check' as const,
+			result: checkEvents.find((event) => event.checkId === check.id && !event.kind),
 		})),
-	);
+		...(data.flow?.never ?? []).map((rule) => ({
+			...rule,
+			kind: 'never' as const,
+			result: checkEvents.find((event) => event.checkId === rule.id && event.kind === 'never'),
+		})),
+		...checkEvents
+			.filter((event) => event.kind === 'oracle')
+			.map((event) => ({ id: event.checkId, expect: oracleName(event.checkId), kind: 'oracle' as const, result: event })),
+	]);
 
 	/** What the models of this job used so far, per model, and what that cost. */
 	let calls = $derived(events.filter((event) => event.type === 'usage'));
@@ -86,12 +96,39 @@
 	let cost = $derived(totalCost(calls));
 
 	let title = $derived(
-		data.job.kind === 'scan' ? m.kind_scan() : data.job.kind === 'explore' ? m.kind_explore() : data.job.kind === 'propose' ? m.kind_propose() : (data.flow?.title ?? data.job.flowId ?? ''),
+		data.job.kind === 'scan' ? m.kind_scan() : data.job.kind === 'explore' ? m.kind_explore() : data.job.kind === 'propose' ? m.kind_propose() : data.job.kind === 'breaks' ? m.kind_breaks({ flow: data.flow?.title ?? '' }) : data.job.kind === 'hunt' ? m.kind_hunt({ flow: data.flow?.title ?? '' }) : (data.flow?.title ?? data.job.flowId ?? ''),
 	);
 	let isRun = $derived(data.job.kind === 'run');
+	/** What a break attempt came to: a run that failed on a step, not on a check, was not carried out. */
+	let outcome = $derived(
+		!data.job.variantId
+			? null
+			: status === 'passed'
+				? ('held' as const)
+				: status !== 'failed'
+					? null
+					: checkEvents.some((event) => !event.passed)
+						? ('broke' as const)
+						: ('stuck' as const),
+	);
 
-	const marks = { waiting: '○', started: '…', done: '✓', failed: '✗' } as const;
-	const stateNames = { waiting: m.step_waiting, started: m.step_started, done: m.step_done, failed: m.step_failed };
+	const marks = { waiting: '○', started: '…', done: '✓', failed: '✗', refused: '⊘' } as const;
+	const stateNames = {
+		waiting: m.step_waiting,
+		started: m.step_started,
+		done: m.step_done,
+		failed: m.step_failed,
+		refused: m.step_refused,
+	};
+	const oracleNames: Record<string, () => string> = {
+		'no-server-error': m.oracle_no_server_error,
+		'no-page-error': m.oracle_no_page_error,
+		'no-blank-page': m.oracle_no_blank_page,
+		'no-endless-spinner': m.oracle_no_endless_spinner,
+	};
+	function oracleName(id: string) {
+		return oracleNames[id]?.() ?? id;
+	}
 
 	/** One event as a line of the raw record. Its type and ids are identifiers, so they stay as they are. */
 	function line(event: JobEvent) {
@@ -130,7 +167,10 @@
 	div class="mt-1 flex flex-wrap items-center justify-between gap-4" {
 		div class="flex items-center gap-3" {
 			h1 class="text-2xl font-semibold tracking-tight" '{title}'
-			StatusBadge status={status} kind={data.job.kind}
+			StatusBadge status={status} kind={data.job.kind} outcome={outcome}
+			if data.job.variantId {
+				Badge variant=outline '{m.break_attempt()}'
+			}
 			if data.job.draft {
 				Badge variant=outline '{m.try_of_draft()}'
 			}
@@ -154,7 +194,16 @@
 	if error {
 		p role=alert class="mt-2 text-sm text-destructive" '{error}'
 	}
-	if isRun && data.editable && data.job.flowId {
+	if (data.job.kind == 'breaks' || data.job.kind == 'hunt') && data.job.flowId {
+		p class="mt-2 text-sm" {
+			a href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: data.job.flowId })} class="underline underline-offset-4" '{m.break_testing()}'
+		}
+	} else if data.job.variantId && data.job.flowId {
+		p class="mt-2 text-sm" {
+			'{m.break_verdict()} '
+			a href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: data.job.flowId })} class="underline underline-offset-4" '{m.break_testing()}'
+		}
+	} else if isRun && data.editable && data.job.flowId {
 		p class="mt-2 text-sm" {
 			a href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: data.job.flowId })} class="underline underline-offset-4" '{data.job.draft ? m.edit_draft() : m.edit_flow()}'
 		}
@@ -204,11 +253,18 @@
 			InfoTip topic=checks
 		}
 		ul class="mt-3 divide-y rounded-md border" {
-			each checks as check (check.id) {
+			each checks as check (check.kind + check.id) {
 				li class="flex gap-3 px-4 py-3" {
 					span class={['w-4 text-center', check.result && !check.result.passed && 'text-destructive']} aria-hidden=true '{check.result ? (check.result.passed ? "✓" : "✗") : "○"}'
 					div {
-						p '{check.expect}'
+						p {
+							if check.kind == 'never' {
+								span class="me-2 text-xs font-semibold text-muted-foreground uppercase" '{m.never_label()}'
+							} else if check.kind == 'oracle' {
+								span class="me-2 text-xs font-semibold text-muted-foreground uppercase" '{m.oracle_label()}'
+							}
+							'{check.expect}'
+						}
 						p class="text-sm text-muted-foreground" {
 							span class="sr-only" '{check.result ? (check.result.passed ? m.check_passed() : m.check_not_passed()) : m.check_not_evaluated()}. '
 							'{say(check.result?.evidence)}'

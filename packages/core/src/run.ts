@@ -1,5 +1,6 @@
 import type { Executor, StepResult } from './executor.js';
 import { CodedError, type Message, message } from './message.js';
+import type { Fault } from './breaks.js';
 import type { Flow, Step } from './flow.js';
 import type { JobEventData, JobStatus } from './job.js';
 
@@ -64,6 +65,8 @@ export type RunOptions = {
 	 * reworded one), or null to end the run as failed. Without it a failed step ends the run.
 	 */
 	retry?: (step: Step, result: StepResult) => Promise<Step | null>;
+	/** What is wrong with the environment in this run, for the executor to apply. */
+	faults?: Fault[];
 };
 
 /**
@@ -71,9 +74,19 @@ export type RunOptions = {
  * the last `status` event.
  *
  * - A step that cannot be done ends the run as `failed`, and no check is evaluated.
- * - Otherwise all checks are evaluated, and the run passes only if every one does.
+ * - Otherwise all checks are evaluated, then the flow's `never` rules and the generic
+ *   oracles, and the run passes only if every one does.
+ * - A step marked `mayRefuse` that the app refuses ends the steps without failing the run.
  */
-export async function runFlow({ flow, executor, baseUrl, control, emit, retry }: RunOptions): Promise<JobStatus> {
+export async function runFlow({
+	flow,
+	executor,
+	baseUrl,
+	control,
+	emit,
+	retry,
+	faults,
+}: RunOptions): Promise<JobStatus> {
 	const end = (status: JobStatus, reason?: Message) => {
 		emit({ type: 'status', status, ...(reason ? { reason } : {}) });
 		return status;
@@ -101,17 +114,27 @@ export async function runFlow({ flow, executor, baseUrl, control, emit, retry }:
 
 	try {
 		emit({ type: 'status', status: 'running' });
-		await unlessStopped(executor.open({ baseUrl, signal: control.signal, ...(flow.role ? { role: flow.role } : {}) }));
+		await unlessStopped(
+			executor.open({
+				baseUrl,
+				signal: control.signal,
+				...(flow.role ? { role: flow.role } : {}),
+				...(faults?.length ? { faults } : {}),
+			}),
+		);
 
-		for (const planned of flow.steps) {
+		steps: for (const planned of flow.steps) {
 			let step = planned;
 			for (;;) {
 				await pausable();
 				emit({ type: 'step', stepId: step.id, state: 'started' });
 				const result = await unlessStopped(executor.act(step));
-				const { ok, ...rest } = result;
-				emit({ type: 'step', stepId: step.id, state: ok ? 'done' : 'failed', ...rest });
+				const { ok, refused, ...rest } = result;
+				// in a break attempt the app refusing a step is an outcome, not a failure: the checks decide
+				const allowed = !ok && refused === true && step.mayRefuse === true;
+				emit({ type: 'step', stepId: step.id, state: ok ? 'done' : allowed ? 'refused' : 'failed', ...rest });
 				if (ok) break;
+				if (allowed) break steps;
 				const again = retry ? await unlessStopped(retry(step, result)) : null;
 				if (!again) return end('failed', message('step_not_done', { step: step.id }));
 				step = again;
@@ -123,6 +146,17 @@ export async function runFlow({ flow, executor, baseUrl, control, emit, retry }:
 			await pausable();
 			const result = await unlessStopped(executor.check(check));
 			emit({ type: 'check', checkId: check.id, ...result });
+			passed &&= result.passed;
+		}
+		for (const rule of flow.never) {
+			await pausable();
+			const result = await unlessStopped(executor.check({ ...rule, never: true }));
+			emit({ type: 'check', checkId: rule.id, kind: 'never', ...result });
+			passed &&= result.passed;
+		}
+		for (const oracle of executor.oracles ? await unlessStopped(executor.oracles()) : []) {
+			const { id, ...result } = oracle;
+			emit({ type: 'check', checkId: id, kind: 'oracle', ...result });
 			passed &&= result.passed;
 		}
 		return end(passed ? 'passed' : 'failed');

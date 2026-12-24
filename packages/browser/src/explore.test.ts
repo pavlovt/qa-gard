@@ -113,7 +113,7 @@ test('an exploration reads the app, records facts with the page they were seen o
 		{ id: 'login-link', topic: 'login', fact: 'The home page links to /login.', source: 'browser:/' },
 		{ id: 'home-title', topic: 'routes', fact: 'The home page is titled Shop.', source: 'browser:/' },
 	]);
-	expect(result?.flows).toEqual([{ ...flow, needs: [] }]);
+	expect(result?.flows).toEqual([{ ...flow, needs: [], never: [] }]);
 	expect(result?.summary).toBe('Looked at the home page.');
 });
 

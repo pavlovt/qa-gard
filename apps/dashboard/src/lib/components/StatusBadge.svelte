@@ -4,7 +4,13 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 
 	/** A scan or an exploration that ended well is done: only a run of a flow passes. */
-	let { status, kind = 'run' }: { status: JobStatus; kind?: JobKind } = $props();
+	/** `outcome` is what a break attempt came to: it is shown in place of passed or failed. */
+	let {
+		status,
+		kind = 'run',
+		outcome = null,
+	}: { status: JobStatus; kind?: JobKind; outcome?: 'held' | 'broke' | 'stuck' | null } = $props();
+	let word = $derived(status === 'passed' && kind !== 'run' ? 'done' : (outcome ?? status));
 
 	const variants = {
 		queued: 'outline',
@@ -18,5 +24,5 @@
 </script>
 
 <template lang="braceml">
-	Badge variant={variants[status]} '{say(status == "passed" && kind != "run" ? "done" : status)}'
+	Badge variant={variants[status]} '{say(word)}'
 </template>

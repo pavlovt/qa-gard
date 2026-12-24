@@ -54,3 +54,24 @@ you: reword the step on the job's page, try it again as it is, or stop.
 
 **"There is nothing to compare with" on "Propose from what changed".** The repository is
 not under git, or it was scanned before it was. Scan it again.
+
+## "Break attempts run only against a test environment"
+
+The `baseUrl` is not on this machine, and `config.yml` does not say `environment: test`.
+If the app is a test copy with test data, add that line. If it is not, do not run break
+attempts against it. See
+[Where break attempts may run](break-testing.md#where-break-attempts-may-run).
+
+## A break attempt says "could not be tried"
+
+The run stopped at a step, before any check: the attack was not carried out, so there is
+no verdict on the app. Open the job to see which step, then reword it in
+`.qa-gard/flows/<flow>.breaks.yml`, or remove the attempt. If the app refusing that step
+is the right outcome, mark the step with `mayRefuse: true`.
+
+## A run fails on "No uncaught error" or "No server error"
+
+These are the generic checks: the browser saw an error the page did not catch, or a
+request answered with a status of 500 or more, at some point in the run. The evidence
+names them. They fail a run even when every check you wrote passes, because a user would
+have met the same error.

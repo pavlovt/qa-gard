@@ -17,6 +17,7 @@ export const order = [
 	'configuration',
 	'app-model',
 	'authoring',
+	'break-testing',
 	'dashboard',
 	'measuring',
 	'cost',

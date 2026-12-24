@@ -5,6 +5,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { ExploreResult } from '@qa-gard/browser';
 import {
 	answerQuestion,
+	type Breaks,
+	parseBreaks,
+	writeBreaks,
 	checkFlow,
 	fromYaml,
 	toYaml,
@@ -37,6 +40,8 @@ type Row = { id: string; name: string; path: string; created_at: string };
 const fromRow = (row: Row): Project => ({ id: row.id, name: row.name, path: row.path, createdAt: row.created_at });
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const isYaml = (file: string) => /\.ya?ml$/.test(file);
+/** The break attempts on a flow are kept beside it, as `<id>.breaks.yml`. */
+const isBreaks = (file: string) => /\.breaks\.ya?ml$/.test(file);
 
 /** A YAML file of the project as data, or undefined when there is none. */
 const read = (project: Project, file: string): unknown => {
@@ -55,7 +60,7 @@ function flowsIn(dir: string, errors?: { file: string; error: string }[], prefix
 	const found: { file: string; flow: Flow }[] = [];
 	if (!existsSync(dir)) return found;
 	for (const file of readdirSync(dir).sort()) {
-		if (!isYaml(file)) continue;
+		if (!isYaml(file) || isBreaks(file)) continue;
 		try {
 			found.push({ file, flow: parseFlow(readFileSync(join(dir, file), 'utf8')) });
 		} catch (error) {
@@ -372,7 +377,51 @@ export class ProjectService {
 		unlinkSync(file);
 	}
 
-	/** Removes a flow from the suite. Its run history stays. */
+	/** The file of the break attempts on a flow: the one that names the flow, wherever it is in the flows folder. */
+	private breaksFile(project: Project, flowId: string) {
+		const dir = join(project.path, layout.flows);
+		const files = existsSync(dir) ? readdirSync(dir).filter(isBreaks) : [];
+		for (const file of files) {
+			try {
+				if (parseBreaks(readFileSync(join(dir, file), 'utf8')).flow === flowId) return join(dir, file);
+			} catch {
+				// a file that cannot be read is reported when it is asked for by name
+			}
+		}
+		return join(dir, `${flowId}.breaks.yml`);
+	}
+
+	/** The break attempts on a flow, or null when none were written. */
+	breaks(project: Project, flowId: string): Breaks | null {
+		const file = this.breaksFile(project, flowId);
+		if (!existsSync(file)) return null;
+		try {
+			return parseBreaks(readFileSync(file, 'utf8'));
+		} catch (error) {
+			throw badRequest('flow_invalid', `${basename(file)}: ${message(error)}`, {
+				detail: `${basename(file)}: ${message(error)}`,
+			});
+		}
+	}
+
+	saveBreaks(project: Project, breaks: Breaks) {
+		const file = this.breaksFile(project, breaks.flow);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, writeBreaks(breaks));
+	}
+
+	/** Prunes one break attempt. */
+	deleteVariant(project: Project, flowId: string, variantId: string) {
+		const breaks = this.breaks(project, flowId);
+		if (!breaks?.variants.some((variant) => variant.id === variantId)) {
+			throw notFound('variant_not_found', `The flow '${flowId}' has no break attempt '${variantId}'`, {
+				variant: variantId,
+			});
+		}
+		this.saveBreaks(project, { ...breaks, variants: breaks.variants.filter((variant) => variant.id !== variantId) });
+	}
+
+	/** Removes a flow from the suite, with its break attempts. Its run history stays. */
 	deleteFlow(project: Project, flowId: string) {
 		const file = this.flowFile(project, layout.flows, flowId);
 		if (!file)
@@ -381,5 +430,7 @@ export class ProjectService {
 				flow: flowId,
 			});
 		unlinkSync(file);
+		const breaks = this.breaksFile(project, flowId);
+		if (existsSync(breaks)) unlinkSync(breaks);
 	}
 }

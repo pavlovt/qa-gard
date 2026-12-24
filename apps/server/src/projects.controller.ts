@@ -18,6 +18,8 @@ const saveFlow = { ...byId, body: z.object({ flow: z.unknown(), draft: flowId.op
 const draftGoal = { ...byId, body: z.object({ goal: z.string().trim().min(3).max(2000) }) };
 const propose = { ...byId, body: z.object({ changes: z.boolean().default(false) }) };
 const run = { params: z.object({ id: z.uuid(), flowId }) };
+const hunt = { ...run, body: z.object({ turns: z.number().int().min(5).max(120).default(40) }) };
+const variant = { params: z.object({ id: z.uuid(), flowId, variantId: flowId }) };
 
 @Controller('projects')
 export class ProjectController {
@@ -117,6 +119,41 @@ export class ProjectController {
 	@HttpCode(204)
 	reviewed({ params }: Input<typeof run>) {
 		this.projects.reviewed(this.projects.get(params.id), params.flowId);
+	}
+
+	/** The break attempts on a flow: its variants, the table of strategy by step, and the last run of each. */
+	@Get(':id/flows/:flowId/breaks', run)
+	coverage({ params }: Input<typeof run>) {
+		return this.jobs.coverage(params.id, params.flowId);
+	}
+
+	/** Writes break attempts for the cells of the table that have none. A job. */
+	@Post(':id/flows/:flowId/breaks', run)
+	writeBreaks({ params }: Input<typeof run>) {
+		return this.jobs.startBreaks(params.id, params.flowId);
+	}
+
+	/** Looks for bugs around the flow with no script, within a budget of turns. A job. */
+	@Post(':id/flows/:flowId/breaks/hunt', hunt)
+	hunt({ params, body }: Input<typeof hunt>) {
+		return this.jobs.startHunt(params.id, params.flowId, body.turns);
+	}
+
+	/** Runs every break attempt on the flow, one after the other. */
+	@Post(':id/flows/:flowId/breaks/runs', run)
+	runBreaks({ params }: Input<typeof run>) {
+		return this.jobs.startVariants(params.id, params.flowId);
+	}
+
+	@Post(':id/flows/:flowId/breaks/:variantId/runs', variant)
+	runVariant({ params }: Input<typeof variant>) {
+		return this.jobs.startVariant(params.id, params.flowId, params.variantId);
+	}
+
+	@Delete(':id/flows/:flowId/breaks/:variantId', variant)
+	@HttpCode(204)
+	deleteVariant({ params }: Input<typeof variant>) {
+		this.projects.deleteVariant(this.projects.get(params.id), params.flowId, params.variantId);
 	}
 
 	@Post(':id/flows/:flowId/runs', run)

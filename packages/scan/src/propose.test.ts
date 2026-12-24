@@ -51,6 +51,7 @@ const existing: Flow = {
 	title: 'Add an item',
 	goal: 'Put something on the list',
 	needs: [],
+	never: [],
 	steps: [{ id: 'add', do: 'Add "milk"' }],
 	checks: [{ id: 'listed', expect: 'milk is on the list' }],
 };
@@ -71,6 +72,7 @@ const draft = {
 const drafted = {
 	...draft,
 	needs: [],
+	never: [],
 	checks: [
 		{ id: 'once', expect: 'milk is on the list once', source: 'file:README.md' },
 		{ id: 'message', expect: 'A message says the item is already on the list', source: 'file:app.mjs', guess: true },

@@ -11,6 +11,7 @@
 - [Configuration](guide/configuration.md): `.qa-gard/config.yml` and the server's environment
 - [The app model](guide/app-model.md): scanning the repository, questions, exploring the running app
 - [Writing flows in the dashboard](guide/authoring.md): the editor, drafts, trying a draft and rewording a step, proposed flows, guesses, goals
+- [Break testing](guide/break-testing.md): `never` rules, the generic checks, the strategy table and coverage, break attempts in `.qa-gard/flows/<id>.breaks.yml`, faults, free exploration with a budget, where they may run
 - [The dashboard](guide/dashboard.md): each screen; pause, resume and stop
 - [Measuring](guide/measuring.md): seeded bugs, false passes and false fails, `.qa-gard/measure.yml`
 - [Cost](guide/cost.md): what a run costs, per model, and how to make it cheaper

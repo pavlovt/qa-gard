@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
+	coverage,
+	type AttemptOutcome,
 	factLines,
+	isTestEnvironment,
+	variantFlow,
 	type Flow,
 	isFinal,
 	type Job,
@@ -36,6 +40,7 @@ type Row = {
 	finished_at: string | null;
 	flow: string | null;
 	draft: number;
+	variant_id: string | null;
 };
 const fromRow = (row: Row): Job => ({
 	id: row.id,
@@ -48,6 +53,7 @@ const fromRow = (row: Row): Job => ({
 	finishedAt: row.finished_at,
 	flow: row.flow ? (JSON.parse(row.flow) as Flow) : null,
 	draft: row.draft === 1,
+	variantId: row.variant_id,
 });
 
 /** A job that is running in this process. */
@@ -72,6 +78,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private executors = inject(Executors);
 	private agents = inject(Agents);
 	private live = new Map<string, Live>();
+	private closing = false;
 
 	/** A job that a previous process left unfinished has no browser any more: it cannot go on. */
 	onApplicationBootstrap() {
@@ -89,6 +96,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	}
 
 	async onApplicationShutdown() {
+		this.closing = true;
 		for (const job of this.live.values()) job.control.stop();
 		await Promise.all([...this.live.values()].map((job) => job.done));
 	}
@@ -187,6 +195,170 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		this.projects.rewordDraft(this.projects.get(job.projectId), flow.id, stepId, text);
 		live.emit({ type: 'log', message: message('step_reworded', { step: stepId, text }) });
 		live.waiting.go(step);
+	}
+
+	/** The flow of the suite with this id, or a refusal. */
+	private flow(project: Project, files: ProjectFiles, flowId: string): Flow {
+		const flow = files.flows.find((f) => f.id === flowId);
+		if (!flow)
+			throw notFound('flow_not_found', `${project.name} has no flow '${flowId}'`, {
+				project: project.name,
+				flow: flowId,
+			});
+		return flow;
+	}
+
+	/** Starts the job that writes break attempts on a flow: variants for the cells of the strategy table. */
+	startBreaks(projectId: string, flowId: string): Job {
+		const project = this.projects.get(projectId);
+		const files = this.projects.files(project);
+		const flow = this.flow(project, files, flowId);
+		const existing = this.projects.breaks(project, flowId);
+		this.needModel();
+		const model = files.config?.models.draft ?? Models.parse({}).draft;
+		return this.start('breaks', projectId, { flow }, (_id, emit) => ({
+			executor: model,
+			work: (control) =>
+				runTask(control, emit, async (task) => {
+					const breaks = await this.agents.breaks(
+						{
+							flow,
+							facts: files.facts,
+							existing,
+							language: files.config?.language ?? 'en',
+							model,
+							onUsage: (usage) => emit({ type: 'usage', ...usage }),
+						},
+						task,
+					);
+					this.projects.saveBreaks(project, breaks);
+				}),
+		}));
+	}
+
+	/**
+	 * Starts free exploration for bugs around a flow, with a budget of turns. What it finds
+	 * is saved as break attempts. Like them, it is refused outside a test environment.
+	 */
+	startHunt(projectId: string, flowId: string, turns: number): Job {
+		const project = this.projects.get(projectId);
+		const files = this.projects.files(project);
+		const config = this.config(project, files);
+		const flow = this.flow(project, files, flowId);
+		if (!isTestEnvironment(config)) {
+			throw badRequest('not_test_environment', `${config.baseUrl} is not marked as a test environment`, {
+				url: config.baseUrl,
+			});
+		}
+		this.needModel();
+		return this.start('hunt', projectId, { flow }, (_id, emit) => ({
+			executor: config.models.steps,
+			work: (control) =>
+				runTask(control, emit, async (task) => {
+					const found = await this.agents.hunt(
+						{
+							baseUrl: config.baseUrl,
+							flow,
+							facts: files.facts,
+							existing: this.projects.breaks(project, flowId)?.variants ?? [],
+							model: config.models.steps,
+							language: config.language,
+							maxTurns: turns,
+							onUsage: (usage) => emit({ type: 'usage', ...usage }),
+						},
+						task,
+					);
+					// read again: the file may have changed while the hunt ran
+					const breaks = this.projects.breaks(project, flowId) ?? { flow: flowId, variants: [], skipped: [] };
+					const taken = new Set(breaks.variants.map((variant) => variant.id));
+					const fresh = found.findings.filter((variant) => !taken.has(variant.id));
+					if (fresh.length) this.projects.saveBreaks(project, { ...breaks, variants: [...breaks.variants, ...fresh] });
+					if (found.summary) emit({ type: 'log', message: message('model_said', { text: found.summary }) });
+				}),
+		}));
+	}
+
+	/**
+	 * Starts a break attempt: a run of one variant. It passes when the app held up. Break
+	 * attempts are destructive, so they are refused outside a test environment.
+	 */
+	startVariant(projectId: string, flowId: string, variantId: string): Job {
+		const project = this.projects.get(projectId);
+		const files = this.projects.files(project);
+		const config = this.config(project, files);
+		const base = this.flow(project, files, flowId);
+		const variant = this.projects.breaks(project, flowId)?.variants.find((v) => v.id === variantId);
+		if (!variant) {
+			throw notFound('variant_not_found', `The flow '${flowId}' has no break attempt '${variantId}'`, {
+				variant: variantId,
+			});
+		}
+		if (!isTestEnvironment(config)) {
+			throw badRequest('not_test_environment', `${config.baseUrl} is not marked as a test environment`, {
+				url: config.baseUrl,
+			});
+		}
+		const flow = variantFlow(base, variant);
+		return this.start('run', projectId, { flow, variantId }, (id, emit) => {
+			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
+			return {
+				executor: executor.name,
+				work: (control) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults }),
+			};
+		});
+	}
+
+	/** Starts every break attempt on a flow, one after the other, and returns how many there are. */
+	startVariants(projectId: string, flowId: string) {
+		const project = this.projects.get(projectId);
+		const variants = this.projects.breaks(project, flowId)?.variants ?? [];
+		// the first is started here, so that what stands in the way is said at once
+		const [first, ...rest] = variants;
+		if (!first) return { started: 0, first: null };
+		const job = this.startVariant(projectId, flowId, first.id);
+		void (async () => {
+			await this.live.get(job.id)?.done;
+			for (const variant of rest) {
+				if (this.closing) return;
+				try {
+					await this.live.get(this.startVariant(projectId, flowId, variant.id).id)?.done;
+				} catch {
+					// the flow or the variant is gone since: the rest still runs
+				}
+			}
+		})();
+		return { started: variants.length, first: job };
+	}
+
+	/** Where the break attempts on a flow stand: the table of cells, and the last run of each variant. */
+	coverage(projectId: string, flowId: string) {
+		const project = this.projects.get(projectId);
+		const flow = this.flow(project, this.projects.files(project), flowId);
+		const breaks = this.projects.breaks(project, flowId);
+		const rows = this.sql
+			.prepare(
+				'select variant_id, id, status, flow from jobs where project_id = ? and flow_id = ? and variant_id is not null order by created_at',
+			)
+			.all(projectId, flowId) as { variant_id: string; id: string; status: JobStatus; flow: string | null }[];
+		// a run counts only while the attempt is as it was run: an edited attempt, or a changed never rule, has no result yet
+		const current = new Map(
+			(breaks?.variants ?? []).map((variant) => [variant.id, JSON.stringify(variantFlow(flow, variant))]),
+		);
+		const same = (row: { variant_id: string; flow: string | null }) =>
+			row.flow != null && JSON.stringify(JSON.parse(row.flow)) === current.get(row.variant_id);
+		// a run that failed without a failed check stopped at a step: the attempt was not carried out
+		const brokeACheck = this.sql.prepare(
+			"select 1 from job_events where job_id = ? and json_extract(data, '$.type') = 'check' and json_extract(data, '$.passed') = 0 limit 1",
+		);
+		const outcome = (row: { id: string; status: JobStatus }): AttemptOutcome | null =>
+			row.status === 'passed' ? 'held' : row.status !== 'failed' ? null : brokeACheck.get(row.id) ? 'broke' : 'stuck';
+		// later rows replace earlier ones: what is left is the last run of each variant
+		const last: Record<string, { jobId: string; status: JobStatus; outcome: AttemptOutcome | null }> = {};
+		for (const row of rows) {
+			if (same(row)) last[row.variant_id] = { jobId: row.id, status: row.status, outcome: outcome(row) };
+		}
+		const outcomes = Object.fromEntries(Object.entries(last).map(([id, run]) => [id, run.outcome ?? undefined]));
+		return { flow, breaks, last, cells: coverage(flow, breaks, outcomes) };
 	}
 
 	/** Drafts a flow from a goal a person typed. Nothing is saved: the draft goes to the editor. */
@@ -315,7 +487,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private start(
 		kind: Job['kind'],
 		projectId: string,
-		of: { flow?: Flow; draft?: boolean },
+		of: { flow?: Flow; draft?: boolean; variantId?: string },
 		begin: (
 			id: string,
 			emit: (event: JobEventData) => void,
@@ -337,6 +509,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			flowId: of.flow?.id ?? null,
 			flow: of.flow ?? null,
 			draft: of.draft === true,
+			variantId: of.variantId ?? null,
 			status: 'queued',
 			executor,
 			createdAt: new Date().toISOString(),
@@ -344,7 +517,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		};
 		this.sql
 			.prepare(
-				'insert into jobs (id, kind, project_id, flow_id, status, executor, created_at, flow, draft) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+				'insert into jobs (id, kind, project_id, flow_id, status, executor, created_at, flow, draft, variant_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 			)
 			.run(
 				job.id,
@@ -356,6 +529,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				job.createdAt,
 				job.flow ? JSON.stringify(job.flow) : null,
 				job.draft ? 1 : 0,
+				job.variantId,
 			);
 
 		this.live.set(job.id, live);
