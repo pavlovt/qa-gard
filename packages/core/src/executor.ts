@@ -1,5 +1,6 @@
 import type { Login } from './accounts.js';
 import type { Fault, OracleId } from './breaks.js';
+import type { Device } from './device.js';
 import type { Check, Step } from './flow.js';
 import type { Text } from './message.js';
 
@@ -39,6 +40,8 @@ export type ExecutorContext = {
 	faults?: Fault[];
 	/** How to log in before the first step, when the run's role has a test account. */
 	login?: Login;
+	/** The screen to run on; a desktop when left out. */
+	device?: Device;
 };
 
 /**

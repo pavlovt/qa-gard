@@ -1,4 +1,4 @@
-import { CodedError, type Login, takeOut, type Usage } from '@qa-gard/core';
+import { CodedError, type Device, type Login, takeOut, type Usage } from '@qa-gard/core';
 import { inboxes } from '@qa-gard/core/inbox';
 import { converse, type ModelClient, type OwnTool, type ToolAnswer } from './conversation.js';
 import type { PlaywrightBrowser } from './driver.js';
@@ -88,6 +88,8 @@ export type LogInOptions = {
 	mailWait?: number | undefined;
 	/** Called before every call to the model: a place to wait out a pause. */
 	beforeTurn?: () => Promise<void>;
+	/** The screen the browser imitates, for what the model is told about it. */
+	device?: Device;
 };
 
 /**
@@ -166,7 +168,7 @@ export async function logIn({ login, browser, ...options }: LogInOptions): Promi
 			client: options.client,
 			browser,
 			model: options.model,
-			system: testerSystem(options.baseUrl, options.language ?? 'en', options.knowledge ?? []),
+			system: testerSystem(options.baseUrl, options.language ?? 'en', options.knowledge ?? [], options.device),
 			task: loginTask(login),
 			tools: [typeSecret(login), ...(mailbox ? [openEmailLink] : []), reportLogin],
 			onTool: async (name, input) => {

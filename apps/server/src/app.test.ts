@@ -1469,3 +1469,40 @@ test('only an owner changes the spending limit', async () => {
 	expect(set.limit).toBe(5);
 	await api.close();
 });
+
+test('a set runs every flow on each screen named, and leaves a flow out where it is not for that screen', async () => {
+	const opened: string[] = [];
+	const executor = (): Executor => ({
+		name: 'seen',
+		open: async (context) => void opened.push(context.device ?? 'desktop'),
+		act: async () => ({ ok: true }),
+		check: async () => ({ passed: true, evidence: 'seen' }),
+		close: async () => {},
+	});
+	const api = await app(executor);
+	const dir = twoFlows();
+	const cart = join(dir, '.qa-gard', 'flows', 'cart.yml');
+	writeFileSync(cart, `${readFileSync(cart, 'utf8')}\ndevices: [desktop]\n`);
+	const { url, ended, job } = await setUp(api, dir);
+
+	const started: SuiteRun = await json(await api.request(`${url}/suites`, post({ devices: ['desktop', 'phone'] })));
+	// all of them on the first screen, then on the next
+	expect(started.flows).toEqual(['cart', 'login', 'login@phone']);
+	const done = await ended(started.id);
+	expect(done.ended).toBe('done');
+	expect(opened).toEqual(['desktop', 'desktop', 'phone']);
+	expect((await job(done.jobs['login@phone'] as string)).job).toMatchObject({
+		device: 'phone',
+		flowId: 'login',
+		status: 'passed',
+	});
+	expect((await job(done.jobs.login as string)).job.device).toBe('desktop');
+
+	// one run says its screen in the address, since it has no body
+	const single: Job = await json(await api.request(`${url}/flows/login/runs?device=phone`, post()));
+	expect(single.device).toBe('phone');
+	await expect.poll(async () => (await job(single.id)).job.status).toBe('passed');
+	expect(opened.at(-1)).toBe('phone');
+	expect((await api.request(`${url}/flows/login/runs?device=watch`, post())).status).toBeGreaterThanOrEqual(400);
+	await api.close();
+});

@@ -27,6 +27,8 @@ what it spent, and **Start**, **Pause**, **Resume**, **Stop** and, for an owner,
   whose test account is missing is not run, and the page says why. The button is off while
   any job of the project is running. One set of runs at a time works on an app, the suite or
   the break attempts on a flow, since two would spoil each other's data.
+- **Screen**, beside **Run all**, is the screen that **Run** and **Run all** use: a desktop, a
+  phone, or one after the other. See [Screens](screens.md).
 - **The latest set of runs** is shown under the flows, with what it has spent, also to a page
   opened later. **Pause** holds the run that is going after its current step and starts no
   next one; **Resume** goes on; **Stop** ends the set, as stopping its running job does too.

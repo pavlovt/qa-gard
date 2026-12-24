@@ -31,15 +31,21 @@ export class Environment {
 	/** The step that is running: null before the first one, and what the app says then is not the test's. */
 	#step: string | null = null;
 	#announced: { step: string; text: string }[] = [];
+	/** On a phone: how wide the screen is. Null where a page may be wider than the window. */
+	#screenWidth: number | null;
+	/** The pages that were wider than the screen, by their path. */
+	#tooWide = new Map<string, string>();
 
-	private constructor(context: BrowserContext, page: Page, faults: Fault[]) {
+	private constructor(context: BrowserContext, page: Page, faults: Fault[], screenWidth: number | null) {
 		this.#context = context;
 		this.#page = page;
 		this.#faults = faults;
+		this.#screenWidth = screenWidth;
 	}
 
-	static async create(context: BrowserContext, page: Page, faults: Fault[] = []) {
-		const environment = new Environment(context, page, faults);
+	/** `screenWidth`: of a phone, to notice the pages that do not fit it. */
+	static async create(context: BrowserContext, page: Page, faults: Fault[] = [], screenWidth: number | null = null) {
+		const environment = new Environment(context, page, faults, screenWidth);
 		page.on('response', (response) => {
 			if (response.status() >= 500) {
 				environment.#serverErrors.push(`${response.status()} ${response.request().method()} ${pathOf(response.url())}`);
@@ -120,6 +126,44 @@ export class Environment {
 		this.#faults = [];
 	}
 
+	/**
+	 * On a phone, notes whether the page as it stands is wider than the screen: then it has to
+	 * be dragged sideways to be read, or the browser shrinks it until nothing can be. Called
+	 * after every step, since the next step may leave the page.
+	 */
+	async look() {
+		const screen = this.#screenWidth;
+		if (screen === null) return;
+		try {
+			const path = pathOf(this.#page.url());
+			if (this.#tooWide.has(path)) return;
+			const found = await this.#page.evaluate((screen) => {
+				const page = document.scrollingElement ?? document.documentElement;
+				// a browser on a phone zooms out to show all of a page that is too wide: its window grows with it
+				const width = Math.max(page.scrollWidth, window.innerWidth);
+				if (width <= screen + 1) return null;
+				let worst: Element | null = null;
+				let right = screen + 1;
+				for (const element of [...document.querySelectorAll('body *')].slice(0, 5000)) {
+					const box = element.getBoundingClientRect();
+					if (box.width > 0 && box.height > 0 && box.right + window.scrollX > right) {
+						right = box.right + window.scrollX;
+						worst = element;
+					}
+				}
+				const name = worst
+					? `<${worst.tagName.toLowerCase()}${worst.id ? ` id="${worst.id}"` : ''}> ${JSON.stringify((worst.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60))}`
+					: '';
+				return { width, name };
+			}, screen);
+			if (found) {
+				this.#tooWide.set(path, `${path} is ${found.width}px wide${found.name ? `, to the end of ${found.name}` : ''}`);
+			}
+		} catch {
+			// the page is on its way somewhere else: the next look sees where
+		}
+	}
+
 	/** What the app announced during the steps, in order. */
 	announced() {
 		return this.#announced.map((seen) => `during step "${seen.step}": ${JSON.stringify(seen.text)}`);
@@ -149,6 +193,17 @@ export class Environment {
 					: message('oracle_ok'),
 			},
 		];
+		if (this.#screenWidth !== null) {
+			await this.look();
+			const wide = [...this.#tooWide.values()];
+			results.push({
+				id: 'no-sideways-scroll',
+				passed: wide.length === 0,
+				evidence: wide.length
+					? message('oracle_sideways_scroll', { screen: this.#screenWidth, detail: few(wide) })
+					: message('oracle_ok'),
+			});
+		}
 		try {
 			const blank = await this.#page.evaluate(
 				() =>

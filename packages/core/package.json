@@ -6,6 +6,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./job": "./src/job.ts",
+		"./device": "./src/device.ts",
 		"./message": "./src/message.ts",
 		"./prices": "./src/prices.ts",
 		"./measure": "./src/measure.ts",

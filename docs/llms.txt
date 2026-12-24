@@ -14,6 +14,7 @@
 - [Writing flows in the dashboard](guide/authoring.md): the editor, drafts, trying a draft and rewording a step, proposed flows, guesses, goals
 - [Break testing](guide/break-testing.md): `never` rules, the generic checks, the strategy table and coverage, break attempts in `.qa-gard/flows/<id>.breaks.yml`, faults, free exploration with a budget, where they may run
 - [Logging in](guide/login.md): `login` in `config.yml`, a test account per role, TOTP codes, a test inbox for codes and links by e-mail, what the model can and cannot see
+- [Screens: running on a phone](guide/screens.md): the `phone` screen that imitates a mobile browser, `--devices`, runs named `<flow>@phone`, the check for a page wider than the screen, `devices` in a flow
 - [The dashboard](guide/dashboard.md): each screen; pause, resume and stop
 - [Measuring](guide/measuring.md): seeded bugs, false passes and false fails, `.qa-gard/measure.yml`
 - [Running in CI](guide/ci.md): `pnpm suite`, exit codes, options, the Markdown report, a GitHub Actions workflow that comments on a pull request

@@ -20,6 +20,7 @@ export const order = [
 	'authoring',
 	'break-testing',
 	'login',
+	'screens',
 	'dashboard',
 	'measuring',
 	'ci',

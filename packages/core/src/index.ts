@@ -1,5 +1,6 @@
 export * from './accounts.js';
 export * from './breaks.js';
+export * from './device.js';
 export { totp } from './totp.js';
 export type { CheckResult, CheckSpec, Executor, ExecutorContext, OracleResult, StepResult } from './executor.js';
 export {

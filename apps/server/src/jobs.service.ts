@@ -5,6 +5,10 @@ import {
 	costOf,
 	type AttemptOutcome,
 	CodedError,
+	type Device,
+	entriesOf,
+	entryOf,
+	splitEntry,
 	type Executor,
 	factLines,
 	isTestEnvironment,
@@ -57,6 +61,7 @@ type Row = {
 	flow: string | null;
 	draft: number;
 	variant_id: string | null;
+	device: Device | null;
 };
 /** A moment as the date it falls on here, `2026-12-24`. */
 const dayOf = (at: Date) =>
@@ -84,6 +89,7 @@ const fromRow = (row: Row): Job => ({
 	flow: row.flow ? (JSON.parse(row.flow) as Flow) : null,
 	draft: row.draft === 1,
 	variantId: row.variant_id,
+	device: row.device ?? 'desktop',
 });
 
 /** A job that is running in this process. */
@@ -200,7 +206,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	}
 
 	/** Starts a run of a flow and returns at once; the run goes on in the background. */
-	startRun(projectId: string, flowId: string, watch?: Watch): Job {
+	startRun(projectId: string, flowId: string, watch?: Watch, device: Device = 'desktop'): Job {
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
@@ -212,10 +218,11 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			return {
 				executor: executor.name,
 				needs: this.runNeeds(executor, config, project),
-				work: (control: RunControl) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login }),
+				work: (control: RunControl) =>
+					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login, device }),
 			};
 		};
-		return this.start('run', projectId, { flow }, begin, watch);
+		return this.start('run', projectId, { flow, device }, begin, watch);
 	}
 
 	/**
@@ -223,7 +230,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * does not end it: the run waits, with the browser as it is, for the step to be reworded
 	 * (`reword`), tried again as it is (`resume`), or for a stop.
 	 */
-	startTry(projectId: string, draftId: string): Job {
+	startTry(projectId: string, draftId: string, device: Device = 'desktop'): Job {
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
@@ -231,7 +238,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		if (!flow) throw notFound('draft_not_found', `${project.name} has no draft '${draftId}'`, { flow: draftId });
 
 		const login = this.accounts.login(project, config, flow.role);
-		return this.start('run', projectId, { flow, draft: true }, (id, emit, live) => {
+		return this.start('run', projectId, { flow, draft: true, device }, (id, emit, live) => {
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
@@ -244,6 +251,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						control,
 						emit,
 						login,
+						device,
 						retry: (step) =>
 							new Promise((resolve) => {
 								emit({ type: 'status', status: 'paused', reason: message('step_waiting', { step: step.id }) });
@@ -369,7 +377,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * Starts a break attempt: a run of one variant. It passes when the app held up. Break
 	 * attempts are destructive, so they are refused outside a test environment.
 	 */
-	startVariant(projectId: string, flowId: string, variantId: string, watch?: Watch): Job {
+	startVariant(projectId: string, flowId: string, variantId: string, watch?: Watch, device: Device = 'desktop'): Job {
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
@@ -389,17 +397,17 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				executor: executor.name,
 				needs: this.runNeeds(executor, config, project),
 				work: (control: RunControl) =>
-					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults, login }),
+					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults, login, device }),
 			};
 		};
-		return this.start('run', projectId, { flow, variantId }, begin, watch);
+		return this.start('run', projectId, { flow, variantId, device }, begin, watch);
 	}
 
 	/**
 	 * Starts every break attempt on a flow, one after the other. The set is followed like a
 	 * run of the suite, with the ids of the variants where that one has the ids of flows.
 	 */
-	startVariants(projectId: string, flowId: string) {
+	startVariants(projectId: string, flowId: string, device: Device = 'desktop') {
 		const project = this.ready(projectId);
 		const variants = this.projects.breaks(project, flowId)?.variants ?? [];
 		if (!variants.length) return { started: 0, first: null, set: null };
@@ -407,9 +415,9 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const set = this.startSet(
 			project,
 			{ kind: 'breaks', flow: flowId },
-			(id, watch) => this.startVariant(projectId, flowId, id, watch),
+			(entry, watch) => this.startVariant(projectId, flowId, splitEntry(entry).flow, watch, device),
 			// the first is started here, so that what stands in the way is said at once
-			{ plan: { config, ids: variants.map((variant) => variant.id) }, firstOrFail: true },
+			{ plan: { config, ids: variants.map((variant) => entryOf(variant.id, device)) }, firstOrFail: true },
 		);
 		const first = set.jobs[set.flows[0] as string] as string;
 		return { started: variants.length, first: this.get(first), set: set.id };
@@ -424,7 +432,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * A flow group is prepared first, as a job of the set. Before it was ever prepared it has
 	 * no config and no flows: what stands in the way is then found after that, and ends the set.
 	 */
-	startSuite(projectId: string, flowIds?: string[]): SuiteRun {
+	startSuite(projectId: string, flowIds?: string[], devices: readonly Device[] = ['desktop']): SuiteRun {
 		const found = this.projects.get(projectId);
 		const group = found.parentId !== undefined;
 		const project = group ? found : this.ready(projectId);
@@ -435,14 +443,19 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const plan = (): Plan => {
 			const files = this.projects.files(project);
 			const config = this.config(project, files);
-			const ids = flowIds?.length ? [...new Set(flowIds)] : files.flows.map((flow) => flow.id);
-			for (const id of flowIds ?? []) this.flow(project, files, id);
-			return { config, ids };
+			const chosen = flowIds?.length
+				? [...new Set(flowIds)].map((id) => this.flow(project, files, id))
+				: files.flows;
+			// every flow on the first device, then on the next: a flow that is not for a device is left out there
+			return { config, ids: entriesOf(chosen, devices) };
 		};
 		return this.startSet(
 			project,
 			{ kind: 'flows' },
-			(id, watch) => this.startRun(projectId, id, watch),
+			(entry, watch) => {
+				const { flow, device } = splitEntry(entry);
+				return this.startRun(projectId, flow, watch, device);
+			},
 			// a group's home is there once the branch's flows were copied into it
 			group ? { plan: existsSync(project.home) ? plan() : null, later: plan } : { plan: plan() },
 		);
@@ -1060,7 +1073,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private start(
 		kind: Job['kind'],
 		projectId: string,
-		of: { flow?: Flow; draft?: boolean; variantId?: string },
+		of: { flow?: Flow; draft?: boolean; variantId?: string; device?: Device },
 		begin: (
 			id: string,
 			emit: (event: JobEventData) => void,
@@ -1086,6 +1099,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			flow: of.flow ?? null,
 			draft: of.draft === true,
 			variantId: of.variantId ?? null,
+			device: of.device ?? 'desktop',
 			status: 'queued',
 			executor,
 			createdAt: new Date().toISOString(),
@@ -1093,7 +1107,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		};
 		this.sql
 			.prepare(
-				'insert into jobs (id, kind, project_id, flow_id, status, executor, created_at, flow, draft, variant_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+				'insert into jobs (id, kind, project_id, flow_id, status, executor, created_at, flow, draft, variant_id, device) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 			)
 			.run(
 				job.id,
@@ -1106,6 +1120,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				job.flow ? JSON.stringify(job.flow) : null,
 				job.draft ? 1 : 0,
 				job.variantId,
+				job.device,
 			);
 
 		this.live.set(job.id, live);

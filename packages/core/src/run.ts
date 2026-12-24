@@ -2,6 +2,7 @@ import type { Executor, StepResult } from './executor.js';
 import { CodedError, type Message, message } from './message.js';
 import type { Login } from './accounts.js';
 import type { Fault } from './breaks.js';
+import type { Device } from './device.js';
 import type { Flow, Step } from './flow.js';
 import type { JobEventData, JobStatus } from './job.js';
 
@@ -77,6 +78,8 @@ export type RunOptions = {
 	faults?: Fault[];
 	/** How to log in before the first step. */
 	login?: Login | null;
+	/** The screen to run on; a desktop when left out. */
+	device?: Device;
 };
 
 /**
@@ -97,6 +100,7 @@ export async function runFlow({
 	retry,
 	faults,
 	login,
+	device,
 }: RunOptions): Promise<JobStatus> {
 	const end = (status: JobStatus, reason?: Message) => {
 		emit({ type: 'status', status, ...(reason ? { reason } : {}) });
@@ -136,6 +140,7 @@ export async function runFlow({
 				...(flow.role ? { role: flow.role } : {}),
 				...(faults?.length ? { faults } : {}),
 				...(login ? { login } : {}),
+				...(device && device !== 'desktop' ? { device } : {}),
 			}),
 		);
 		if (login) emit({ type: 'log', message: message('login_done', { role: login.role, username: login.username }) });

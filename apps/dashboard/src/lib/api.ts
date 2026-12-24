@@ -1,3 +1,4 @@
+import type { Device } from '@qa-gard/core/device';
 import type {
 	AccountInfo,
 	Breaks,
@@ -163,9 +164,12 @@ export const api = (fetcher: Fetch = fetch) => ({
 			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks/${variantId}/runs`, post()),
 		deleteVariant: (id: string, flowId: string, variantId: string) =>
 			call<void>(fetcher, `/projects/${id}/flows/${flowId}/breaks/${variantId}`, { method: 'DELETE' }),
-		run: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/flows/${flowId}/runs`, post()),
-		/** Runs every flow of the suite, one after the other. */
-		runSuite: (id: string) => call<SuiteRun>(fetcher, `/projects/${id}/suites`, post({})),
+		/** `device`: the screen to run on, a desktop when left out. */
+		run: (id: string, flowId: string, device?: Device) =>
+			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/runs${device && device !== 'desktop' ? `?device=${device}` : ''}`, post()),
+		/** Runs every flow of the suite, one after the other, on each of the screens named. */
+		runSuite: (id: string, devices?: Device[]) =>
+			call<SuiteRun>(fetcher, `/projects/${id}/suites`, post(devices ? { devices } : {})),
 		suite: (id: string, suiteId: string) => call<SuiteRun>(fetcher, `/projects/${id}/suites/${suiteId}`),
 		/** `pause`, `resume` or `stop` of a set of runs. */
 		controlSuite: (id: string, suiteId: string, verb: 'pause' | 'resume' | 'stop') =>

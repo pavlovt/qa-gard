@@ -1,5 +1,6 @@
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
+import { Device } from './device.js';
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lower-case letters, digits and hyphens');
 
@@ -51,6 +52,8 @@ export const Flow = z.object({
 	checks: z.array(Check).min(1),
 	/** What must never be true at the end, in a run of the flow or of any break attempt on it. */
 	never: z.array(Never).default([]),
+	/** The screens the flow is for: `[desktop]` keeps it out of the runs on a phone. Every screen when left out. */
+	devices: z.array(Device).min(1).optional(),
 	/** In a draft a model proposed: why this flow is worth having. */
 	why: z.string().min(1).optional(),
 });

@@ -9,12 +9,13 @@
 7. [Writing flows in the dashboard](authoring.md): the editor, drafts, trying, proposals, goals.
 8. [Break testing](break-testing.md): `never` rules, strategies, coverage, break attempts, free exploration.
 9. [Logging in](login.md): roles that log in, test accounts, one-time codes, codes and links by e-mail.
-10. [The dashboard](dashboard.md): each screen; pause, resume and stop.
-11. [Measuring](measuring.md): seeded bugs, false passes and false fails.
-12. [Running in CI](ci.md): one command, exit codes, a report for a pull request.
-13. [Driving qa-gard from a model](mcp.md): the MCP server, its token, what a model can and cannot do.
-14. [Cost](cost.md): what a run costs, and how to make it cheaper.
-15. [Signing in](sign-in.md): accounts of qa-gard itself, invites, two-factor login.
-16. [Secrets](secrets.md): what is never committed.
-17. [Security](security.md): what a run may do, and what the model sees.
-18. [Troubleshooting](troubleshooting.md): what each error means.
+10. [Screens: running on a phone](screens.md): a phone-sized touch browser, what differs there, flows for one screen.
+11. [The dashboard](dashboard.md): each screen; pause, resume and stop.
+12. [Measuring](measuring.md): seeded bugs, false passes and false fails.
+13. [Running in CI](ci.md): one command, exit codes, a report for a pull request.
+14. [Driving qa-gard from a model](mcp.md): the MCP server, its token, what a model can and cannot do.
+15. [Cost](cost.md): what a run costs, and how to make it cheaper.
+16. [Signing in](sign-in.md): accounts of qa-gard itself, invites, two-factor login.
+17. [Secrets](secrets.md): what is never committed.
+18. [Security](security.md): what a run may do, and what the model sees.
+19. [Troubleshooting](troubleshooting.md): what each error means.

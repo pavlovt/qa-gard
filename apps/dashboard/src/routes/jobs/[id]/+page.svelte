@@ -125,6 +125,7 @@
 		'no-page-error': m.oracle_no_page_error,
 		'no-blank-page': m.oracle_no_blank_page,
 		'no-endless-spinner': m.oracle_no_endless_spinner,
+		'no-sideways-scroll': m.oracle_no_sideways_scroll,
 	};
 	function oracleName(id: string) {
 		return oracleNames[id]?.() ?? id;
@@ -174,6 +175,9 @@
 			}
 			if data.job.draft {
 				Badge variant=outline '{m.try_of_draft()}'
+			}
+			if data.job.device == 'phone' {
+				Badge variant=outline '{m.on_phone()}'
 			}
 		}
 		if !isFinal(status) {

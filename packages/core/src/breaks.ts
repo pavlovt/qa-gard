@@ -179,5 +179,12 @@ export const isTestEnvironment = (config: ProjectConfig) =>
 	(config.environment !== 'production' && LOCAL.test(new URL(config.baseUrl).hostname));
 
 /** The checks every run gets without anyone writing them. */
-export const oracles = ['no-server-error', 'no-page-error', 'no-blank-page', 'no-endless-spinner'] as const;
+export const oracles = [
+	'no-server-error',
+	'no-page-error',
+	'no-blank-page',
+	'no-endless-spinner',
+	// on a phone only: a page wider than the screen has to be dragged sideways to be read
+	'no-sideways-scroll',
+] as const;
 export type OracleId = (typeof oracles)[number];

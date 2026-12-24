@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
 	type AttemptOutcome,
+	type Device,
 	isFinal,
 	type Job,
 	type JobEvent,
@@ -52,6 +53,8 @@ export type JobReport = {
 	flow?: string;
 	/** The break attempt this run is. */
 	variant?: string;
+	/** The screen the run used, when not a desktop. */
+	device?: Device;
 	/** A try of a draft: it is not part of the suite's history. */
 	draft?: true;
 	status: Job['status'];
@@ -146,6 +149,7 @@ export function jobReport(job: Job, events: JobEvent[]): JobReport {
 		kind: job.kind,
 		...(job.flowId ? { flow: job.flowId } : {}),
 		...(job.variantId ? { variant: job.variantId } : {}),
+		...(job.device && job.device !== 'desktop' ? { device: job.device } : {}),
 		...(job.draft ? { draft: true as const } : {}),
 		status: job.status,
 		finished,

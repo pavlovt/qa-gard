@@ -94,6 +94,7 @@ const job = (parts: Partial<Job>): Job => ({
 	},
 	draft: false,
 	variantId: null,
+	device: 'desktop',
 	status: 'failed',
 	executor: 'claude',
 	createdAt: '2026-01-01T00:00:00.000Z',

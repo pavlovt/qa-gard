@@ -1,4 +1,5 @@
 import type {
+	Device,
 	AccountInfo,
 	AttemptOutcome,
 	Breaks,
@@ -12,6 +13,9 @@ import type {
 	ProjectFiles,
 	SuiteRun,
 } from '@qa-gard/core';
+
+/** The screen of a run, as the end of its address. */
+const on = (device?: Device) => (device && device !== 'desktop' ? `?device=${device}` : '');
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -121,13 +125,15 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 				call<{ flow: Flow; cost: number | null }>(`/projects/${id}/draft`, post({ goal })),
 			saveDraft: (id: string, flow: unknown, goal?: string) =>
 				call<Flow>(`/projects/${id}/drafts`, post({ flow, goal })),
-			try: (id: string, flow: string) => call<Job>(`/projects/${id}/drafts/${flow}/try`, post()),
+			try: (id: string, flow: string, device?: Device) =>
+				call<Job>(`/projects/${id}/drafts/${flow}/try${on(device)}`, post()),
 			accept: (id: string, flow: string) => call<Flow>(`/projects/${id}/drafts/${flow}/accept`, post()),
 			reject: (id: string, flow: string, reason?: string) =>
 				call<void>(`/projects/${id}/drafts/${flow}/reject`, post({ reason })),
-			run: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/runs`, post()),
-			runSuite: (id: string, flows?: string[]) =>
-				call<SuiteRun>(`/projects/${id}/suites`, post(flows ? { flows } : {})),
+			run: (id: string, flow: string, device?: Device) =>
+				call<Job>(`/projects/${id}/flows/${flow}/runs${on(device)}`, post()),
+			runSuite: (id: string, flows?: string[], devices?: Device[]) =>
+				call<SuiteRun>(`/projects/${id}/suites`, post({ ...(flows ? { flows } : {}), ...(devices ? { devices } : {}) })),
 			suite: (id: string, suite: string) => call<SuiteRun>(`/projects/${id}/suites/${suite}`),
 			pauseSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/pause`, post()),
 			resumeSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/resume`, post()),
@@ -137,13 +143,13 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 			writeBreaks: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/breaks`, post()),
 			hunt: (id: string, flow: string, turns: number) =>
 				call<Job>(`/projects/${id}/flows/${flow}/breaks/hunt`, post({ turns })),
-			runBreaks: (id: string, flow: string) =>
+			runBreaks: (id: string, flow: string, device?: Device) =>
 				call<{ started: number; first: Job | null; set: string | null }>(
-					`/projects/${id}/flows/${flow}/breaks/runs`,
+					`/projects/${id}/flows/${flow}/breaks/runs${on(device)}`,
 					post(),
 				),
-			runVariant: (id: string, flow: string, variant: string) =>
-				call<Job>(`/projects/${id}/flows/${flow}/breaks/${variant}/runs`, post()),
+			runVariant: (id: string, flow: string, variant: string, device?: Device) =>
+				call<Job>(`/projects/${id}/flows/${flow}/breaks/${variant}/runs${on(device)}`, post()),
 		},
 		/** The flow groups of all git projects. */
 		groups: { list: () => call<Group[]>('/groups') },

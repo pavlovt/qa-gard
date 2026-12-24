@@ -45,6 +45,9 @@
 	let role = $state('');
 	let needs = $state('');
 	let why = $state('');
+	// the screens the flow is for: both, unless one is taken out
+	let onDesktop = $state(true);
+	let onPhone = $state(true);
 	let steps = $state<Line[]>([]);
 	let checks = $state<Line[]>([]);
 	let never = $state<Line[]>([]);
@@ -60,6 +63,8 @@
 		role = from?.role ?? '';
 		needs = (from?.needs ?? []).join('\n');
 		why = from?.why ?? '';
+		onDesktop = !from?.devices || from.devices.includes('desktop');
+		onPhone = !from?.devices || from.devices.includes('phone');
 		steps = from ? from.steps.map((step) => line(step.id, step.do)) : [line()];
 		checks = from ? from.checks.map((check) => line(check.id, check.expect, check)) : [line()];
 		never = (from?.never ?? []).map((rule) => line(rule.id, rule.expect));
@@ -119,6 +124,8 @@
 				...(check.guess ? { guess: true as const } : {}),
 			})),
 			...(why && kind !== 'flow' ? { why } : {}),
+			// both, or neither, is every screen: only a flow for one of them says so
+			...(onDesktop !== onPhone ? { devices: [onDesktop ? ('desktop' as const) : ('phone' as const)] } : {}),
 		};
 	}
 
@@ -239,6 +246,20 @@
 			div class="grid gap-2" {
 				Label for=flow-needs '{m.field_needs()}'
 				textarea id=flow-needs bind:value={needs} rows=2 placeholder={m.field_needs_hint()} class={field}
+			}
+			fieldset class="grid gap-2" {
+				legend class="text-sm font-medium" '{m.field_devices()}'
+				div class="flex flex-wrap gap-4 text-sm" {
+					label class="flex items-center gap-2" {
+						input type=checkbox bind:checked={onDesktop}
+						'{m.screen_desktop()}'
+					}
+					label class="flex items-center gap-2" {
+						input type=checkbox bind:checked={onPhone}
+						'{m.screen_phone()}'
+					}
+				}
+				p class="text-sm text-muted-foreground" '{m.field_devices_hint()}'
 			}
 		}
 

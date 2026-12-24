@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { type Device, splitEntry } from '@qa-gard/core/device';
 	import { isFinal } from '@qa-gard/core/job';
 	import type { Topic } from '@qa-gard/core/model';
 	import { goto, invalidateAll } from '$app/navigation';
@@ -31,7 +32,7 @@
 	async function run(flowId: string) {
 		error = '';
 		try {
-			const job = await api().projects.run(data.project.id, flowId);
+			const job = await api().projects.run(data.project.id, flowId, screens === 'phone' ? 'phone' : 'desktop');
 			await goto(resolve('/jobs/[id]', { id: job.id }));
 		} catch (e) {
 			error = explain(e);
@@ -39,8 +40,14 @@
 	}
 
 	/** The last run of a flow in the suite's history: not a try of a draft, not a break attempt. */
-	const lastRun = (flowId: string) =>
-		data.jobs.find((job) => job.kind === 'run' && job.flowId === flowId && !job.draft && !job.variantId);
+	const lastRun = (flowId: string, device: Device = 'desktop') =>
+		data.jobs.find(
+			(job) => job.kind === 'run' && job.flowId === flowId && !job.draft && !job.variantId && job.device === device,
+		);
+
+	/** The screens the runs started here use: a desktop, a phone, or one after the other. */
+	let screens = $state<'desktop' | 'phone' | 'both'>('desktop');
+	const devicesOf = { desktop: ['desktop'], phone: ['phone'], both: ['desktop', 'phone'] } satisfies Record<string, Device[]>;
 
 	// The set of runs that started last. It comes from the server, so a page opened later sees it.
 	let suite = $derived(data.suite);
@@ -57,12 +64,15 @@
 		suite?.finished ? suite.flows.filter((id) => !(id in suite!.jobs) && !(id in suite!.skipped)) : [],
 	);
 	/** What a set names its runs by: flows, or the break attempts on one flow. */
-	const runName = (id: string) => (suite?.kind === 'breaks' ? id : flowTitle(id));
+	const runName = (id: string) => {
+		const { flow, device } = splitEntry(id);
+		return (suite?.kind === 'breaks' ? flow : flowTitle(flow)) + (device === 'phone' ? ` (${m.on_phone()})` : '');
+	};
 
 	/** The group's checkout is being brought up to date for this set: no run of it has started yet. */
 	let preparing = $derived(data.jobs.some((job) => job.id === suite?.prepare && !isFinal(job.status)));
 
-	const runAll = () => change(async () => void (await api().projects.runSuite(data.project.id)));
+	const runAll = () => change(async () => void (await api().projects.runSuite(data.project.id, devicesOf[screens])));
 	const control = (verb: 'pause' | 'resume' | 'stop') =>
 		change(() => api().projects.controlSuite(data.project.id, suite!.id, verb));
 
@@ -354,7 +364,13 @@
 				h2 class="text-lg font-semibold" '{m.flows()}'
 				InfoTip topic=flows
 			}
-			div class="flex gap-2" {
+			div class="flex flex-wrap items-center gap-2" {
+				label for=screens class="text-sm text-muted-foreground" '{m.screen_label()}'
+				select id=screens bind:value={screens} title={m.screen_hint()} class="rounded-md border bg-background px-2 py-1.5 text-sm" {
+					option value=desktop '{m.screen_desktop()}'
+					option value=phone '{m.screen_phone()}'
+					option value=both '{m.screen_both()}'
+				}
 				Button size=sm variant=outline disabled={following || (!data.group && (!data.files.config || data.files.flows.length == 0))} onclick={runAll} '{data.group ? m.start() : m.run_all()}'
 				Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
 			}
@@ -428,6 +444,12 @@
 										StatusBadge status={lastRun(flow.id)!.status}
 									}
 								}
+								if lastRun(flow.id, "phone") {
+									a href={resolve('/jobs/[id]', { id: lastRun(flow.id, "phone")!.id })} aria-label={m.last_run_on_phone({ flow: flow.title })} title={m.last_run_on_phone({ flow: flow.title })} class="flex items-center gap-1 text-xs text-muted-foreground" {
+										'{m.screen_phone()}'
+										StatusBadge status={lastRun(flow.id, "phone")!.status}
+									}
+								}
 								Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.edit()}'
 								Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: flow.id })} '{m.break_testing()}'
 								Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
@@ -481,7 +503,7 @@
 								TableCell class="whitespace-nowrap" {
 									a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateTime(job.createdAt)}'
 								}
-								TableCell '{job.kind == "prepare" ? m.kind_prepare() : job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : job.kind == "breaks" ? m.kind_breaks({ flow: job.flow?.title ?? "" }) : job.kind == "hunt" ? m.kind_hunt({ flow: job.flow?.title ?? "" }) : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : job.variantId ? " · " + m.break_attempt() : ""}'
+								TableCell '{job.kind == "prepare" ? m.kind_prepare() : job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : job.kind == "breaks" ? m.kind_breaks({ flow: job.flow?.title ?? "" }) : job.kind == "hunt" ? m.kind_hunt({ flow: job.flow?.title ?? "" }) : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : job.variantId ? " · " + m.break_attempt() : ""}{job.device == "phone" ? " · " + m.on_phone() : ""}'
 								TableCell class="text-muted-foreground" '{job.executor}'
 								TableCell {
 									StatusBadge status={job.status} kind={job.kind}

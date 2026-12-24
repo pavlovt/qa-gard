@@ -12,6 +12,7 @@ import {
 	Roles,
 } from 'hinojs';
 import type { Context } from 'hono';
+import { Device } from '@qa-gard/core';
 import { z } from 'zod';
 import { AccountService } from './accounts.service.js';
 import { CurrentUser } from './auth.js';
@@ -45,6 +46,9 @@ const saveFlow = { ...byId, body: z.object({ flow: z.unknown(), draft: flowId.op
 const draftGoal = { ...byId, body: z.object({ goal: z.string().trim().min(3).max(2000) }) };
 const propose = { ...byId, body: z.object({ changes: z.boolean().default(false) }) };
 const run = { params: z.object({ id: z.uuid(), flowId }) };
+// the screen a run uses: in the address, so that a request without a body still says it
+const onDevice = { query: z.object({ device: Device.default('desktop') }) };
+const runOn = { ...run, ...onDevice };
 const hunt = { ...run, body: z.object({ turns: z.number().int().min(5).max(120).default(40) }) };
 const role = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const account = { params: z.object({ id: z.uuid(), role }) };
@@ -57,9 +61,14 @@ const saveAccount = {
 		email: z.string().max(320).optional(),
 	}),
 };
-const suite = { ...byId, body: z.object({ flows: z.array(flowId).max(500).optional() }) };
+const suite = {
+	...byId,
+	body: z.object({ flows: z.array(flowId).max(500).optional(), devices: z.array(Device).min(1).max(4).optional() }),
+};
 const suiteId = { params: z.object({ id: z.uuid(), suiteId: z.uuid() }) };
 const variant = { params: z.object({ id: z.uuid(), flowId, variantId: flowId }) };
+const variantOn = { ...variant, ...onDevice };
+const tryOn = { ...draft, ...onDevice };
 
 @Controller('projects')
 export class ProjectController {
@@ -178,9 +187,9 @@ export class ProjectController {
 	}
 
 	/** Tries a draft against the app. A job in which a step that fails can be reworded. */
-	@Post(':id/drafts/:flowId/try', draft)
-	try({ params }: Input<typeof draft>) {
-		return this.jobs.startTry(params.id, params.flowId);
+	@Post(':id/drafts/:flowId/try', tryOn)
+	try({ params, query }: Input<typeof tryOn>) {
+		return this.jobs.startTry(params.id, params.flowId, query.device);
 	}
 
 	@Post(':id/drafts/:flowId/accept', draft)
@@ -258,14 +267,14 @@ export class ProjectController {
 	}
 
 	/** Runs every break attempt on the flow, one after the other. */
-	@Post(':id/flows/:flowId/breaks/runs', run)
-	runBreaks({ params }: Input<typeof run>) {
-		return this.jobs.startVariants(params.id, params.flowId);
+	@Post(':id/flows/:flowId/breaks/runs', runOn)
+	runBreaks({ params, query }: Input<typeof runOn>) {
+		return this.jobs.startVariants(params.id, params.flowId, query.device);
 	}
 
-	@Post(':id/flows/:flowId/breaks/:variantId/runs', variant)
-	runVariant({ params }: Input<typeof variant>) {
-		return this.jobs.startVariant(params.id, params.flowId, params.variantId);
+	@Post(':id/flows/:flowId/breaks/:variantId/runs', variantOn)
+	runVariant({ params, query }: Input<typeof variantOn>) {
+		return this.jobs.startVariant(params.id, params.flowId, params.variantId, undefined, query.device);
 	}
 
 	@Delete(':id/flows/:flowId/breaks/:variantId', variant)
@@ -283,7 +292,7 @@ export class ProjectController {
 	/** Runs the suite: every flow, or the ones named, one after the other. */
 	@Post(':id/suites', suite)
 	runSuite({ params, body }: Input<typeof suite>) {
-		return this.jobs.startSuite(params.id, body.flows);
+		return this.jobs.startSuite(params.id, body.flows, body.devices);
 	}
 
 	/** Where a set of runs stands: the job of each flow that was started. */
@@ -310,8 +319,8 @@ export class ProjectController {
 		await this.jobs.stopSuite(params.id, params.suiteId);
 	}
 
-	@Post(':id/flows/:flowId/runs', run)
-	run({ params }: Input<typeof run>) {
-		return this.jobs.startRun(params.id, params.flowId);
+	@Post(':id/flows/:flowId/runs', runOn)
+	run({ params, query }: Input<typeof runOn>) {
+		return this.jobs.startRun(params.id, params.flowId, undefined, query.device);
 	}
 }

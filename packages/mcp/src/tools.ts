@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { Flow, type Group, guesses, isFinal, type Job, type SuiteRun } from '@qa-gard/core';
+import { Device, Flow, type Group, guesses, isFinal, type Job, type SuiteRun } from '@qa-gard/core';
 import { z } from 'zod';
 import { ApiError, type Client } from './client.js';
 import { type JobReport, jobReport, plain, type SuiteReport, suiteReport } from './report.js';
@@ -44,6 +44,9 @@ const flowId = z
 	.regex(/^[a-z0-9][a-z0-9-]*$/)
 	.describe('The id of the flow, as in its file name');
 const jobId = z.uuid().describe('The id of the job');
+const device = Device.optional().describe(
+	'The screen to run on: `desktop` (the default) or `phone`, a narrow touch screen that imitates a mobile browser. On a phone a run fails too when a page is wider than the screen',
+);
 const wait = z
 	.number()
 	.int()
@@ -358,9 +361,9 @@ export const tools: Tool[] = [
 		title: 'Try a draft against the app',
 		description:
 			"Runs a draft in a real browser. A step that cannot be done does not end the try: the job waits (`waitingOnStep`), and reword_step gives the step new words and goes on. The result says which steps were done and what each check saw. A try is not part of the suite's history.",
-		input: { project, flow: flowId, wait },
-		run: async ({ project: ref, flow, wait: seconds }, context) =>
-			started(context, await context.client.projects.try(await projectId(context.client, ref), flow), seconds),
+		input: { project, flow: flowId, device, wait },
+		run: async ({ project: ref, flow, device: on, wait: seconds }, context) =>
+			started(context, await context.client.projects.try(await projectId(context.client, ref), flow, on), seconds),
 	}),
 	tool({
 		name: 'reword_step',
@@ -404,9 +407,9 @@ export const tools: Tool[] = [
 		title: 'Run a flow',
 		description:
 			"Runs a flow of the suite in a real browser and reports the verdict: `passed` only when every check passed, `failed` when a check did not or a step could not be done. Each failed check comes with what was seen and a screenshot name for get_screenshot. Run the flows of a project one at a time: they share the app and its data. After fixing the app, run the same flow again; a flow that fails is fixed in the app's code, never by weakening its checks.",
-		input: { project, flow: flowId, wait },
-		run: async ({ project: ref, flow, wait: seconds }, context) =>
-			started(context, await context.client.projects.run(await projectId(context.client, ref), flow), seconds),
+		input: { project, flow: flowId, device, wait },
+		run: async ({ project: ref, flow, device: on, wait: seconds }, context) =>
+			started(context, await context.client.projects.run(await projectId(context.client, ref), flow, on), seconds),
 	}),
 	tool({
 		name: 'run_suite',
@@ -420,11 +423,18 @@ export const tools: Tool[] = [
 				.min(1)
 				.optional()
 				.describe('Only these flows, in this order. Left out: every flow of the suite'),
+			devices: z
+				.array(Device)
+				.min(1)
+				.optional()
+				.describe(
+					'The screens to run on, one after the other: `desktop` (the default) and `phone`, a narrow touch screen that imitates a mobile browser. A run on a phone is reported as `<flow>@phone`, and fails too when a page is wider than the screen. A flow whose `devices` leave a screen out is not run there',
+				),
 			wait,
 		},
-		run: async ({ project: ref, flows, wait: seconds }, context) => {
+		run: async ({ project: ref, flows, devices, wait: seconds }, context) => {
 			const id = await projectId(context.client, ref);
-			const suite = await context.client.projects.runSuite(id, flows);
+			const suite = await context.client.projects.runSuite(id, flows, devices);
 			return { project: id, ...(await followSuite(context, id, suite.id, seconds)) };
 		},
 	}),
@@ -554,11 +564,11 @@ export const tools: Tool[] = [
 		title: 'Run one break attempt',
 		description:
 			'Runs one break attempt on a flow. Only against a test environment (`environment: test` in the config). The `outcome` is `held` (the app held up), `broke` (a check, a never rule or a generic check failed: a bug to fix) or `stuck` (the attempt could not be carried out, which says nothing about the app).',
-		input: { project, flow: flowId, variant: flowId.describe('The id of the variant, from get_breaks'), wait },
-		run: async ({ project: ref, flow, variant, wait: seconds }, context) =>
+		input: { project, flow: flowId, variant: flowId.describe('The id of the variant, from get_breaks'), device, wait },
+		run: async ({ project: ref, flow, variant, device: on, wait: seconds }, context) =>
 			started(
 				context,
-				await context.client.projects.runVariant(await projectId(context.client, ref), flow, variant),
+				await context.client.projects.runVariant(await projectId(context.client, ref), flow, variant, on),
 				seconds,
 			),
 	}),
@@ -567,10 +577,10 @@ export const tools: Tool[] = [
 		title: 'Run every break attempt on a flow',
 		description:
 			'Runs all break attempts on a flow, one after the other, and reports each like run_suite, with the id of the attempt as `flow` and its `outcome`: `held`, `broke`, or `stuck` when it could not be carried out, which is no verdict on the app. When not all ended within `wait`, call wait_for_suite with the `suite` of the answer; get_breaks has the table. Refused while another set of runs works on the same app.',
-		input: { project, flow: flowId, wait },
-		run: async ({ project: ref, flow, wait: seconds }, context) => {
+		input: { project, flow: flowId, device, wait },
+		run: async ({ project: ref, flow, device: on, wait: seconds }, context) => {
 			const id = await projectId(context.client, ref);
-			const { started: count, set } = await context.client.projects.runBreaks(id, flow);
+			const { started: count, set } = await context.client.projects.runBreaks(id, flow, on);
 			return { project: id, started: count, ...(set ? await followSuite(context, id, set, seconds) : {}) };
 		},
 	}),

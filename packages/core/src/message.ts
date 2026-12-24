@@ -54,6 +54,7 @@ export const messageCodes = [
 	'oracle_page_error',
 	'oracle_blank_page',
 	'oracle_endless_spinner',
+	'oracle_sideways_scroll',
 	'breaks_variant',
 	'breaks_skipped',
 	'breaks_saved',

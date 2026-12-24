@@ -22,7 +22,8 @@ create table if not exists jobs (
 	finished_at text,
 	flow text,
 	draft integer not null default 0,
-	variant_id text
+	variant_id text,
+	device text
 );
 create index if not exists jobs_project on jobs(project_id, created_at);
 create table if not exists accounts (
@@ -75,6 +76,8 @@ export class Database implements OnApplicationShutdown {
 		if (!columns.includes('flow')) this.sql.exec('alter table jobs add column flow text');
 		if (!columns.includes('variant_id')) this.sql.exec('alter table jobs add column variant_id text');
 		if (!columns.includes('draft')) this.sql.exec('alter table jobs add column draft integer not null default 0');
+		// ... and one made before 0.19.0 has no screen with its jobs: they all ran on a desktop
+		if (!columns.includes('device')) this.sql.exec('alter table jobs add column device text');
 		// ... and one made before 0.11.0 has no address with its accounts
 		if (!columnsOf('accounts').includes('email')) this.sql.exec('alter table accounts add column email text');
 		// ... and one made before 0.17.0 has no spending limit with its projects

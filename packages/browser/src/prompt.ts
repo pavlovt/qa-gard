@@ -1,12 +1,17 @@
-import { VIEWPORT } from './driver.js';
+import { type Device, screens } from '@qa-gard/core';
 
 /** What a model that uses the tested app as a tester is told, whatever it is asked to do there. */
 export const testerSystem = (
 	baseUrl: string,
 	language: string,
 	knowledge: readonly string[],
+	device: Device = 'desktop',
 ) => `You are a QA tester using a web app in a browser, through the browser tool.
-The app under test is at ${baseUrl}. The viewport is ${VIEWPORT.width}x${VIEWPORT.height}.
+The app under test is at ${baseUrl}. The viewport is ${screens[device].width}x${screens[device].height}.${
+	device === 'phone'
+		? '\nThe browser is a phone: a narrow touch screen. Your clicks are taps, and there is no pointer to hover with. Use the app as someone holding a phone would: the navigation may be behind a menu button, and what does not fit is reached by scrolling. If something a step needs cannot be reached or used on this screen (cut off, covered by something else, off the side, too small to tap, shown only on hover), that is what to report: do not get around it in a way a phone user could not, such as opening an address they would have no link to.'
+		: ''
+}
 
 How to work:
 - Prefer read_page and find to see what is on the page, and act on the references they give. Take a screenshot when the layout or the look matters, or when the text does not explain what you see.

@@ -1,3 +1,4 @@
+import type { Device } from './device.js';
 import type { Flow } from './flow.js';
 import type { Text } from './message.js';
 import type { Usage } from './prices.js';
@@ -103,6 +104,8 @@ export type Job = {
 	draft: boolean;
 	/** The break attempt this run is, by the id of the variant. */
 	variantId: string | null;
+	/** The screen a job that uses a browser ran on. */
+	device: Device;
 	status: JobStatus;
 	/** The executor that did the work, so that a result is never mistaken for another kind's. */
 	executor: string;

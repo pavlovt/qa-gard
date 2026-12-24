@@ -25,13 +25,29 @@ import type {
 	BetaBrowserTypeInput,
 	BetaBrowserWaitInput,
 } from '@anthropic-ai/sdk/resources/beta';
+import { type Device, screens } from '@qa-gard/core';
 import type { BrowserContext, ElementHandle, Page } from 'playwright';
 import { elementOf, hideChangedFields, pageText, rememberFields, snapshot } from './page-script.js';
 
 /** The one tab the driver has. Opening more is not offered to the model. */
 const TAB = 'tab-1';
-/** What a screenshot and a click coordinate are measured in. */
-export const VIEWPORT = { width: 1280, height: 800 };
+/** What a screenshot and a click coordinate are measured in, on a desktop. */
+export const VIEWPORT = { width: screens.desktop.width, height: screens.desktop.height };
+
+/**
+ * The browser context of a device. One pixel of a screenshot is one pixel of the page, so
+ * that where the model points is where the click lands. A phone is told it is one: the page
+ * honours its viewport tag, gets touch events, and reads a phone's browser name.
+ */
+export const contextOf = (device: Device = 'desktop') => {
+	const { width, height, touch, userAgent } = screens[device];
+	return {
+		viewport: { width, height },
+		deviceScaleFactor: 1,
+		...(touch ? { isMobile: true, hasTouch: true } : {}),
+		...(userAgent ? { userAgent } : {}),
+	};
+};
 const MAX_TEXT = 20_000;
 
 type StateChange = NonNullable<BetaBrowserState['state_changes']>[number];
@@ -101,6 +117,8 @@ export type PlaywrightBrowserOptions = {
 	allowedHosts: readonly string[];
 	/** Called with every screenshot the model takes, to keep as evidence. */
 	onScreenshot?: (jpeg: Buffer) => void;
+	/** The screen is touched, not clicked: a click is a tap, and nothing can be hovered over. */
+	touch?: boolean;
 	configs?: BetaBrowserToolsetOptions['configs'];
 };
 
@@ -114,6 +132,7 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 	#changes: StateChange[] = [];
 	#hosts: readonly string[];
 	#onScreenshot: ((jpeg: Buffer) => void) | undefined;
+	#touch: boolean;
 
 	private constructor(page: Page, options: PlaywrightBrowserOptions) {
 		super({
@@ -131,6 +150,7 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 		this.#page = page;
 		this.#hosts = options.allowedHosts;
 		this.#onScreenshot = options.onScreenshot;
+		this.#touch = options.touch === true;
 	}
 
 	/** Prepares a browser context for the model and opens its one page. */
@@ -227,6 +247,12 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 	}
 
 	protected override async hover(_ctx: Ctx, input: BetaBrowserHoverInput) {
+		// what only shows under a pointer cannot be reached by someone with a phone: that is a finding, not a detour
+		if (this.#touch) {
+			throw new ToolError(
+				'This is a touch screen: there is no pointer to hover with. Tap the element if a user would. What can only be reached by hovering cannot be reached on a phone.',
+			);
+		}
 		if (input.target.type === 'coordinate') await this.#page.mouse.move(input.target.x, input.target.y);
 		else await (await this.#element(input.target.ref)).hover({ timeout: 5000 }).catch(failed('hover over'));
 	}
@@ -323,7 +349,13 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 	}
 
 	async #click(target: BetaBrowserClickTarget, options: { modifiers: Modifier[]; clickCount?: number }) {
-		if (target.type === 'coordinate') {
+		if (this.#touch) {
+			// a finger: touch events, and the click the browser makes of a tap
+			for (let tap = 0; tap < (options.clickCount ?? 1); tap++) {
+				if (target.type === 'coordinate') await this.#page.touchscreen.tap(target.x, target.y);
+				else await (await this.#element(target.ref)).tap({ timeout: 5000 }).catch(failed('tap'));
+			}
+		} else if (target.type === 'coordinate') {
 			for (const key of options.modifiers) await this.#page.keyboard.down(key);
 			await this.#page.mouse.click(target.x, target.y, { clickCount: options.clickCount ?? 1 });
 			for (const key of options.modifiers) await this.#page.keyboard.up(key);

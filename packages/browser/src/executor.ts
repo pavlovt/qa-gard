@@ -3,6 +3,8 @@ import {
 	type CheckSpec,
 	type CheckResult,
 	CodedError,
+	type Device,
+	screens,
 	type Executor,
 	type ExecutorContext,
 	message,
@@ -12,7 +14,7 @@ import {
 } from '@qa-gard/core';
 import type { Browser } from 'playwright';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
-import { PlaywrightBrowser, VIEWPORT } from './driver.js';
+import { contextOf, PlaywrightBrowser } from './driver.js';
 import { Environment } from './environment.js';
 import { launch } from './launch.js';
 import { logIn } from './login.js';
@@ -144,6 +146,7 @@ export class ClaudeExecutor implements Executor {
 	#environment: Environment | undefined;
 	#shots = 0;
 	#redact: ((text: string) => string) | undefined;
+	#device: Device = 'desktop';
 
 	constructor(options: ClaudeExecutorOptions) {
 		this.#options = options;
@@ -154,14 +157,22 @@ export class ClaudeExecutor implements Executor {
 		this.#signal = context.signal;
 		this.#baseUrl = context.baseUrl;
 		this.#context.role = context.role;
+		const device = context.device ?? 'desktop';
+		this.#device = device;
 		const host = new URL(context.baseUrl).host;
 		this.#chromium = await launch(context.signal, this.#options.headed);
 		// a fresh profile for every run: no cookies, nothing signed in
-		const browserContext = await this.#chromium.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+		const browserContext = await this.#chromium.newContext(contextOf(device));
 		this.#browser = await PlaywrightBrowser.create(browserContext, {
 			allowedHosts: [host, ...(this.#options.allowedHosts ?? [])],
+			touch: screens[device].touch,
 		});
-		this.#environment = await Environment.create(browserContext, this.#browser.page, context.faults);
+		this.#environment = await Environment.create(
+			browserContext,
+			this.#browser.page,
+			context.faults,
+			device === 'phone' ? screens.phone.width : null,
+		);
 		context.signal.addEventListener('abort', () => void this.close(), { once: true });
 		await this.#browser.page.goto(context.baseUrl, { waitUntil: 'domcontentloaded' }).catch((error) => {
 			throw new CodedError('app_unreachable', {
@@ -182,6 +193,7 @@ export class ClaudeExecutor implements Executor {
 				knowledge: this.#options.knowledge?.map(login.redact),
 				signal: this.#signal,
 				onUsage: this.#options.onUsage,
+				device,
 			});
 			this.#context.done.push(
 				`Logged in as the "${login.role}" test account (${login.username}), before the test started`,
@@ -196,6 +208,7 @@ export class ClaudeExecutor implements Executor {
 			stepTask(step, this.#context, this.#environment?.describe()),
 			reportStep,
 		);
+		await this.#environment?.look();
 		const screenshot = await this.#evidence(step.id);
 		const result: StepResult = report
 			? {
@@ -255,7 +268,12 @@ export class ClaudeExecutor implements Executor {
 			client: this.#client,
 			browser: this.#browser,
 			model,
-			system: testerSystem(this.#baseUrl, this.#options.language ?? 'en', this.#clean(this.#options.knowledge ?? [])),
+			system: testerSystem(
+				this.#baseUrl,
+				this.#options.language ?? 'en',
+				this.#clean(this.#options.knowledge ?? []),
+				this.#device,
+			),
 			task,
 			tools: [report],
 			onTool: (_name, input) => ({ done: this.#clean(input) }),

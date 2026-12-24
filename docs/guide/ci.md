@@ -21,6 +21,7 @@ other, prints a report, and ends with an exit code.
 | Option | What it does |
 |---|---|
 | `--flows a,b` | Run only these flows, by id |
+| `--devices desktop,phone` | The [screens](screens.md) to run on, one after the other: every flow on the first, then on the next. Left out, a desktop. A run on a phone is `<flow>@phone` in the report |
 | `--breaks` | Also run the [break attempts](break-testing.md) of those flows. Only against a test environment |
 | `--limit <usd>` | Stop when the runs have cost this much in all, at list prices. The run that is going ends with no verdict, and the rest is listed as not run. The exit code is 1 when something had failed by then, else 2; also 2, before anything runs, for a model whose price is not known. See [Cost](cost.md#a-spending-limit) |
 | `--base-url <url>` | Test the app at this address instead of the `baseUrl` of `config.yml`: a preview deployment, a port CI chose. Nothing is started: someone else runs the app there |

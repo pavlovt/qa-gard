@@ -6,6 +6,8 @@ import {
 	type AttemptOutcome,
 	CodedError,
 	costOf,
+	type Device,
+	entryOf,
 	errorText,
 	type Executor,
 	type Fact,
@@ -34,7 +36,8 @@ import { inboxes } from '@qa-gard/core/inbox';
 import { plain, type SuiteResult } from './report.js';
 
 /** One thing to run: a flow, or a break attempt on one. */
-export type SuiteItem = { flow: Flow; variant?: string; faults?: Fault[] };
+/** `device`: the screen it runs on, when not a desktop. */
+export type SuiteItem = { flow: Flow; variant?: string; faults?: Fault[]; device?: Device };
 
 /** `root` is the repository: where `start.command` of its config runs. */
 export type Suite = {
@@ -54,7 +57,10 @@ const isBreaks = (file: string) => /\.breaks\.ya?ml$/.test(file);
  * reported as a run without a verdict, beside the others: in CI a flow that silently does
  * not run would be worse than a red build.
  */
-export function loadSuite(root: string, options: { flows?: string[]; breaks?: boolean; baseUrl?: string } = {}): Suite {
+export function loadSuite(
+	root: string,
+	options: { flows?: string[]; breaks?: boolean; baseUrl?: string; devices?: Device[] } = {},
+): Suite {
 	const read = (path: string) => readFileSync(join(root, path), 'utf8');
 	if (!existsSync(join(root, layout.config))) throw new Error(`${join(root, layout.config)} does not exist`);
 	const config = parseProjectConfig(read(layout.config));
@@ -90,7 +96,13 @@ export function loadSuite(root: string, options: { flows?: string[]; breaks?: bo
 		flows = flows.filter((flow) => options.flows?.includes(flow.id));
 	}
 
-	const items: SuiteItem[] = flows.map((flow) => ({ flow }));
+	// every flow on the first screen, then on the next; a flow that is not for a screen is left out there
+	const devices = [...new Set(options.devices?.length ? options.devices : (['desktop'] as const))];
+	const on = (device: Device) => (device === 'desktop' ? {} : { device });
+	const fits = (flow: Flow, device: Device) => !flow.devices || flow.devices.includes(device);
+	const items: SuiteItem[] = devices.flatMap((device) =>
+		flows.filter((flow) => fits(flow, device)).map((flow) => ({ flow, ...on(device) })),
+	);
 	if (options.breaks) {
 		if (!isTestEnvironment(config)) {
 			throw new Error(
@@ -101,8 +113,10 @@ export function loadSuite(root: string, options: { flows?: string[]; breaks?: bo
 			const breaks = parsed(file, file.replace(/\.breaks\.ya?ml$/, ''), parseBreaks);
 			const flow = flows.find((candidate) => candidate.id === breaks?.flow);
 			if (!breaks || !flow) continue; // the attempts of a flow that was not asked for
-			for (const variant of breaks.variants) {
-				items.push({ flow: variantFlow(flow, variant), variant: variant.id, faults: variant.faults });
+			for (const device of devices.filter((candidate) => fits(flow, candidate))) {
+				for (const variant of breaks.variants) {
+					items.push({ flow: variantFlow(flow, variant), variant: variant.id, faults: variant.faults, ...on(device) });
+				}
 			}
 		}
 	}
@@ -145,10 +159,12 @@ const oracleNames: Record<string, string> = {
 	'no-page-error': 'No uncaught error in the page',
 	'no-blank-page': 'The page is not blank',
 	'no-endless-spinner': 'Nothing is left loading',
+	'no-sideways-scroll': 'No page is wider than the screen',
 };
 
+/** A run on a phone is named `<flow>@phone`, as in a set of runs of the server. */
 const described = (item: SuiteItem) => ({
-	flow: item.flow.id,
+	flow: entryOf(item.flow.id, item.device),
 	title: item.flow.title,
 	...(item.variant ? { variant: item.variant } : {}),
 });
@@ -218,7 +234,7 @@ async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteRe
 	for (const item of suite.items) {
 		if (options.signal?.aborted) break;
 		const { flow } = item;
-		const name = item.variant ? `${flow.id} / ${item.variant}` : flow.id;
+		const name = item.variant ? `${entryOf(flow.id, item.device)} / ${item.variant}` : entryOf(flow.id, item.device);
 		const base = described(item);
 		if (over) {
 			const reason = plain(message('limit_not_run'));
@@ -271,6 +287,7 @@ async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteRe
 			emit: (event) => events.push(event),
 			login: loginFor(config, flow.role, account),
 			...(item.faults?.length ? { faults: item.faults } : {}),
+			...(item.device ? { device: item.device } : {}),
 		});
 		options.signal?.removeEventListener('abort', stop);
 

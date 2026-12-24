@@ -1,7 +1,7 @@
 // Runs a project's flows without the dashboard, for CI: one after the other, each in a
 // headless browser, and ends with an exit code a pipeline can act on.
 //
-//   pnpm suite <repository> [--flows a,b] [--breaks] [--limit <usd>] [--base-url <url>] [--out <folder>]
+//   pnpm suite <repository> [--flows a,b] [--devices desktop,phone] [--breaks] [--limit <usd>] [--base-url <url>] [--out <folder>]
 //
 // It needs ANTHROPIC_API_KEY and spends real tokens. Test accounts come from the
 // environment: QA_GARD_ACCOUNT_<ROLE>_USERNAME, _PASSWORD, _TOTP and _EMAIL.
@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ClaudeExecutor } from '@qa-gard/browser';
-import { accountFromEnv, factLines } from '@qa-gard/core';
+import { accountFromEnv, Device, entryOf, factLines } from '@qa-gard/core';
 import { exitCode, markdown } from './report.js';
 import { limitProblem, loadSuite, runSuite } from './suite.js';
 
@@ -17,6 +17,7 @@ const { values, positionals } = parseArgs({
 	allowPositionals: true,
 	options: {
 		flows: { type: 'string' },
+		devices: { type: 'string' },
 		breaks: { type: 'boolean', default: false },
 		'base-url': { type: 'string' },
 		out: { type: 'string' },
@@ -39,16 +40,24 @@ const limit = values.limit === undefined ? undefined : Number(values.limit);
 // written so that a value that is no number fails too
 if (limit !== undefined && !(limit > 0)) fail('--limit takes a number of US dollars above 0');
 
+const listed = (text: string) =>
+	text
+		.split(',')
+		.map((part) => part.trim())
+		.filter(Boolean);
+const devices = values.devices === undefined ? undefined : listed(values.devices).map((name) => Device.safeParse(name));
+if (devices && (!devices.length || devices.some((device) => !device.success))) {
+	fail(`--devices takes ${Device.options.join(' or ')}, or both with a comma between`);
+}
+
 const suite = (() => {
 	try {
 		return loadSuite(root, {
 			breaks: values.breaks,
+			...(devices ? { devices: devices.flatMap((device) => (device.success ? [device.data] : [])) } : {}),
 			...(values.flows
 				? {
-						flows: values.flows
-							.split(',')
-							.map((id) => id.trim())
-							.filter(Boolean),
+						flows: listed(values.flows),
 					}
 				: {}),
 			...(values['base-url'] ? { baseUrl: values['base-url'] } : {}),
@@ -71,7 +80,9 @@ const results = await runSuite(suite, {
 	log: (line) => console.log(line),
 	account: (role) => accountFromEnv(role, process.env),
 	executor: (item, onUsage) => {
-		const dir = out ? join(out, item.variant ? `${item.flow.id}--${item.variant}` : item.flow.id) : null;
+		// `@` is not a character for a folder name everywhere
+		const run = entryOf(item.flow.id, item.device).replace('@', '--on-');
+		const dir = out ? join(out, item.variant ? `${run}--${item.variant}` : run) : null;
 		return new ClaudeExecutor({
 			models: suite.config.models,
 			language: suite.config.language,
