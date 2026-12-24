@@ -1,0 +1,30 @@
+# Break attempts on the flow 'admin-author-linked-post'. Each variant passes when the app holds up.
+# Generated once, then yours: edit, delete, add.
+flow: admin-author-linked-post
+variants:
+  - id: bulk-publish-deleted-author
+    title: Bulk publish refuses a post whose author was deleted
+    strategy: state-missing-need
+    step: clean-author
+    steps:
+      - id: a
+        do: Open /authors/new, type 'QA Bulk Author 5518' in Name and 'qa-bulk-5518@example.test' in Email,
+          and press 'Save draft'.
+      - id: p
+        do: Open /posts/new, type 'QA bulk post 5518' in Title, choose 'QA Bulk Author 5518' in Author and
+          press 'Save draft'.
+      - id: d
+        do: Open /authors, press the delete icon on 'QA Bulk Author 5518', press 'Delete' and then 'Delete
+          anyway'.
+      - id: b
+        do: Open /posts, tick the checkbox of 'QA bulk post 5518', choose 'Publish' in the bulk action list
+          and press 'Apply', confirming if asked.
+        mayRefuse: true
+    checks:
+      - id: not-published
+        expect: On /posts, 'QA bulk post 5518' is not shown with the status 'Published'.
+    found: "A draft post's author was deleted with 'Delete anyway'. Selecting the post on /posts and
+      applying the bulk action 'Publish' showed 'Done: 1' and status 'Published'; /api/posts then
+      served it with the deleted author's id in 'author'. Pressing 'Publish' in the same post's
+      editor refuses with 'No authors entry with id \"94737a39-…\"' and 'Some fields need fixing.'"
+skipped: []

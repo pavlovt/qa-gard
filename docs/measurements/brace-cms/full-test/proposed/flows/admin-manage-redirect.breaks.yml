@@ -1,0 +1,26 @@
+# Break attempts on the flow 'admin-manage-redirect'. Each variant passes when the app holds up.
+# Generated once, then yours: edit, delete, add.
+flow: admin-manage-redirect
+variants:
+  - id: redirect-circle-via-fragment
+    title: A redirect that leads back to its own path is refused
+    strategy: input-boundary
+    step: fix
+    steps:
+      - id: open
+        do: Open /redirects.
+      - id: from
+        do: Type '/qa-loop-hx71' in From.
+      - id: to
+        do: Type '/qa-loop-hx71#top' in To.
+      - id: add
+        do: Press 'Add redirect'.
+        mayRefuse: true
+    checks:
+      - id: norow
+        expect: The table has no row with From '/qa-loop-hx71' and To '/qa-loop-hx71#top'.
+    found: "From '/qa-zz-h' To '/qa-zz-h' is refused with 'to: This would redirect in a circle', but
+      From '/qa-zz-h' To '/qa-zz-h#top' is accepted and listed as 301. A browser never sends '#top'
+      to the server, so it asks for '/qa-zz-h' again and loops. From '/qa-zz-q' To '/qa-zz-q?ref=1'
+      was also accepted."
+skipped: []

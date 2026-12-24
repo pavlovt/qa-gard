@@ -1,0 +1,26 @@
+id: admin-back-up-now
+title: Make a backup and keep it when deletion is cancelled
+goal: The admin makes a backup of the database and does not lose it by a mistaken click.
+role: admin
+steps:
+  - id: open
+    do: Open Backups and count the backups listed
+  - id: make
+    do: Press "Back up now" and wait for the message
+  - id: delete
+    do: Press the delete button of the newest backup
+  - id: cancel
+    do: Press "Cancel" in the question "Delete this backup?"
+  - id: reload
+    do: Reload the page
+checks:
+  - id: made
+    expect: The message "Backup made" appeared after pressing "Back up now"
+    source: file:apps/admin/e2e/admin-pages.spec.ts
+  - id: listed
+    expect: After the reload, the list has exactly one more backup than at the start
+    source: file:apps/admin/e2e/admin-pages.spec.ts
+  - id: downloadable
+    expect: The new backup has a download link
+    source: file:apps/admin/e2e/admin-pages.spec.ts
+why: A backup that silently isn't made is only noticed when all content has already been lost.

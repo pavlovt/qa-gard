@@ -1,0 +1,380 @@
+# What qa-gard knows about this app. Each fact says where it came from:
+# file:<path> (the scan), answer:<question id> (a person), browser:<path> (seen in the running app; with "as <role>", when logged in).
+# You can edit this file by hand: a scan keeps facts that came from an answer.
+commit: f4a73eb83c2415d2e3a93f4b64e2e7a4bd1198db
+facts:
+  - id: start-dev
+    topic: start
+    fact: After `pnpm install` (Node 24 and pnpm needed), run `pnpm --filter @brace-cms/api dev` for the
+      API on http://localhost:4000 and `pnpm --filter @brace-cms/admin dev` for the admin UI on
+      http://localhost:5180.
+    source: file:README.md
+  - id: start-root-script
+    topic: start
+    fact: The root `pnpm dev` script runs the `dev` script of every workspace package in parallel, so it
+      starts the API and the admin together.
+    source: file:package.json
+  - id: start-database
+    topic: start
+    fact: The API uses a SQLite file, data/cms.db by default and movable with CMS_DB, and creates the
+      folder and tables itself, so no database server is needed.
+    source: file:apps/api/src/server.ts
+  - id: start-env-api-url
+    topic: start
+    fact: The admin finds the API through CMS_API_URL, which defaults to http://localhost:4000, so set
+      it when the API runs elsewhere.
+    source: file:apps/admin/src/env.ts
+  - id: start-env-check
+    topic: start
+    fact: The environment check reports every required variable that is missing and every malformed one
+      in a single error; Stripe keys are required only when the config has a shop.
+    source: file:apps/api/src/env.ts
+  - id: email-links-port
+    topic: start
+    fact: The repository's cms.config.ts sets the public url to http://127.0.0.1:4610 and SMTP to
+      127.0.0.1:4612, which differ from the documented dev ports 5180 and 4000, so emailed links
+      point to port 4610 and mail needs a server on 4612.
+    source: file:cms.config.ts
+  - id: seed-content
+    topic: start
+    fact: "`npx brace-cms seed` imports cms.seed.json only into a database that has no entries yet."
+    source: file:docs/guide/getting-started.md
+  - id: store-example
+    topic: start
+    fact: examples/store is a separate workspace with a seeded shop CMS on port 4000 (admin at /admin)
+      and SvelteKit, Next, Nuxt and Angular sites on ports 5301 to 5304, so it clashes with the main
+      API on port 4000.
+    source: file:examples/store/README.md
+  - id: routes-content-menu
+    topic: routes
+    fact: The sidebar links to / (dashboard), /media, /trash and each collection, plus /releases and
+      /redirects for roles with the releases permission and /forms when forms are available.
+    source: file:apps/admin/src/routes/+layout.svelte
+  - id: routes-admin-menu
+    topic: routes
+    fact: Admins also get a Settings group with /users, /keys, /webhooks, /automations and /modules,
+      plus /visitors when visitor accounts are on and /builder when the builder is on.
+    source: file:apps/admin/src/routes/+layout.svelte
+  - id: routes-entry-editor
+    topic: routes
+    fact: An entry is edited at /<collection>/<id> and created at /<collection>/new, while a
+      single-entry collection such as settings always redirects to /<collection>/edit.
+    source: file:apps/admin/src/routes/[collection]/[id]/+page.server.ts
+  - id: routes-configuration-tabs
+    topic: routes
+    fact: /configuration has the tabs cache (roles with cache permission), flags (roles that may read
+      flags), environment (admins) and ai (admins, only when the config has ai).
+    source: file:apps/admin/src/lib/configuration.ts
+  - id: api-routes
+    topic: routes
+    fact: The API serves entries at /api/:collection and /api/:collection/:id with actions such as
+      /publish, /schedule and /versions, and a snapshot lists every route with its answer to a
+      caller without credentials.
+    source: file:apps/api/src/__snapshots__/routes.test.ts.snap
+  - id: role-admin
+    topic: roles
+    fact: An admin may do everything, including users, API keys, webhooks and backups, and the last
+      admin can't be removed or given another role.
+    source: file:docs/guide/access.md
+  - id: role-editor
+    topic: roles
+    fact: An editor may create, edit, delete, publish and schedule all content and use releases, media
+      and form submissions, but not purge the cache or change feature flags.
+    source: file:docs/guide/access.md
+  - id: role-author
+    topic: roles
+    fact: An author may read all content, create entries, edit their own, delete their own while
+      unpublished and upload files, but may not publish, schedule or use releases.
+    source: file:docs/guide/access.md
+  - id: role-custom
+    topic: roles
+    fact: The config can define extra roles with read, create, update, delete and publish per
+      collection; collections not listed are hidden, except published entries of public collections.
+    source: file:docs/guide/access.md
+  - id: role-visitor-account
+    topic: roles
+    fact: Visitor accounts belong to the public website, use /api/visitors/* with their own sessions,
+      and can't write entries or reach the admin; login is refused until the email is confirmed.
+    source: file:docs/guide/visitors.md
+  - id: api-key-access
+    topic: roles
+    fact: API keys are read-only (published entries) or read-write (drafts too), can be limited to some
+      collections, are shown once, and can't manage users, keys, webhooks, backups or releases.
+    source: file:docs/guide/access.md
+  - id: login-first-admin
+    topic: login
+    fact: On a database without users every page leads to /setup, where the first admin account is
+      created; once an admin exists /setup redirects away.
+    source: file:apps/admin/e2e/setup.spec.ts
+  - id: login-two-factor
+    topic: login
+    fact: A user can turn on TOTP under /account and gets 10 single-use backup codes; when an admin
+      requires it for everyone, users without it are redirected to /account until it is set up.
+    source: file:docs/guide/access.md
+  - id: login-test-accounts
+    topic: login
+    fact: The end-to-end tests define their admin account and a createUser helper for other roles in
+      this file; those accounts exist only in the fresh e2e database made for each run.
+    source: file:apps/admin/e2e/fixtures.ts
+  - id: form-credentials
+    topic: forms
+    fact: The login and first-run forms require an email and a password, and a new password needs at
+      least 8 characters.
+    source: file:apps/admin/src/lib/components/CredentialsForm.svelte
+  - id: form-invite
+    topic: forms
+    fact: Admins invite a user on /users with an email and a role, and the page shows an invite link to
+      pass on by hand, since no email is sent; it works once, for 7 days.
+    source: file:docs/guide/access.md
+  - id: form-author-settings
+    topic: forms
+    fact: The author form requires name (max 100) and has a unique email, a website URL and a bio; the
+      Site settings form requires siteName and has an optional tagline.
+    source: file:cms.base.config.ts
+  - id: form-webhook
+    topic: forms
+    fact: A webhook needs a name (max 100), an http or https URL and at least one event, and calls to
+      private addresses are refused unless the config allows them.
+    source: file:apps/api/src/webhooks.ts
+  - id: form-api-key
+    topic: forms
+    fact: The /keys form takes a name, read or write access, optional collections and an environment
+      option; checking no collection means the key covers all of them.
+    source: file:apps/admin/src/routes/keys/+page.server.ts
+  - id: form-public-submissions
+    topic: forms
+    fact: Forms in the config are sent to POST /api/forms/<slug>, limited by default to 5 per address in
+      10 minutes, and a filled _honeypot gets the usual answer but stores nothing; the root config
+      defines no forms.
+    source: file:docs/guide/forms.md
+  - id: data-content-model
+    topic: data
+    fact: The default content model has settings (single entry), authors and posts, where posts point to
+      authors through author, credits and quote blocks, and only posts are publicly readable.
+    source: file:cms.base.config.ts
+  - id: data-tables
+    topic: data
+    fact: All entries share one entries table with JSON data and a separate published copy; versions,
+      schedules, comments, release items and trash refer to entries, and deleting a user cascades to
+      their sessions and passkeys.
+    source: file:apps/api/src/db.ts
+  - id: data-publishing
+    topic: data
+    fact: Saving changes only the draft and the API shows the published copy by default; an entry's
+      status is draft, published or changed.
+    source: file:docs/guide/publishing.md
+  - id: autosave-and-locks
+    topic: other
+    fact: The editor autosaves existing entries two seconds after typing stops, and a second user
+      opening the same entry gets a read-only form with a Take over button.
+    source: file:docs/guide/publishing.md
+  - id: tests-e2e-run
+    topic: tests
+    fact: Run `pnpm build` and then `pnpm e2e` for the Playwright tests, which start the built package
+      on port 4500 with a fresh database plus a local mail, webhook and fake AI server.
+    source: file:apps/admin/playwright.config.ts
+  - id: tests-e2e-config
+    topic: tests
+    fact: The e2e tests use their own content model with forms, flags, workflow, shop, visitors,
+      passkeys, a GitHub provider and custom roles, most of which the root config doesn't turn on.
+    source: file:apps/admin/e2e/cms.config.ts
+  - id: tests-e2e-auth
+    topic: tests
+    fact: Existing e2e tests cover wrong and right passwords, invites, reset and sign-in links, logout,
+      and what editor, author and a custom read-only role see and may do.
+    source: file:apps/admin/e2e/auth.spec.ts
+  - id: tests-unit
+    topic: tests
+    fact: "`pnpm test` runs the packages' own test suites, and CI also runs type checks, lint,
+      translation checks, the e2e tests and smoke tests of the packed package, Docker image and
+      project creator."
+    source: file:.github/workflows/ci.yml
+  - id: answer-target-environment
+    topic: start
+    fact: "Which setup should be tested: the root dev servers, the built package on one port, or the
+      store example? The built package on one port, http://127.0.0.1:4610, started by the start
+      command in config.yml with a fresh test database every time."
+    source: answer:target-environment
+  - id: answer-port-4610-setup
+    topic: start
+    fact: What is expected to run on ports 4610 (public url) and 4612 (SMTP) that cms.config.ts names?
+      4610 is the app under test. 4612 is free for the test inbox of qa-gard.
+    source: answer:port-4610-setup
+  - id: answer-shared-test-accounts
+    topic: login
+    fact: Is there an existing database or environment with admin, editor and author accounts for manual
+      testing, and who hands out access? qa-gard has a test account for the admin role of the fresh
+      test database. There is no editor or author account.
+    source: answer:shared-test-accounts
+  - id: routes-public
+    topic: routes
+    fact: Without a session, /, /posts/new, /users, /settings/edit, /setup (an admin exists) and an
+      unknown path all end on /login, and /bg/users ends on /bg/login.
+    source: browser:/login
+  - id: login-form
+    topic: login
+    fact: /login shows Email, Password and Log in, plus a second box with a 'Your email' field and the
+      buttons 'Email me a reset link' and 'Email me a sign-in link'; no passkey or provider buttons
+      appear.
+    source: browser:/login
+  - id: login-wrong-input
+    topic: login
+    fact: A wrong email or password shows 'Wrong email or password.' and keeps the typed email, and an
+      empty required field is stopped by the browser's own 'Please fill out this field' bubble.
+    source: browser:/login
+  - id: login-lockout
+    topic: login
+    fact: After 5 failed logins the 6th shows 'Too many failed attempts. Try again in 15 minutes.', even
+      for an email with no account, so use a throwaway address when testing this.
+    source: browser:/login
+  - id: login-email-links
+    topic: login
+    fact: Asking for a reset or sign-in link for an unknown address shows 'If that email has an account,
+      a link is on its way. It works once.'
+    source: browser:/login
+  - id: reset-page
+    topic: forms
+    fact: /reset without a token shows 'This link doesn’t work', but with any token it shows a 'New
+      password' field (at least 8 characters) and rejects a bad token only after 'Set password' is
+      pressed.
+    source: browser:/reset
+  - id: sign-in-link-page
+    topic: login
+    fact: /login/link with a bad token first shows 'Sign in with this link' and a Log in button, and
+      only after pressing it shows 'This link doesn’t work'.
+    source: browser:/login/link
+  - id: invite-bad-link
+    topic: routes
+    fact: A bad invite link shows 'This link doesn’t work' with 'Ask an admin for a new one' and a Log
+      in link.
+    source: browser:/invite/not-a-real-token
+  - id: languages
+    topic: other
+    fact: The English, Български and العربية switcher puts the language in the path (/bg/login,
+      /ar/login, none for English), Arabic is laid out right to left, and opening plain /login
+      afterwards shows English again.
+    source: browser:/ar/login
+  - id: api-public-routes
+    topic: routes
+    fact: "The API is served under /api on port 4610: without credentials /api/auth/status,
+      /api/collections and /api/posts answer 200, while /api/users and /api/settings answer 401."
+    source: browser:/api/auth/status
+  - id: fresh-db-state
+    topic: data
+    fact: The test database already has an admin (setupRequired is false, password reset and magic links
+      are on) and /api/posts returns no published posts.
+    source: browser:/api/posts
+  - id: form-post
+    topic: forms
+    fact: The posts schema requires title (max 200) and, only for category guide, video; SEO title is
+      max 70, reading time min 0, cover images only, and page content has hero, text and quote
+      blocks.
+    source: browser:/api/collections
+  - id: admin-menu-pages
+    topic: routes
+    fact: 'Role "admin" sees Dashboard, Media, Releases, Redirects, Trash, the collections Site
+      settings, Authors and Posts, and under Settings: Users, Visitors, API keys, Webhooks,
+      Automations, Modules, Audit log, Backups and Configuration (/audit and /backups included);
+      there is no Forms or Builder link.'
+    source: browser:/ as admin
+  - id: admin-unconfigured-pages
+    topic: routes
+    fact: For role "admin", typing /forms shows only a 'Forms' heading with nothing under it (no
+      empty-state text), while /builder shows '404 Not found'.
+    source: browser:/forms as admin
+  - id: admin-configuration
+    topic: routes
+    fact: For role "admin", /configuration opens /configuration/cache, which says purging isn't set up,
+      and the only other tab is the read-only Environment page listing the version, variables and
+      required config values (no flags or AI tabs).
+    source: browser:/configuration/environment as admin
+  - id: admin-seed-data
+    topic: data
+    fact: The fresh test database shows role "admin" three draft posts ('Welcome to the site', 'Spring
+      opening hours', 'A short guide to our shop'), one draft author 'Ann Author', 500 visitors
+      customer-N@example.com, and no media, releases, redirects, API keys, webhooks, automations or
+      backups.
+    source: browser:/ as admin
+  - id: admin-post-form
+    topic: forms
+    fact: For role "admin", the new post form has Title, Slug, Cover, Body, Page content (Hero, Text,
+      Quote), Category (News or Guide), Published on, Reading time, Featured, Author, SEO title and
+      description, Credits, plus Save draft and Publish, and choosing Guide adds a required Video
+      field.
+    source: browser:/posts/new as admin
+  - id: admin-post-errors
+    topic: forms
+    fact: For role "admin", Save draft with an empty Title, or with category Guide and no Video, shows
+      'Required' under the field and the message 'Some fields need fixing.', and nothing is saved.
+    source: browser:/posts/new as admin
+  - id: admin-author-errors
+    topic: forms
+    fact: For role "admin", the author form rejects a bad email with 'Must be an email address', a bad
+      website with 'Must be a URL starting with http:// or https://', and an email already used with
+      'Another entry already has this value'.
+    source: browser:/authors/new as admin
+  - id: admin-autosave
+    topic: other
+    fact: For role "admin", a change to a saved draft's title is kept after a few seconds without
+      pressing Save, but the page heading shows the new title only after a reload, and saved entries
+      also offer History, Activity, comments, scheduling and releases (posts also Preview and Live
+      preview).
+    source: browser:/posts as admin
+  - id: admin-unsaved-warning
+    topic: forms
+    fact: For role "admin", leaving an unsaved new entry by an in-app link opens 'Unsaved changes' with
+      Keep editing, Leave without saving and Save draft, and after 'Leave without saving' from New
+      Author the browser tab title still read 'New Author' on the /authors list.
+    source: browser:/authors/new as admin
+  - id: admin-trash
+    topic: data
+    fact: For role "admin", deleting an entry asks to confirm and moves it to /trash for 30 days, where
+      Restore brings it back as a draft, 'Delete forever' asks again, and 'Empty the trash' removes
+      everything.
+    source: browser:/trash as admin
+  - id: admin-used-entry-delete
+    topic: data
+    fact: For role "admin", deleting an author that a post points to warns 'This entry is used
+      elsewhere' with the number of entries and a 'Delete anyway' button, and the author's editor
+      lists the post under 'Used in'.
+    source: browser:/authors as admin
+  - id: admin-search
+    topic: data
+    fact: For role "admin", the Posts search filters by title (?q=) and shows 'Nothing matches "…".'
+      when there is no result.
+    source: browser:/posts as admin
+  - id: admin-redirects
+    topic: forms
+    fact: "For role \"admin\", the redirect form (From, To, Kind 301 or 302) rejects a From without a
+      leading slash with 'from: Must be a path such as /old-page', and the trash icon on a row
+      deletes it at once with no confirmation."
+    source: browser:/redirects as admin
+  - id: admin-releases
+    topic: forms
+    fact: For role "admin", 'New release' with a name opens the release page with Publish now (disabled
+      while empty), a schedule time and 'Delete release', which deletes an empty release without
+      asking.
+    source: browser:/releases as admin
+  - id: admin-users-page
+    topic: roles
+    fact: Role "admin" sees an invite form (Email; Role Admin, Editor or Author), a 'Require two-factor
+      login for everyone' checkbox, open invite links, and on its own row a role selector, Reset
+      password and a delete icon (none of them pressed, so the last-admin refusal is unverified).
+    source: browser:/users as admin
+  - id: admin-visitors
+    topic: data
+    fact: For role "admin", /visitors lists all 500 visitors on one long page with Disable and Delete on
+      each, and 'Search by email' narrows it (?search=).
+    source: browser:/visitors as admin
+  - id: admin-integration-forms
+    topic: forms
+    fact: For role "admin", /webhooks has Name, URL and six event checkboxes ('Entry published'
+      preselected) and /keys has Name, Access, collection checkboxes and an environment-status
+      checkbox; neither was submitted.
+    source: browser:/webhooks as admin
+  - id: admin-audit-backups
+    topic: other
+    fact: For role "admin", the audit log lists changes and logins with Action and Who filters, but
+      redirect changes appear as raw requests such as 'POST /api/redirects' instead of a named
+      action; /backups offers 'Back up now'.
+    source: browser:/audit as admin

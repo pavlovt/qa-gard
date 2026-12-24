@@ -1,0 +1,27 @@
+id: admin-hindi-thai-slug
+title: Hindi and Thai titles keep their vowel signs in the slug
+goal: The admin saves posts with Hindi and Thai titles and gets readable slugs made from them.
+role: admin
+steps:
+  - id: new-hindi
+    do: Open Posts and start a new post
+  - id: save-hindi
+    do: Type "हिन्दी" as the Title, leave Slug empty and press Save draft
+  - id: new-thai
+    do: Go back to Posts and start another new post
+  - id: save-thai
+    do: Type "ภาษาที่ดี" as the Title, leave Slug empty and press Save draft
+  - id: read-thai
+    do: Reload the page of the saved Thai post and read its Slug field
+  - id: read-hindi
+    do: Open the post "हिन्दी" from the Posts list and read its Slug field
+checks:
+  - id: thai-slug
+    expect: The Slug of the Thai post is exactly "ภาษาที่ดี", with every vowel sign and tone mark of the
+      title
+    source: file:packages/schema/src/index.test.ts
+  - id: hindi-slug
+    expect: The Slug of the Hindi post is exactly "हिन्दी", with its vowel signs, and not "हनद"
+    source: file:packages/schema/src/index.test.ts
+why: Slug making changed in this file. Without their marks, Hindi and Thai words are misspelled in
+  the public address of the post, and a saved slug never corrects itself.

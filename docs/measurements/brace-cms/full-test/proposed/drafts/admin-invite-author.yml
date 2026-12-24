@@ -1,0 +1,34 @@
+id: admin-invite-author
+title: Invite an author who cannot publish
+goal: The admin invites a colleague as an author, and the colleague joins with only an author's rights.
+role: admin
+steps:
+  - id: invite
+    do: Open Users, type "new.author@example.com" as the Email of the invite form and choose the role
+      "Author"
+  - id: create-link
+    do: Press "Create invite link" and copy the link shown
+  - id: open-link
+    do: Open the invite link in the same browser
+  - id: join
+    do: Type a made-up password of 12 characters in "New password" and press "Create account"
+  - id: write
+    do: Open Posts, choose "New Post", type "First post by the new author" as the Title and press "Save
+      draft"
+  - id: reopen-link
+    do: Look at the saved post and the sidebar, then open the same invite link again
+checks:
+  - id: draft-saved
+    expect: The new author's post "First post by the new author" was saved as a draft
+    source: file:docs/guide/access.md
+  - id: no-publish
+    expect: The saved post showed the new author no "Publish" button
+    source: file:apps/admin/e2e/auth.spec.ts
+  - id: no-users-link
+    expect: The new author's sidebar had no "Users" or "API keys" link
+    source: file:docs/guide/access.md
+  - id: link-once
+    expect: Opening the invite link a second time shows "This link doesn’t work"
+    source: file:apps/admin/e2e/auth.spec.ts
+why: Invites are how colleagues are added; a failure locks them out or gives them rights they must
+  not have.

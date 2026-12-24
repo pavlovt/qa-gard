@@ -1,0 +1,15 @@
+id: bad-reset-link
+title: An invalid reset link cannot set a password
+goal: A visitor with a made-up reset link is told it does not work and can get back to login.
+steps:
+  - id: open
+    do: Open /reset?token=not-a-real-token
+  - id: password
+    do: Type "long-enough-dummy-1" into New password
+  - id: submit
+    do: Press Set password
+  - id: back
+    do: Click the Log in link
+checks:
+  - id: login-shown
+    expect: The login page with Email and Password fields is shown

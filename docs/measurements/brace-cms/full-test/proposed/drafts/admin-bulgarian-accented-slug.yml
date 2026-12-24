@@ -1,0 +1,26 @@
+id: admin-bulgarian-accented-slug
+title: Bulgarian and accented titles become plain Latin slugs
+goal: The admin saves posts with Bulgarian and accented titles and gets slugs in plain Latin letters.
+role: admin
+steps:
+  - id: new-bulgarian
+    do: Open Posts and start a new post
+  - id: save-bulgarian
+    do: Type "Здравей, свят — щастие" as the Title, leave Slug empty and press Save draft
+  - id: new-accented
+    do: Go back to Posts and start another new post
+  - id: save-accented
+    do: Type "Café crème" as the Title, leave Slug empty and press Save draft
+  - id: read-accented
+    do: Reload the page of the saved post "Café crème" and read its Slug field
+  - id: read-bulgarian
+    do: Open the post "Здравей, свят — щастие" from the Posts list and read its Slug field
+checks:
+  - id: accented-slug
+    expect: The Slug of the post "Café crème" is "cafe-creme"
+    source: file:packages/schema/src/index.test.ts
+  - id: bulgarian-slug
+    expect: The Slug of the Bulgarian post is "zdravey-svyat-shtastie"
+    source: file:packages/schema/src/index.test.ts
+why: The same slug code must still drop accents and write Bulgarian in Latin letters; if it fails,
+  posts get wrong public addresses that stay after the title is corrected.

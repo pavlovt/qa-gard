@@ -1,0 +1,15 @@
+id: switch-language
+title: Switch the login page language
+goal: A visitor reads the login page in another language and switches back to English.
+steps:
+  - id: open
+    do: Open /login
+  - id: arabic
+    do: Click "العربية"
+  - id: bulgarian
+    do: Click "Български"
+  - id: english
+    do: Click "English"
+checks:
+  - id: english-shown
+    expect: The page shows the heading 'Log in' and the labels 'Email' and 'Password' in English

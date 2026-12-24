@@ -1,0 +1,294 @@
+# Break attempts on the flow 'admin-create-guide-draft'. Each variant passes when the app holds up.
+# Generated once, then yours: edit, delete, add.
+flow: admin-create-guide-draft
+variants:
+  - id: double-click-save-guide
+    title: Double-click Save draft on a new guide
+    strategy: sequence-double-submit
+    step: save
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide twice 11' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-11' in Video.
+      - id: save
+        do: Double-click 'Save draft'.
+      - id: list
+        do: Open /posts and search for 'QA guide twice 11'.
+    checks:
+      - id: one
+        expect: The list shows exactly one post titled 'QA guide twice 11', with status Draft
+  - id: back-after-save-resubmit
+    title: Go back after saving and save again
+    strategy: sequence-back
+    step: save
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide back 12' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-12' in Video.
+      - id: save
+        do: Press 'Save draft'.
+      - id: back
+        do: Press the browser's Back button.
+      - id: resave
+        do: If the new post form is shown with a 'Save draft' button, press 'Save draft'; if it is empty,
+          first type 'QA guide back 12' in Title, choose 'Guide' in Category and type
+          'https://example.com/qa-video-12' in Video.
+        mayRefuse: true
+      - id: list
+        do: Open /posts and search for 'QA guide back 12'.
+    checks:
+      - id: no-same-slug
+        expect: No two posts titled 'QA guide back 12' have the same slug
+      - id: kept
+        expect: At least one post titled 'QA guide back 12' is listed with category Guide and status Draft
+  - id: save-after-session-ended
+    title: Save the guide after the session has ended
+    strategy: state-expired-session
+    step: save
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide expired 13' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-13' in Video.
+      - id: logout
+        do: Clear the browser's cookies without leaving the page.
+      - id: save
+        do: Press 'Save draft'.
+        mayRefuse: true
+    checks:
+      - id: refused
+        expect: The page shows the login form or says the user must log in, and does not show the post as
+          saved
+  - id: save-request-fails
+    title: The save request fails
+    strategy: environment-failed-request
+    step: save
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide failed 14' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-14' in Video.
+      - id: save
+        do: Press 'Save draft'.
+        mayRefuse: true
+    checks:
+      - id: told
+        expect: The page shows an error saying the post could not be saved, and does not claim it was saved
+      - id: kept
+        expect: The Title field still holds 'QA guide failed 14'
+    faults:
+      - kind: fail
+        url: /posts/new
+        from: save
+  - id: save-offline
+    title: Save the guide with the network gone
+    strategy: environment-offline
+    step: save
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide offline 15' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-15' in Video.
+      - id: save
+        do: Press 'Save draft'.
+        mayRefuse: true
+    checks:
+      - id: told
+        expect: The page shows that saving failed, and does not claim the post was saved
+      - id: kept
+        expect: The Title field still holds 'QA guide offline 15'
+    faults:
+      - kind: offline
+        from: save
+  - id: save-again-without-video
+    title: Press Save draft twice and never add the video
+    strategy: sequence-skip
+    step: video
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide novideo 16' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: save-missing
+        do: Press 'Save draft'.
+        mayRefuse: true
+      - id: save
+        do: Press 'Save draft' again.
+        mayRefuse: true
+      - id: list
+        do: Open /posts and search for 'QA guide novideo 16'; if asked about unsaved changes, press 'Leave
+          without saving'.
+    checks:
+      - id: not-saved
+        expect: No post titled 'QA guide novideo 16' is listed
+  - id: spaces-only-title
+    title: Save a guide whose title is only spaces
+    strategy: input-empty
+    step: title
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type '     ' (five spaces) in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-17' in Video.
+      - id: save
+        do: Press 'Save draft'.
+        mayRefuse: true
+    checks:
+      - id: required
+        expect: An error such as 'Required' is shown for Title, and the page is still the new post form
+  - id: video-not-a-url
+    title: Put plain words in the Video field
+    strategy: input-wrong-type
+    step: video
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide badvideo 18' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'not a video address 18' in Video.
+      - id: save
+        do: Press 'Save draft'.
+        mayRefuse: true
+    checks:
+      - id: rejected
+        expect: An error under Video says the value is not a valid address, and the post is not saved
+  - id: markup-in-title
+    title: Markup and quotes in the guide title
+    strategy: input-script
+    step: title
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA19 <b>bold</b> "quote" O'Brien' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-19' in Video.
+      - id: save
+        do: Press 'Save draft'.
+      - id: list
+        do: Open /posts and search for 'QA19'.
+    checks:
+      - id: as-text
+        expect: The list shows the title literally as 'QA19 <b>bold</b> "quote" O'Brien', with the tags
+          visible and nothing in bold because of them
+  - id: overlong-title
+    title: Save a guide with a title over 200 characters
+    strategy: input-too-long
+    step: title
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA long 20 abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij
+          abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij
+          abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij'
+          in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-20' in Video.
+      - id: save
+        do: Press 'Save draft'.
+        mayRefuse: true
+      - id: list
+        do: Open /posts and search for 'QA long 20'; if asked about unsaved changes, press 'Leave without
+          saving'.
+    checks:
+      - id: limit
+        expect: No listed post starting 'QA long 20' has a title longer than 200 characters
+  - id: reload-after-save
+    title: Reload right after saving the guide
+    strategy: sequence-refresh
+    step: save
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide reload 21' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-21' in Video.
+      - id: save
+        do: Press 'Save draft'.
+      - id: reload
+        do: Reload the page.
+      - id: list
+        do: Open /posts and search for 'QA guide reload 21'.
+    checks:
+      - id: one
+        expect: The list shows exactly one 'QA guide reload 21', with category Guide and status Draft
+  - id: slow-save-press-twice
+    title: Press Save draft again while a slow save is running
+    strategy: environment-slow
+    step: save
+    steps:
+      - id: open
+        do: Open /posts/new.
+      - id: title
+        do: Type 'QA guide slow 22' in Title.
+      - id: category
+        do: Choose 'Guide' in Category.
+      - id: video
+        do: Type 'https://example.com/qa-video-22' in Video.
+      - id: save
+        do: Press 'Save draft'.
+      - id: again
+        do: Without waiting, press 'Save draft' once more.
+        mayRefuse: true
+      - id: list
+        do: Wait for the save to finish, then open /posts and search for 'QA guide slow 22'.
+    checks:
+      - id: one
+        expect: The list shows exactly one post titled 'QA guide slow 22'
+    faults:
+      - kind: slow
+        ms: 3000
+        from: save
+skipped:
+  - strategy: role-wrong
+    step: save
+    why: Editors and authors may both create entries, and there is only an admin test account.
+  - strategy: state-other-tab
+    step: save
+    why: The post does not exist yet, and with one tab nothing can be changed elsewhere while the
+      unsaved form stays open.
+  - strategy: state-missing-need
+    step: save
+    why: The flow needs no existing record to save a new post.
+  - strategy: input-empty
+    step: open
+    why: Opening the page has no field.

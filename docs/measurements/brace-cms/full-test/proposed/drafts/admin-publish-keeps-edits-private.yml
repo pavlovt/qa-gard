@@ -1,0 +1,29 @@
+id: admin-publish-keeps-edits-private
+title: Publish a post, then edit it without changing the website
+goal: The admin publishes a post and prepares a later change that the public must not see yet.
+role: admin
+steps:
+  - id: write
+    do: Open Posts, choose "New Post" and type "Harbour opening times" as the Title
+  - id: save
+    do: Press "Save draft"
+  - id: publish
+    do: Press "Publish" and wait for the message "Published"
+  - id: edit
+    do: Change the Title to "Harbour winter plans" and press "Save draft"
+  - id: list
+    do: Open the Posts list and look at the status of "Harbour winter plans"
+  - id: public
+    do: Open the public address "/api/posts" in the browser
+checks:
+  - id: public-old-title
+    expect: The public list at /api/posts contains a post titled "Harbour opening times"
+    source: file:docs/guide/publishing.md
+  - id: edit-not-public
+    expect: The title "Harbour winter plans" does not appear at /api/posts
+    source: file:docs/guide/publishing.md
+  - id: status-changed
+    expect: In the Posts list, "Harbour winter plans" has the status "Changed"
+    source: file:docs/guide/publishing.md
+why: "Publishing is the core of the app: if it fails the website gets no content, and if drafts
+  leak, unfinished text goes public."

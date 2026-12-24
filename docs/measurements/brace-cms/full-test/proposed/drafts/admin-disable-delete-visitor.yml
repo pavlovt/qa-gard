@@ -1,0 +1,28 @@
+id: admin-disable-delete-visitor
+title: Disable one visitor and delete another
+goal: The admin blocks one visitor account and deletes another after a privacy request.
+role: admin
+steps:
+  - id: find-first
+    do: Open Visitors, type "customer-498@example.com" in "Search by email" and press "Search"
+  - id: disable
+    do: Press "Disable" in the row of "customer-498@example.com"
+  - id: find-second
+    do: Search for "customer-499@example.com"
+  - id: delete
+    do: Press "Delete" in its row and confirm with "Delete" in the question "Are you sure?"
+  - id: search-deleted
+    do: Search for "customer-499@example.com" again
+  - id: search-disabled
+    do: Search for "customer-498@example.com" again
+checks:
+  - id: deleted
+    expect: After the deletion, searching for "customer-499@example.com" shows "No visitors."
+    source: file:apps/admin/e2e/visitors.spec.ts
+  - id: disabled
+    expect: The row of "customer-498@example.com" is still listed and says "Disabled"
+    source: file:apps/admin/e2e/visitors.spec.ts
+needs:
+  - visitor accounts customer-498@example.com and customer-499@example.com
+why: A privacy request must really remove the account, and a blocked visitor must stay blocked
+  without others being touched.

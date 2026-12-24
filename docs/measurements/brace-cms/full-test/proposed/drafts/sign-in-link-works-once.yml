@@ -1,0 +1,30 @@
+id: sign-in-link-works-once
+title: Log in with an emailed link, once
+goal: Someone with an account logs in with a link from their email instead of a password.
+steps:
+  - id: ask
+    do: On the login page, type the test admin's email address in "Your email" and press "Email me a
+      sign-in link"
+  - id: open
+    do: Open the link from the newest email in the test inbox
+  - id: login
+    do: Press "Log in" on the page that opens
+  - id: logout
+    do: Look at the page you land on, then press "Log out"
+  - id: again
+    do: Open the same link from the email again and press "Log in"
+checks:
+  - id: logged-in
+    expect: The first use of the link led to the dashboard with the heading "Content"
+    source: file:apps/admin/e2e/auth.spec.ts
+  - id: logged-out
+    expect: Pressing "Log out" led to the login page
+    source: file:apps/admin/e2e/auth.spec.ts
+  - id: used-up
+    expect: The second use of the link shows "This link doesn’t work"
+    source: file:apps/admin/e2e/auth.spec.ts
+needs:
+  - the email address of the test admin account
+  - a test inbox that receives the app's mail
+why: If the link fails, people without their password are locked out; if it works twice, an old
+  email opens the admin.

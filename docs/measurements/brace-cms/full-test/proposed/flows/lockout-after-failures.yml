@@ -1,0 +1,23 @@
+id: lockout-after-failures
+title: Repeated failed logins lock the email
+goal: Someone guessing passwords is stopped after five failures.
+steps:
+  - id: open
+    do: Open /login
+  - id: email
+    do: Type "lockout@example.test" into Email
+  - id: try-1
+    do: Type "wrong-password-1" into Password and press Log in
+  - id: try-2
+    do: Replace the password with "wrong-password-2" and press Log in
+  - id: try-3
+    do: Replace the password with "wrong-password-3" and press Log in
+  - id: try-4
+    do: Replace the password with "wrong-password-4" and press Log in
+  - id: try-5
+    do: Replace the password with "wrong-password-5" and press Log in
+  - id: try-6
+    do: Replace the password with "wrong-password-6" and press Log in
+checks:
+  - id: locked
+    expect: The message 'Too many failed attempts. Try again in 15 minutes.' is shown

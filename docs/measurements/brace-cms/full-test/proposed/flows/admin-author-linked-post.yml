@@ -1,0 +1,28 @@
+id: admin-author-linked-post
+title: Credit a post to a new author
+goal: The admin creates an author, links a post to them and is warned before deleting an author in use.
+role: admin
+steps:
+  - id: author
+    do: Open /authors/new, type 'QA Linked Author' in Name and 'qa-linked@example.test' in Email, and
+      press 'Save draft'.
+  - id: post
+    do: Open /posts/new, type 'QA linked post' in Title, choose 'QA Linked Author' in Author and press
+      'Save draft'.
+  - id: used
+    do: Open the author 'QA Linked Author' and look at 'Used in'.
+  - id: warn
+    do: Open /authors, press the delete icon on 'QA Linked Author', read the dialog and press 'Cancel'.
+  - id: clean-post
+    do: Delete 'QA linked post' from /posts and confirm.
+  - id: clean-author
+    do: Delete 'QA Linked Author' from /authors and confirm.
+  - id: clean-trash
+    do: In /trash press 'Delete forever' on those two entries only, confirming each.
+checks:
+  - id: no-author
+    expect: The Authors list does not show 'QA Linked Author'.
+  - id: no-post
+    expect: The Posts list does not show 'QA linked post'.
+  - id: trash-clean
+    expect: The trash lists neither of them.

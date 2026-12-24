@@ -1,0 +1,13 @@
+id: reset-link-unknown-email
+title: Reset request does not reveal accounts
+goal: A visitor asks for a password reset link without learning whether the address has an account.
+steps:
+  - id: open
+    do: Open /login
+  - id: email
+    do: Type "nobody@example.test" into Your email
+  - id: submit
+    do: Press Email me a reset link
+checks:
+  - id: neutral
+    expect: The message 'If that email has an account, a link is on its way. It works once.' is shown

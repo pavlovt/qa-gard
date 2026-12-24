@@ -1,0 +1,20 @@
+id: admin-trash-and-restore
+title: Delete, restore and remove a post for good
+goal: The admin recovers a deleted post from the trash and then removes it permanently.
+role: admin
+steps:
+  - id: new
+    do: Open /posts/new, type 'QA trash post' in Title and press 'Save draft'.
+  - id: delete
+    do: Open /posts, search for 'QA trash post', press the delete icon on its row and confirm 'Delete'.
+  - id: restore
+    do: Open /trash and press 'Restore' on 'QA trash post'.
+  - id: delete-again
+    do: Open /posts, search for 'QA trash post', check it is a Draft, delete it again and confirm.
+  - id: forever
+    do: Open /trash, press 'Delete forever' on 'QA trash post' only and confirm.
+checks:
+  - id: gone-trash
+    expect: The trash does not list 'QA trash post'.
+  - id: gone-list
+    expect: Searching Posts for 'QA trash post' shows that nothing matches.

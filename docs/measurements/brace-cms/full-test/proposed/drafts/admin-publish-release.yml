@@ -1,0 +1,30 @@
+id: admin-publish-release
+title: Publish two posts together in a release
+goal: The admin groups two drafts in a release so that they go live at the same moment.
+role: admin
+steps:
+  - id: release
+    do: Open Releases, type "Winter season" as the Release name and press "New release"
+  - id: first-post
+    do: Open Posts, choose "New Post", type "Winter menu" as the Title and press "Save draft"
+  - id: add-first
+    do: In that post, choose the action "Publish" and the release "Winter season", then press "Add to
+      release"
+  - id: second-post
+    do: Create another post with the Title "Winter events" and press "Save draft"
+  - id: add-second
+    do: Add "Winter events" to the release "Winter season" with the action "Publish"
+  - id: publish
+    do: Open the release "Winter season", press "Publish now" and confirm with "Publish"
+  - id: releases
+    do: Open Releases and find "Winter season"
+  - id: public
+    do: Open "/api/posts" in the browser
+checks:
+  - id: both-public
+    expect: The public list at /api/posts contains both "Winter menu" and "Winter events"
+    source: file:docs/guide/publishing.md
+  - id: release-done
+    expect: On the Releases page, "Winter season" is listed under "Published" with "2 entries"
+    source: file:apps/admin/e2e/releases.spec.ts
+why: If a release publishes only part of its entries, the website shows a half-finished section.

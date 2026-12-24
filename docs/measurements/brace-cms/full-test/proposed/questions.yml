@@ -1,0 +1,46 @@
+# What the scan could not find out. Answer in the dashboard, or add `answer:` here.
+questions:
+  - id: target-environment
+    topic: start
+    question: "Which setup should be tested: the root dev servers, the built package on one port, or the
+      store example?"
+    why: They differ in address, content model and enabled features, so the test plan depends on the
+      choice.
+    answer: The built package on one port, http://127.0.0.1:4610, started by the start command in
+      config.yml with a fresh test database every time.
+  - id: port-4610-setup
+    topic: start
+    question: What is expected to run on ports 4610 (public url) and 4612 (SMTP) that cms.config.ts names?
+    why: Reset and sign-in emails can't be received or followed on the documented dev ports without it.
+    answer: 4610 is the app under test. 4612 is free for the test inbox of qa-gard.
+  - id: shared-test-accounts
+    topic: login
+    question: Is there an existing database or environment with admin, editor and author accounts for
+      manual testing, and who hands out access?
+    why: Outside the e2e run no ready accounts were found, so a tester must otherwise create the first
+      admin and invite the rest.
+    answer: qa-gard has a test account for the admin role of the fresh test database. There is no editor
+      or author account.
+  - id: oauth-test-credentials
+    topic: login
+    question: Are there test applications for the OAuth providers, and which providers must be verified
+      for real?
+    why: The e2e tests stop the browser before it reaches GitHub, so a complete provider sign-in is not
+      covered there.
+  - id: stripe-test-account
+    topic: other
+    question: Is there a Stripe test account with a webhook endpoint for testing checkout, refunds and
+      cancellations?
+    why: The e2e tests never call Stripe, so real payment flows need test keys and a reachable webhook.
+  - id: browser-support
+    topic: tests
+    question: Which browsers and devices must the admin support?
+    why: The Playwright projects use only desktop Chrome settings, so other browsers would need separate
+      testing.
+  - id: password-reset-account
+    topic: login
+    question: "Which account may a flow use to complete a real password reset by email: can a second,
+      throwaway user be added to the fresh test database?"
+    why: Existing flows only cover a bad link and an unknown address. Resetting the only admin's
+      password would end its sessions and break the other flows, so the successful reset is not
+      covered yet.

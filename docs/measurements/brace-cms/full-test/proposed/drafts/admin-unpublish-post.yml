@@ -1,0 +1,26 @@
+id: admin-unpublish-post
+title: Take a published post off the website
+goal: The admin withdraws a post that should no longer be public, without losing its text.
+role: admin
+steps:
+  - id: write
+    do: Open Posts, choose "New Post", type "Summer sale ends Sunday" as the Title and press "Save
+      draft"
+  - id: publish
+    do: Press "Publish" and wait for the message "Published"
+  - id: see-public
+    do: Open "/api/posts" and see that "Summer sale ends Sunday" is listed
+  - id: unpublish
+    do: Go back to the post in the admin and press "Unpublish"
+  - id: list
+    do: Open the Posts list and find "Summer sale ends Sunday"
+  - id: public-again
+    do: Open "/api/posts" again and reload it
+checks:
+  - id: gone-from-public
+    expect: After unpublishing, "Summer sale ends Sunday" is not in the public list at /api/posts
+    source: file:docs/guide/publishing.md
+  - id: kept-as-draft
+    expect: The Posts list in the admin still shows "Summer sale ends Sunday", with the status "Draft"
+    source: file:docs/guide/publishing.md
+why: If unpublishing fails, wrong or outdated content stays public while the admin believes it is gone.

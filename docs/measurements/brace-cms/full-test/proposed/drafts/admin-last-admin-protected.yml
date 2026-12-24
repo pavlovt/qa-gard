@@ -1,0 +1,23 @@
+id: admin-last-admin-protected
+title: The last admin cannot give up the role
+goal: The only admin tries to change their own role and is stopped before losing access.
+role: admin
+steps:
+  - id: open
+    do: Open Users and find your own row, marked "(you)"
+  - id: change
+    do: Choose "Editor" in the role selector of that row
+  - id: read
+    do: Read the message that appears
+  - id: reload
+    do: Reload the Users page
+checks:
+  - id: refused
+    expect: The message "There must be at least one admin." appeared after choosing Editor
+    source: file:apps/admin/e2e/users.spec.ts
+  - id: still-admin
+    expect: After the reload, the row marked "(you)" still has the role "Admin"
+    source: file:docs/guide/access.md
+needs:
+  - exactly one user with the Admin role
+why: Without this protection one wrong click leaves nobody able to manage users, keys or backups.

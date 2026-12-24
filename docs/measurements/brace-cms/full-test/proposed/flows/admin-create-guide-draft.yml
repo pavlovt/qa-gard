@@ -1,0 +1,24 @@
+id: admin-create-guide-draft
+title: Save a guide post as a draft
+goal: The admin writes a guide, is told about the missing video, adds it and saves the draft.
+role: admin
+steps:
+  - id: open
+    do: Open /posts/new.
+  - id: title
+    do: Type 'QA guide draft' in Title.
+  - id: category
+    do: Choose 'Guide' in Category.
+  - id: save-missing
+    do: Press 'Save draft' and see 'Required' under Video.
+  - id: video
+    do: Type 'https://example.com/qa-video' in Video.
+  - id: save
+    do: Press 'Save draft'.
+  - id: list
+    do: Open /posts and search for 'QA guide draft'.
+checks:
+  - id: listed
+    expect: The list shows 'QA guide draft' with category Guide and status Draft.
+  - id: slug
+    expect: Its slug is 'qa-guide-draft'.

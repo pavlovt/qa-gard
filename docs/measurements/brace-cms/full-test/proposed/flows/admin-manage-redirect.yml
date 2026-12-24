@@ -1,0 +1,18 @@
+id: admin-manage-redirect
+title: Add and remove a redirect
+goal: The admin adds a redirect, correcting a wrong path, and then removes it.
+role: admin
+steps:
+  - id: open
+    do: Open /redirects.
+  - id: wrong
+    do: Type 'qa-old' in From and '/qa-new' in To, press 'Add redirect' and see the error about From.
+  - id: fix
+    do: Replace From with '/qa-old' and press 'Add redirect'.
+  - id: see
+    do: Check the table shows '/qa-old' to '/qa-new' with kind 301.
+  - id: remove
+    do: Press the delete icon on the '/qa-old' row.
+checks:
+  - id: removed
+    expect: The table has no row for '/qa-old'.

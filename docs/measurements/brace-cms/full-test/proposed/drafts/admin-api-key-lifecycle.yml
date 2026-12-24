@@ -1,0 +1,28 @@
+id: admin-api-key-lifecycle
+title: Create a read-only API key and revoke it
+goal: The admin makes a key for a website, limited to one collection, and later revokes it.
+role: admin
+steps:
+  - id: fill
+    do: Open API keys, type "Partner website" as the Name, leave Access on "Read only" and check the
+      collection "Authors"
+  - id: create
+    do: Press "Create key" and look at the message and the new row
+  - id: reload
+    do: Reload the page and look for the key's value
+  - id: revoke
+    do: Press the revoke button in the "Partner website" row
+  - id: confirm
+    do: Press "Revoke" in the question "Revoke this key?"
+checks:
+  - id: limited
+    expect: Before it was revoked, the "Partner website" row showed "Read only" and "Authors"
+    source: file:apps/admin/e2e/integrations.spec.ts
+  - id: shown-once
+    expect: After the reload, the full key was no longer shown anywhere on the page
+    source: file:docs/guide/access.md
+  - id: gone
+    expect: After revoking, "Partner website" is no longer in the list of keys
+    source: file:apps/admin/e2e/integrations.spec.ts
+why: Keys open the content to other programs; one that is too broad, shown again or impossible to
+  revoke is a security hole.

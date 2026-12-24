@@ -1,0 +1,28 @@
+id: admin-restore-earlier-version
+title: Restore an earlier version of a post
+goal: The admin undoes an unwanted change to a published post by restoring the older version from
+  its history.
+role: admin
+steps:
+  - id: write
+    do: Open Posts, choose "New Post", type "Ferry timetable" as the Title and press "Save draft"
+  - id: change
+    do: Change the Title to "Ferry timetable overwritten" and press "Save draft"
+  - id: publish
+    do: Press "Publish" and wait for the message "Published"
+  - id: history
+    do: Press "History" and pick the oldest version, at the bottom of the list
+  - id: restore
+    do: Press "Restore this version"
+  - id: reload
+    do: Reload the post and read its Title
+  - id: public
+    do: Open "/api/posts" in the browser
+checks:
+  - id: title-back
+    expect: After the reload, the Title field of the post is "Ferry timetable"
+    source: file:docs/guide/publishing.md
+  - id: not-published
+    expect: The public list at /api/posts still shows the post as "Ferry timetable overwritten"
+    source: file:docs/guide/publishing.md
+why: History is the only way back from an overwritten text; if restoring fails, the work is lost.

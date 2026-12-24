@@ -1,0 +1,102 @@
+goals:
+  - id: publish-content
+    goal: Publish a post to the website and keep later edits private until they are published
+    role: admin
+    flows:
+      - admin-publish-keeps-edits-private
+  - id: take-content-down
+    goal: Take a published post off the website
+    role: admin
+    flows:
+      - admin-unpublish-post
+  - id: invite-colleague
+    goal: Give a colleague an account with limited rights
+    role: admin
+    flows:
+      - admin-invite-author
+  - id: keep-admin-access
+    goal: Never lose the last admin account
+    role: admin
+    flows:
+      - admin-last-admin-protected
+  - id: connect-website
+    goal: Give a website access to content with an API key, and take it away
+    role: admin
+    flows:
+      - admin-api-key-lifecycle
+  - id: sign-in-by-email
+    goal: Log in with a link sent by email
+    flows:
+      - sign-in-link-works-once
+  - id: reset-password
+    goal: Set a new password after forgetting it
+    flows:
+      - bad-reset-link
+      - reset-link-unknown-email
+  - id: keep-strangers-out
+    goal: Keep people without the right password out of the admin
+    flows:
+      - wrong-password-refused
+      - lockout-after-failures
+  - id: recover-earlier-version
+    goal: Bring back an earlier version of a post
+    role: admin
+    flows:
+      - admin-restore-earlier-version
+  - id: back-up-content
+    goal: Make a backup of all content
+    role: admin
+    flows:
+      - admin-back-up-now
+  - id: release-together
+    goal: Publish several entries together
+    role: admin
+    flows:
+      - admin-publish-release
+  - id: manage-visitors
+    goal: Block a visitor account or delete it on request
+    role: admin
+    flows:
+      - admin-disable-delete-visitor
+  - id: write-content
+    goal: Write posts and credit their authors
+    role: admin
+    flows:
+      - admin-create-guide-draft
+      - admin-author-linked-post
+      - admin-bulgarian-accented-slug
+      - admin-hindi-thai-slug
+  - id: recover-deleted
+    goal: Recover a deleted entry or remove it for good
+    role: admin
+    flows:
+      - admin-trash-and-restore
+  - id: redirect-old-addresses
+    goal: Send old addresses to new pages
+    role: admin
+    flows:
+      - admin-manage-redirect
+  - id: schedule-content
+    goal: Have a post published or unpublished at a set time
+    role: admin
+    flows: []
+  - id: site-settings
+    goal: Change the name and tagline of the site
+    role: admin
+    flows: []
+  - id: manage-media
+    goal: Upload images and use them in posts
+    role: admin
+    flows: []
+  - id: notify-services
+    goal: Tell other services about content changes with webhooks
+    role: admin
+    flows: []
+  - id: two-factor
+    goal: Protect an account with two-factor login
+    role: admin
+    flows: []
+  - id: use-own-language
+    goal: Use the admin in one's own language
+    flows:
+      - switch-language
