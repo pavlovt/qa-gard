@@ -50,8 +50,10 @@ export const strategyBriefs: Record<StrategyId, string> = {
 	'sequence-deep-link': 'Open the address of a later step directly, without doing this step.',
 	'state-missing-need': 'Do the step when something it needs does not exist: an empty cart, a deleted record.',
 	'state-stale': 'Do the step on a page that was loaded before the data changed.',
-	'state-other-tab': 'Change the same thing elsewhere first, then do the step on the old page.',
-	'state-expired-session': 'Do the step after the session has ended: log out or clear the cookies first.',
+	'state-other-tab':
+		'Open a second tab, change the same thing there first, then go back to the first tab and do the step on the page as it was loaded.',
+	'state-expired-session':
+		'Do the step after the session has ended while the page was open (use a fault of kind "signed-out", from this step).',
 	'role-visitor': 'Do the step as a visitor who is not logged in.',
 	'role-wrong': 'Do the step as a user whose role should not be allowed to.',
 	'environment-slow': 'Do the step on a slow network (use a fault of kind "slow").',
@@ -72,6 +74,8 @@ export const Fault = z.discriminatedUnion('kind', [
 		from: Id.optional(),
 	}),
 	z.object({ kind: z.literal('offline'), from: Id.optional() }),
+	/** The session ends: the browser loses its cookies, and the page stays as it is. */
+	z.object({ kind: z.literal('signed-out'), from: Id.optional() }),
 ]);
 export type Fault = z.infer<typeof Fault>;
 

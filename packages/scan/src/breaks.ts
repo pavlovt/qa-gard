@@ -55,6 +55,8 @@ How a variant is written:
 - The variant passes when the app held up. The flow's "never" rules and the generic checks (no 5xx answer, no uncaught error, no blank page, no endless spinner) are judged as well, so do not repeat them as checks.
 - Set "mayRefuse": true on a step the app may be right to refuse (submitting an empty form, opening a page without the right to). If the app refuses it, the steps after it are left out and the checks decide.
 - For the environment strategies add a fault: {"kind":"slow","ms":3000}, {"kind":"fail","url":"/part/of/the/address"} or {"kind":"offline"}, each with "from": the id of the step it starts at. Faults end before the checks.
+- For state-expired-session add the fault {"kind":"signed-out","from":"<the step>"}: the browser loses its cookies just before that step, and the page stays as it was. Write the step as the flow has it, with "mayRefuse": true, and no step that logs out.
+- For state-other-tab write the steps out: open a second tab, make the change there, go back to the first tab, do the step. The browser has tabs.
 - "role" is the kind of user the variant runs as, when it differs from the flow's.
 - Never attack with real personal data, and never write a step that sends something to a real person or pays real money.
 - Ids are lower-case letters, digits and hyphens. A variant's id says what it does: "add-empty-item".${language === 'en' ? '' : `\n- Write titles, steps, checks and reasons in the language with the tag "${language}".`}
@@ -93,7 +95,7 @@ const tools: Anthropic.Tool[] = [
 					items: {
 						type: 'object',
 						properties: {
-							kind: { type: 'string', enum: ['slow', 'fail', 'offline'] },
+							kind: { type: 'string', enum: ['slow', 'fail', 'offline', 'signed-out'] },
 							ms: { type: 'integer' },
 							url: { type: 'string' },
 							from: { type: 'string' },

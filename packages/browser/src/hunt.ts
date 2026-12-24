@@ -147,7 +147,7 @@ export async function huntFlow(options: HuntOptions, task: TaskContext): Promise
 	try {
 		const context = await chromiumBrowser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
 		const browser = await PlaywrightBrowser.create(context, { allowedHosts: [new URL(options.baseUrl).host] });
-		const environment = await Environment.create(context, browser.page);
+		const environment = await Environment.create(context, () => browser.page);
 		await browser.page.goto(options.baseUrl, { waitUntil: 'domcontentloaded' }).catch((error) => {
 			throw new CodedError('app_unreachable', {
 				url: options.baseUrl,

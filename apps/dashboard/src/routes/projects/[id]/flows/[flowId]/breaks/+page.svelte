@@ -220,7 +220,7 @@
 							}
 						}
 						each variant.faults as fault, index (index) {
-							p class="mt-2 text-xs text-muted-foreground" '{fault.kind == "slow" ? m.fault_slow({ ms: fault.ms }) : fault.kind == "fail" ? m.fault_fail({ url: fault.url ?? "*" }) : m.fault_offline()}'
+							p class="mt-2 text-xs text-muted-foreground" '{fault.kind == "slow" ? m.fault_slow({ ms: fault.ms }) : fault.kind == "fail" ? m.fault_fail({ url: fault.url ?? "*" }) : fault.kind == "signed-out" ? m.fault_signed_out() : m.fault_offline()}'
 						}
 					}
 				}

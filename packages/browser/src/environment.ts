@@ -23,7 +23,8 @@ const announcedPerStep = 20;
  */
 export class Environment {
 	#context: BrowserContext;
-	#page: Page;
+	/** The tab the user is on: a run may open a second one. */
+	#current: () => Page;
 	#faults: Fault[];
 	#active: Fault[] = [];
 	#serverErrors: string[] = [];
@@ -36,22 +37,34 @@ export class Environment {
 	/** The pages that were wider than the screen, by their path. */
 	#tooWide = new Map<string, string>();
 
-	private constructor(context: BrowserContext, page: Page, faults: Fault[], screenWidth: number | null) {
+	private constructor(context: BrowserContext, page: () => Page, faults: Fault[], screenWidth: number | null) {
 		this.#context = context;
-		this.#page = page;
+		this.#current = page;
 		this.#faults = faults;
 		this.#screenWidth = screenWidth;
 	}
 
-	/** `screenWidth`: of a phone, to notice the pages that do not fit it. */
-	static async create(context: BrowserContext, page: Page, faults: Fault[] = [], screenWidth: number | null = null) {
+	get #page() {
+		return this.#current();
+	}
+
+	/**
+	 * `page`: the tab the user is on at the moment it is asked. `screenWidth`: of a phone, to
+	 * notice the pages that do not fit it. What goes wrong is noticed in every tab.
+	 */
+	static async create(
+		context: BrowserContext,
+		page: () => Page,
+		faults: Fault[] = [],
+		screenWidth: number | null = null,
+	) {
 		const environment = new Environment(context, page, faults, screenWidth);
-		page.on('response', (response) => {
+		context.on('response', (response) => {
 			if (response.status() >= 500) {
 				environment.#serverErrors.push(`${response.status()} ${response.request().method()} ${pathOf(response.url())}`);
 			}
 		});
-		page.on('pageerror', (error) => environment.#pageErrors.push(error.message.split('\n')[0] ?? ''));
+		context.on('weberror', (seen) => environment.#pageErrors.push(seen.error().message.split('\n')[0] ?? ''));
 		// the app under test can call this with anything: what it keeps is bounded, and read as the page's words
 		await context.exposeBinding('__qaGardAnnounced', (_source, text: unknown) => {
 			if (environment.#step !== null && typeof text === 'string') environment.#keep(environment.#step, text);
@@ -101,6 +114,8 @@ export class Environment {
 			if ((fault.from ?? null) !== stepId || this.#active.includes(fault)) continue;
 			this.#active.push(fault);
 			if (fault.kind === 'offline') await this.#context.setOffline(true);
+			// the page stays as it is: the app finds out with the next request, as it does when a session runs out
+			if (fault.kind === 'signed-out') await this.#context.clearCookies();
 		}
 	}
 
@@ -111,7 +126,9 @@ export class Environment {
 				? `every request is delayed by ${fault.ms} ms`
 				: fault.kind === 'offline'
 					? 'the browser has no network'
-					: fault.url
+					: fault.kind === 'signed-out'
+						? 'the session has ended: the cookies of the browser were removed just before this step, and the page still shows what it showed'
+						: fault.url
 						? `requests to addresses containing "${fault.url}" fail`
 						: 'every request except page loads fails',
 		);

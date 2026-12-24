@@ -20,6 +20,8 @@ export const layout = {
 	review: '.qa-gard/review.yml',
 	questions: '.qa-gard/questions.yml',
 	flows: '.qa-gard/flows',
+	/** The files a step may upload into the app. */
+	files: '.qa-gard/files',
 } as const;
 
 /** The model of each job. One setting per job, so that one can be made cheaper without the others. */

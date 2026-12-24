@@ -12,6 +12,8 @@ import {
 	type Usage,
 	type StepResult,
 } from '@qa-gard/core';
+import { readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import type { Browser } from 'playwright';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { contextOf, PlaywrightBrowser } from './driver.js';
@@ -40,11 +42,35 @@ export type ClaudeExecutorOptions = {
 	onUsage?: (usage: Usage) => void;
 	/** Told each thing the model does in the browser, without the secrets of the login. */
 	onAction?: (action: string) => void;
+	/** A folder of files a step may upload: the model is given their names, and can name no other file. */
+	uploads?: string;
 	/** How many times the model may answer within one step or check before it is given up. */
 	maxTurns?: number;
 };
 
-const stepTask = (step: Step, context: RunContext, faults: string[] = []) => `${context.describe()}
+/** How many files of the upload folder the model is told of. */
+const MAX_FILES = 50;
+
+/** The files of the upload folder, by their path in it. */
+function uploadable(dir: string | undefined): string[] {
+	if (!dir) return [];
+	try {
+		return readdirSync(dir, { recursive: true, withFileTypes: true })
+			.filter((entry) => entry.isFile())
+			.map((entry) => relative(dir, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+			.sort()
+			.slice(0, MAX_FILES);
+	} catch {
+		return [];
+	}
+}
+
+const filesNote = (files: readonly string[]) =>
+	files.length
+		? `\nWhen the step has you upload or attach a file: find the file field (an input of type "file", which read_page lists even when the page hides it behind a button) and call file_upload with its reference and the file's name in "paths". Do not click the button that opens the file chooser: no chooser can be answered here. These are the only files there are: ${files.map((file) => `"${file}"`).join(', ')}. If the step names none of them, use the one that fits best and say which in the note.`
+		: '';
+
+const stepTask = (step: Step, context: RunContext, faults: string[] = [], files: readonly string[] = []) => `${context.describe()}
 
 Do this one step now, and nothing beyond it:
 "${step.do}"
@@ -55,9 +81,9 @@ Then call report_step. Use ok=true only if the action was really carried out. If
 		: ''
 }${
 	faults.length
-		? `\nThis run breaks the network on purpose, to see what the app makes of it. During this step: ${faults.join('; ')}. Do the action once, as written. Use ok=true if you made the action (typed, clicked), whatever came of it, and say in the note what the page showed afterwards. Do not reload, retry or open another page to get around it: what the app did is judged after the steps, with the network back.`
+		? `\nThis run breaks the app's surroundings on purpose, to see what the app makes of it. During this step: ${faults.join('; ')}. Do the action once, as written. Use ok=true if you made the action (typed, clicked), whatever came of it, and say in the note what the page showed afterwards. Do not reload, retry, log in again or open another page to get around it: what the app did is judged after the steps, with the network back.`
 		: ''
-}`;
+}${filesNote(files)}`;
 
 const said = (announced: readonly string[]) =>
 	announced.length
@@ -147,6 +173,8 @@ export class ClaudeExecutor implements Executor {
 	#shots = 0;
 	#redact: ((text: string) => string) | undefined;
 	#device: Device = 'desktop';
+	/** The names of the files the model may upload. */
+	#files: string[] = [];
 
 	constructor(options: ClaudeExecutorOptions) {
 		this.#options = options;
@@ -163,13 +191,16 @@ export class ClaudeExecutor implements Executor {
 		this.#chromium = await launch(context.signal, this.#options.headed);
 		// a fresh profile for every run: no cookies, nothing signed in
 		const browserContext = await this.#chromium.newContext(contextOf(device));
-		this.#browser = await PlaywrightBrowser.create(browserContext, {
+		this.#files = uploadable(this.#options.uploads);
+		const browser = await PlaywrightBrowser.create(browserContext, {
 			allowedHosts: [host, ...(this.#options.allowedHosts ?? [])],
 			touch: screens[device].touch,
+			...(this.#options.uploads && this.#files.length ? { uploads: this.#options.uploads } : {}),
 		});
+		this.#browser = browser;
 		this.#environment = await Environment.create(
 			browserContext,
-			this.#browser.page,
+			() => browser.page,
 			context.faults,
 			device === 'phone' ? screens.phone.width : null,
 		);
@@ -205,7 +236,7 @@ export class ClaudeExecutor implements Executor {
 		await this.#environment?.at(step.id);
 		const report = await this.#converse(
 			this.#options.models.steps,
-			stepTask(step, this.#context, this.#environment?.describe()),
+			stepTask(step, this.#context, this.#environment?.describe(), this.#files),
 			reportStep,
 		);
 		await this.#environment?.look();

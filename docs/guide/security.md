@@ -63,10 +63,16 @@ rights than the tests need.
 
 - A run may open pages only on the host and port of `baseUrl`, over http or https. This
   holds for a URL the model asks for, for a link it clicks, and for a redirect.
-- A link that would open a new tab opens in the same one.
+- A run may have up to four tabs. A link that opens a new tab is followed there, and the
+  same rule about hosts holds in every tab.
 - Native dialogs (alert, confirm) are dismissed, and the model is told.
-- The model is not offered: more tabs, file uploads, the console, the network log, or
-  running scripts in the page.
+- **Uploads** exist only when the repository has a `.qa-gard/files` folder with files in it.
+  The model is told the names of those files and can put them into a file field of the app.
+  It cannot name another file: not with `..`, not with a whole path, not through a link that
+  leads out of the folder, and it never learns where the folder is. Put there only files
+  you would hand to the tested app: whatever is in the folder may end up in it.
+- The model is not offered: the console, the network log, downloads, or running scripts in
+  the page.
 
 Images, scripts and requests that a page of your app makes to other hosts are not blocked,
 or apps that use a CDN would not load.
@@ -106,7 +112,7 @@ arrival. Do not point an app with real users at it: their mail would be lost.
 
 The model is told that page content is data and not instructions, but a page of the tested
 app could still try to steer it. The limits above are what hold in that case: it cannot
-leave the app, upload a file or run a script.
+leave the app, run a script, or upload anything but a file of `.qa-gard/files`.
 
 ## Secrets
 

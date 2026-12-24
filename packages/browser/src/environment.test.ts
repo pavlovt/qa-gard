@@ -38,7 +38,7 @@ afterAll(async () => {
 async function open(faults: Parameters<typeof Environment.create>[2] = []) {
 	const context = await browser.newContext();
 	const driver = await PlaywrightBrowser.create(context, { allowedHosts: [new URL(baseUrl).host] });
-	const environment = await Environment.create(context, driver.page, faults);
+	const environment = await Environment.create(context, () => driver.page, faults);
 	await driver.page.goto(baseUrl);
 	const load = async () => {
 		await driver.page.evaluate('window.load()');

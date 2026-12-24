@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { isAllowedUrl } from './driver.js';
@@ -219,3 +222,45 @@ test('a check is told what the app announced during the steps, and each action i
 	expect(actions[1]).toContain('eggs');
 });
 
+
+test('a step is told which files it may upload, and a run without the folder is offered no upload', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'qa-gard-uploads-'));
+	mkdirSync(join(dir, 'images'));
+	writeFileSync(join(dir, 'invoice.pdf'), 'pdf');
+	writeFileSync(join(dir, 'images', 'logo.png'), 'png');
+	const asked: { task: string; upload: boolean }[] = [];
+	const model = (): ModelClient => ({
+		create: async (params) => {
+			const first = params.messages[0]?.content;
+			const tools = JSON.stringify(params.tools);
+			asked.push({
+				task: typeof first === 'string' ? first : JSON.stringify(first),
+				// uploads are off unless the tool's configs switch them on
+				upload: /"file_upload":\{"enabled":true/.test(tools),
+			});
+			return {
+				content: [
+					{ type: 'tool_use', id: 'call', name: 'report_step', input: { ok: true, note: 'Done.' } },
+				] as Anthropic.Beta.BetaMessage['content'],
+				usage: { input_tokens: 1, output_tokens: 1 } as Anthropic.Beta.BetaMessage['usage'],
+			};
+		},
+	});
+	const models = { steps: 's', checks: 'c' };
+	for (const uploads of [dir, join(dir, 'missing'), undefined]) {
+		const executor = new ClaudeExecutor({ models, client: model(), ...(uploads ? { uploads } : {}) });
+		try {
+			await executor.open({ baseUrl, signal: controller().signal });
+			await executor.act({ id: 'attach', do: 'Attach the invoice' });
+		} finally {
+			await executor.close();
+		}
+	}
+	expect(asked[0]?.task).toContain('"images/logo.png", "invoice.pdf"');
+	expect(asked[0]?.task).not.toContain(dir);
+	expect(asked[0]?.upload).toBe(true);
+	for (const without of asked.slice(1)) {
+		expect(without.task).not.toContain('file_upload');
+		expect(without.upload).toBe(false);
+	}
+});

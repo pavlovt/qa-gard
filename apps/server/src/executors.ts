@@ -69,6 +69,8 @@ export type ExecutorRequest = {
 	config: ProjectConfig;
 	/** The app model, as lines the model is given before every step. */
 	knowledge: readonly string[];
+	/** The folder of files a step may upload, when the project has one. */
+	uploads?: string;
 	/** For what the executor has to say besides its results: what each model call used. */
 	emit: (event: JobEventData) => void;
 };
@@ -97,7 +99,7 @@ export class Executors {
 		return this.env.ANTHROPIC_API_KEY ? 'claude' : 'demo';
 	}
 
-	create({ jobId, config, knowledge, emit }: ExecutorRequest): Executor {
+	create({ jobId, config, knowledge, uploads, emit }: ExecutorRequest): Executor {
 		if (this.kind === 'demo') return new DemoExecutor(this.env.QA_GARD_DEMO_DELAY);
 		const dir = this.artifacts.dir(jobId);
 		return new ClaudeExecutor({
@@ -105,6 +107,7 @@ export class Executors {
 			language: config.language,
 			knowledge,
 			headed: this.env.QA_GARD_HEADED,
+			...(uploads ? { uploads } : {}),
 			onUsage: (usage) => emit({ type: 'usage', ...usage }),
 			onAction: (action) => emit({ type: 'action', action }),
 			...(dir

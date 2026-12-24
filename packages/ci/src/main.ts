@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ClaudeExecutor } from '@qa-gard/browser';
-import { accountFromEnv, Device, entryOf, factLines } from '@qa-gard/core';
+import { accountFromEnv, Device, entryOf, factLines, layout } from '@qa-gard/core';
 import { exitCode, markdown } from './report.js';
 import { limitProblem, loadSuite, runSuite } from './suite.js';
 
@@ -87,6 +87,7 @@ const results = await runSuite(suite, {
 			models: suite.config.models,
 			language: suite.config.language,
 			knowledge: factLines(suite.facts),
+			uploads: join(suite.root, layout.files),
 			onUsage,
 			...(dir
 				? {

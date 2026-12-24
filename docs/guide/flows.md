@@ -64,6 +64,29 @@ then does this one and nothing beyond it.
 - **An attempt is still a step.** "Try to add eggs a second time" is done when the form was
   submitted, also if the app refused. Whether the refusal is right is for a check.
 
+### Steps that upload a file
+
+Put the files a flow uploads into `.qa-gard/files` in the repository, and name the file in
+the step:
+
+```yaml
+steps:
+  - id: attach
+    do: Attach the file "invoice.pdf" to the order
+```
+
+The model is told the names of the files in that folder (the first 50, folders inside it
+included, as `images/logo.png`) and puts the one you named into the app's file field. It
+works with a field the app hides behind a button too. Without the folder there are no
+uploads, and a step that needs one ends as not done. Keep the files small and free of real
+data: they go into the tested app. Drag and drop of a file onto the page is not supported.
+
+### Steps in a second tab
+
+A step may ask for another tab: "Open the order in a second tab and cancel it there, then
+come back to the first tab". A run may have four tabs open at once. A link of the app that
+opens a new tab is followed, and the model goes on in that tab until a step sends it back.
+
 ## Writing checks
 
 A check is judged after all steps, by looking at the page. The model may scroll and open

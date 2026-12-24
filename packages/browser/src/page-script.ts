@@ -70,6 +70,7 @@ export function snapshot(options: SnapshotOptions): string {
 		submit: 'button',
 		reset: 'button',
 		range: 'slider',
+		file: 'filefield',
 		hidden: '',
 	};
 	const interactiveRoles = new Set([
@@ -80,6 +81,7 @@ export function snapshot(options: SnapshotOptions): string {
 		'checkbox',
 		'radio',
 		'slider',
+		'filefield',
 		'option',
 		'tab',
 		'menuitem',
@@ -118,7 +120,7 @@ export function snapshot(options: SnapshotOptions): string {
 		const field = element as HTMLInputElement;
 		if (field.labels?.length) return clean([...field.labels].map((l) => l.textContent).join(' '));
 		if (element.tagName === 'IMG') return clean(element.getAttribute('alt'));
-		if (role === 'textbox' || role === 'combobox') {
+		if (role === 'textbox' || role === 'combobox' || role === 'filefield') {
 			return clean(
 				element.getAttribute('placeholder') ?? element.getAttribute('title') ?? element.getAttribute('name'),
 			);
@@ -143,10 +145,14 @@ export function snapshot(options: SnapshotOptions): string {
 	const lines: string[] = [];
 
 	const walk = (element: Element, level: number) => {
-		if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD'].includes(element.tagName) || !shown(element)) return;
+		// an app often hides its file field and shows a button in its place: the field is what takes the file
+		const fileField = element.tagName === 'INPUT' && (element as HTMLInputElement).type === 'file';
+		if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD'].includes(element.tagName)) return;
+		if (!shown(element) && !fileField) return;
 		const role = roleOf(element);
 		const rect = element.getBoundingClientRect();
-		const visible = rect.width > 0 && rect.height > 0 && (options.filter === 'all' || inViewport(rect));
+		const visible =
+			fileField || (rect.width > 0 && rect.height > 0 && (options.filter === 'all' || inViewport(rect)));
 		const text = ownText(element);
 		const interactive =
 			interactiveRoles.has(role) || element.hasAttribute('onclick') || element.hasAttribute('tabindex');
@@ -167,6 +173,10 @@ export function snapshot(options: SnapshotOptions): string {
 				// a password is never shown, only whether there is one; nor is a code that was typed for the model
 				const secret = field.type === 'password' || hidden?.get(element) === field.value;
 				parts.push(`value=${JSON.stringify(secret ? (field.value ? '•••' : '') : clean(field.value))}`);
+			}
+			if (role === 'filefield') {
+				parts.push(`files=${JSON.stringify([...(field.files ?? [])].map((file) => file.name))}`);
+				if (field.multiple) parts.push('multiple');
 			}
 			if (role === 'checkbox' || role === 'radio') parts.push(field.checked ? 'checked' : 'unchecked');
 			if (role === 'option' && (element as HTMLOptionElement).selected) parts.push('selected');

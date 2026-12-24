@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
@@ -12,6 +13,7 @@ import {
 	type Executor,
 	factLines,
 	isTestEnvironment,
+	layout,
 	variantFlow,
 	type Flow,
 	type FlowHistory,
@@ -217,7 +219,13 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 		const login = this.accounts.login(project, config, flow.role);
 		const begin = (id: string, emit: (event: JobEventData) => void) => {
-			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
+			const executor = this.executors.create({
+				jobId: id,
+				config,
+				knowledge: factLines(files.facts),
+				uploads: join(project.home, layout.files),
+				emit,
+			});
 			return {
 				executor: executor.name,
 				needs: this.runNeeds(executor, config, project),
@@ -242,7 +250,13 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 		const login = this.accounts.login(project, config, flow.role);
 		return this.start('run', projectId, { flow, draft: true, device }, (id, emit, live) => {
-			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
+			const executor = this.executors.create({
+				jobId: id,
+				config,
+				knowledge: factLines(files.facts),
+				uploads: join(project.home, layout.files),
+				emit,
+			});
 			return {
 				executor: executor.name,
 				needs: this.runNeeds(executor, config, project),
@@ -395,7 +409,13 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const flow = variantFlow(base, variant);
 		const login = this.accounts.login(project, config, flow.role);
 		const begin = (id: string, emit: (event: JobEventData) => void) => {
-			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
+			const executor = this.executors.create({
+				jobId: id,
+				config,
+				knowledge: factLines(files.facts),
+				uploads: join(project.home, layout.files),
+				emit,
+			});
 			return {
 				executor: executor.name,
 				needs: this.runNeeds(executor, config, project),

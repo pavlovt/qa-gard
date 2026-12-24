@@ -154,10 +154,12 @@ model could not find a way to do at all: that is a broken attempt, not an app th
 | `{ kind: slow, ms: 3000 }` | Every request waits that long first |
 | `{ kind: fail, url: /api/orders }` | Requests whose address contains the text fail. Without `url`, every request but page loads fails |
 | `{ kind: offline }` | The browser has no network |
+| `{ kind: signed-out }` | The session ends: the browser loses its cookies, and the page stays as it was. The app finds out with its next request, as it does when a session runs out while a form is open |
 
 `from` is the id of the step the fault starts at. Without it, the fault is on from the
 start. Faults end before the checks, so the checks see what the app made of the failure,
-with the network back.
+with the network back. The cookies of `signed-out` do not come back: the checks look at the
+app as a visitor would, unless a step logged in again.
 
 ## Running them
 
@@ -252,7 +254,9 @@ Ordinary runs of flows are not affected by this setting.
   [`reset` command](configuration.md#resetting-the-test-data). Without one the model is told
   so, and gives each attempt its own values, but an attempt can still meet what an earlier one
   left. When a result surprises you, read the evidence: it says what was on the page.
-- A run has one browser tab. The "changed elsewhere" and "stale page" strategies need two
-  on most apps, so their cells are usually marked as not applicable, with that reason.
-- "Session ended" is written as steps too (log out by address, clear what the app lets a
-  user clear). There is no way yet to expire a session from outside.
+- "Changed elsewhere" and "stale page" are written as steps with a second tab: a run may
+  have up to four. Attempts written before 0.19.0 had one tab only, and often marked these
+  cells as not applicable: write the attempts of the flow again to fill them.
+- "Session ended" uses the `signed-out` fault, which removes the browser's cookies. An app
+  that keeps its session somewhere else (in the page's local storage) is not signed out by
+  it: there the attempt is written as steps.

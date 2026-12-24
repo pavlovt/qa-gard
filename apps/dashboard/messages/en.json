@@ -347,6 +347,7 @@
 	"fault_slow": "With a slow network: every request waits {ms} ms.",
 	"fault_fail": "With failing requests: {url}",
 	"fault_offline": "With no network.",
+	"fault_signed_out": "With the session ended: the browser loses its cookies.",
 	"skipped_cells": [
 		{
 			"declarations": [
