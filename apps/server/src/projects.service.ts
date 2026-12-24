@@ -31,7 +31,7 @@ import {
 	writeFlow,
 	writeQuestions,
 } from '@qa-gard/core';
-import type { ProposeResult, ScanResult } from '@qa-gard/scan';
+import { firstConfig, type ProposeResult, type ScanResult } from '@qa-gard/scan';
 import { Injectable, inject } from 'hinojs';
 import { Database } from './db.js';
 import { Env } from './env.js';
@@ -286,12 +286,9 @@ export class ProjectService {
 	saveScan(project: Project, scan: ScanResult) {
 		const old = this.files(project);
 		this.saveModel(project, { ...mergeScan(old, scan), commit: this.commit(project) });
-		if (!existsSync(join(project.home, layout.config)) && scan.baseUrl) {
-			const start = scan.start
-				? `# The scan found this command to start the app: ${scan.start.replace(/\s+/g, ' ')}\n`
-				: '';
-			write(project, layout.config, `# Written by the scan. Check the address.\n${start}baseUrl: ${scan.baseUrl}\n`);
-		}
+		// only a first config: one that a person wrote, or changed, is theirs
+		const first = existsSync(join(project.home, layout.config)) ? null : firstConfig(scan);
+		if (first) write(project, layout.config, first);
 	}
 
 	/** Keeps an answer: with its question, and as a fact the model is given. */

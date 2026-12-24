@@ -208,6 +208,7 @@ test('a scan writes the app model, an answer is kept across scans, and an explor
 				questions: [{ id: 'accounts', topic: 'login', question: 'Which accounts may tests use?', why: 'To log in.' }],
 				baseUrl: 'http://localhost:3000',
 				start: 'npm run dev',
+				login: { url: '/login', roles: ['admin'] },
 			};
 		},
 		explore: async (options) => ({
@@ -236,7 +237,10 @@ test('a scan writes the app model, an answer is kept across scans, and an explor
 	expect(now.questions[0].question).toBe('Which accounts may tests use?');
 	// the scan found where the app answers, so there is a first config
 	expect(now.config.baseUrl).toBe('http://localhost:3000');
-	expect(readFileSync(join(dir, '.qa-gard', 'config.yml'), 'utf8')).toContain('npm run dev');
+	// with how to log in, and with the command that starts the app for a person to switch on
+	expect(now.config.login).toMatchObject({ url: '/login', roles: ['admin'] });
+	expect(now.config.start).toBeUndefined();
+	expect(readFileSync(join(dir, '.qa-gard', 'config.yml'), 'utf8')).toContain('#   command: "npm run dev"');
 
 	const answered = await api.request(
 		`/api/projects/${project.id}/questions/accounts/answer`,

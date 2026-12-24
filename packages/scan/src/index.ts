@@ -1,4 +1,5 @@
 export type { ScanClient } from './agent.js';
+export { firstConfig } from './config.js';
 export { type BreaksOptions, writeVariants } from './breaks.js';
 export {
 	type DraftOptions,

@@ -12,6 +12,18 @@ export const ScanResult = z.object({
 	baseUrl: z.url().optional(),
 	/** The command that starts the app, if the repository says. */
 	start: z.string().min(1).optional(),
+	/** An address that answers once the app is up, when that is not `baseUrl`: a health route. */
+	readyUrl: z.url().optional(),
+	/** The command that puts the test data back (a seed or reset script), if the repository has one. */
+	reset: z.string().min(1).optional(),
+	/** How a user logs in, as far as the repository says. Never an account. */
+	login: z
+		.object({
+			url: z.string().min(1).optional(),
+			roles: z.array(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)).optional(),
+			hint: z.string().min(1).optional(),
+		})
+		.optional(),
 });
 export type ScanResult = z.infer<typeof ScanResult>;
 
@@ -86,6 +98,34 @@ const saveModel: Anthropic.Tool = {
 				description: 'Where the app answers locally, like http://localhost:3000, if the repository says.',
 			},
 			start: { type: 'string', description: 'The command that starts the app locally, if the repository says.' },
+			readyUrl: {
+				type: 'string',
+				description:
+					'A whole address that answers once the app is up, such as a health route, if the repository has one.',
+			},
+			reset: {
+				type: 'string',
+				description:
+					'The one command that puts the test data back to a known state (a seed or reset script), if the repository has one. Leave it out when you are not sure it is safe to run again and again.',
+			},
+			login: {
+				type: 'object',
+				description:
+					'How a user logs in, for the roles a tester would log in as. Never a username or a password.',
+				properties: {
+					url: { type: 'string', description: 'The path of the login page, like /login.' },
+					roles: {
+						type: 'array',
+						items: { type: 'string' },
+						description: 'The roles that log in, as ids in lower case with hyphens: admin, member.',
+					},
+					hint: {
+						type: 'string',
+						description:
+							'What is particular about logging in to this app, in one sentence: "Choose the Staff tab first".',
+					},
+				},
+			},
 		},
 		required: ['facts', 'questions'],
 	},

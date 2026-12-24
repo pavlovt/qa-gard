@@ -68,7 +68,20 @@ What it reads is sent to the model provider, as with any coding assistant. See
 [Security](security.md).
 
 If the project has no `config.yml` and the scan finds the address the app answers on, it
-writes a first `config.yml` with that `baseUrl`. Check it.
+writes a first `config.yml`. Check every line of it: the scan read the repository, it did not
+run the app.
+
+- `baseUrl`, and `login` with the login page, the roles and a hint, as far as the repository
+  says. These only describe the app. The accounts are never in the file: give each role one
+  on the project page, see [Logging in](login.md).
+- `start` and `reset`, with the commands the scan found, **switched off**: each line starts
+  with `#`. Read the command, then take the `#` off to have qa-gard
+  [start the app](configuration.md#starting-the-app) or
+  [reset its data](configuration.md#resetting-the-test-data). They are off because qa-gard
+  would run them on this machine, and the scan took them from files that anyone who can
+  change the repository wrote.
+
+A config that exists is never changed by a scan.
 
 A scan of a small app costs a few cents; a large repository costs more, because the model
 reads more. The job page shows the cost as it grows.
