@@ -1,0 +1,159 @@
+# What qa-gard knows about this app. Each fact says where it came from:
+# file:<path> (the scan), answer:<question id> (a person), browser:<path> (seen in the running app).
+# You can edit this file by hand: a scan keeps facts that came from an answer.
+facts:
+  - id: start-command
+    topic: start
+    fact: From the repository root the app starts with `node app.mjs`; the comments' path
+      examples/sample/app.mjs does not exist in this repository.
+    source: file:.qa-gard/measure.yml
+  - id: start-address
+    topic: start
+    fact: The app answers on http://localhost:4400; the port is hard-coded and it listens on 127.0.0.1
+      only.
+    source: file:app.mjs
+  - id: start-no-prerequisites
+    topic: start
+    fact: "The app needs only Node.js: it has no dependencies, database or seed data, and the list
+      starts empty."
+    source: file:app.mjs
+  - id: sample-bug-setting
+    topic: start
+    fact: The optional environment variable SAMPLE_BUG switches on one deliberate bug, so leave it unset
+      to test normal behaviour.
+    source: file:app.mjs
+  - id: unknown-paths
+    topic: routes
+    fact: Any unmatched path or method returns the shopping list page with status 200, so there is no
+      404 page.
+    source: file:app.mjs
+  - id: add-route
+    topic: routes
+    fact: POST /add takes a form-encoded `item` and redirects to / with status 303 when it is accepted.
+    source: file:app.mjs
+  - id: remove-route
+    topic: routes
+    fact: POST /remove takes a form-encoded zero-based `index`, removes the item at that position and
+      redirects to / with status 303.
+    source: file:app.mjs
+  - id: reset-route
+    topic: routes
+    fact: POST /reset empties the list and redirects to / with status 303; no button on the page calls
+      it, but it is useful for cleaning up between tests.
+    source: file:app.mjs
+  - id: single-visitor-role
+    topic: roles
+    fact: "There are no user roles: any visitor can view, add, remove and reset items."
+    source: file:app.mjs
+  - id: no-login
+    topic: login
+    fact: The app has no login, sessions or accounts, so no test account is needed.
+    source: file:app.mjs
+  - id: add-form
+    topic: forms
+    fact: The add form has one text field labelled 'Item' and an 'Add' button.
+    source: file:app.mjs
+  - id: item-empty-rule
+    topic: forms
+    fact: An empty or whitespace-only item is refused with status 422 and the alert 'Type an item
+      first.'.
+    source: file:app.mjs
+  - id: item-trimmed
+    topic: forms
+    fact: Spaces at the start and end of an item are trimmed before it is checked and saved.
+    source: file:app.mjs
+  - id: item-duplicate-rule
+    topic: forms
+    fact: An item already on the list is refused with status 422 and the alert '<item> is already on the
+      list.'.
+    source: file:app.mjs
+  - id: item-duplicate-case
+    topic: forms
+    fact: The duplicate check is an exact, case-sensitive match, so 'eggs' and 'Eggs' can both be added.
+    source: file:app.mjs
+  - id: error-clears-input
+    topic: forms
+    fact: After a refused item the page is shown again with the Item field empty; the typed text is not
+      kept.
+    source: file:app.mjs
+  - id: remove-form
+    topic: forms
+    fact: Each item has a 'Remove' button with the accessible name 'Remove <item>', and it acts without
+      asking for confirmation.
+    source: file:app.mjs
+  - id: remove-index-unchecked
+    topic: forms
+    fact: "POST /remove does not validate `index`: a missing or non-numeric value removes the first
+      item, and -1 removes the last."
+    source: file:app.mjs
+  - id: remove-stale-page
+    topic: forms
+    fact: Removal goes by position rather than item name, so a Remove button on an out-of-date page can
+      remove a different item.
+    source: file:app.mjs
+  - id: items-in-memory
+    topic: data
+    fact: The app stores only a list of item texts in memory, in the order added, and it is lost when
+      the server restarts.
+    source: file:app.mjs
+  - id: items-shared
+    topic: data
+    fact: All browsers and visitors share one list, so parallel tests can affect each other.
+    source: file:app.mjs
+  - id: count-text
+    topic: data
+    fact: The count under the form reads '1 item' for one item and '<n> items' otherwise, including '0
+      items'.
+    source: file:app.mjs
+  - id: items-escaped
+    topic: data
+    fact: The characters &, <, > and double quotes in items and error messages are HTML-escaped, so
+      markup typed as an item should show as plain text.
+    source: file:app.mjs
+  - id: flow-add-item
+    topic: tests
+    fact: The add-item flow adds 'oat milk' and checks that it is listed and that the count matches the
+      list.
+    source: file:.qa-gard/flows/add-item.yml
+  - id: flow-no-duplicates
+    topic: tests
+    fact: The no-duplicates flow adds 'eggs' twice and checks that the second is refused and that eggs
+      is listed exactly once.
+    source: file:.qa-gard/flows/no-duplicates.yml
+  - id: measure-bugs
+    topic: tests
+    fact: Five deliberate bugs (count-off-by-one, duplicate-allowed, error-but-added, add-lost,
+      item-cut) are each mapped to the flows expected to catch them.
+    source: file:.qa-gard/measure.yml
+  - id: answer-duplicate-case-intent
+    topic: forms
+    fact: Should items that differ only in upper or lower case, such as 'eggs' and 'Eggs', count as
+      duplicates? No. Only an exact match is a duplicate, so 'eggs' and 'Eggs' may both be on the
+      list.
+    source: answer:duplicate-case-intent
+  - id: home-page
+    topic: routes
+    fact: GET / shows the heading 'Shopping list', the Item field with an Add button, then any error
+      alert, then the count, then the items (no list is shown when empty).
+    source: browser:/
+  - id: add-form-keyboard
+    topic: forms
+    fact: The Item field has focus when the page loads and pressing Enter in it submits the form, so
+      items can be added one after another by keyboard.
+    source: browser:/
+  - id: refused-add-url
+    topic: routes
+    fact: After a refused item the address stays at /add and the list and count are unchanged, so open /
+      rather than reloading to get a clean page without resubmitting.
+    source: browser:/add
+  - id: item-max-length
+    topic: forms
+    fact: Typing more than 40 characters into the Item field keeps only the first 40, with no message,
+      and that shortened text is saved (server-side length checking was not tested from the
+      browser).
+    source: browser:/
+  - id: items-order-persist
+    topic: data
+    fact: New items appear at the bottom of the list and are still there in the same order after
+      reloading /.
+    source: browser:/

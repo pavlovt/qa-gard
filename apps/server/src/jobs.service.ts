@@ -1,17 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import {
+	factLines,
 	isFinal,
 	type Job,
 	type JobEvent,
 	type JobEventData,
 	type JobStatus,
 	message,
+	Models,
+	type Project,
+	type ProjectConfig,
+	type ProjectFiles,
 	RunControl,
 	runFlow,
+	runTask,
 } from '@qa-gard/core';
 import { Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
 import { Database } from './db.js';
-import { Executors } from './executors.js';
+import { Agents, Executors } from './executors.js';
 import { badRequest, conflict, notFound } from './problems.js';
 import { ProjectService } from './projects.service.js';
 
@@ -48,6 +54,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private sql = inject(Database).sql;
 	private projects = inject(ProjectService);
 	private executors = inject(Executors);
+	private agents = inject(Agents);
 	private live = new Map<string, Live>();
 
 	/** A job that a previous process left unfinished has no browser any more: it cannot go on. */
@@ -94,11 +101,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	startRun(projectId: string, flowId: string): Job {
 		const project = this.projects.get(projectId);
 		const files = this.projects.files(project);
-		if (!files.config) {
-			throw files.configError
-				? badRequest('config_invalid', files.configError, { detail: files.configError })
-				: badRequest('config_missing', `${project.name} has no .qa-gard/config.yml yet`, { project: project.name });
-		}
+		const config = this.config(project, files);
 		const flow = files.flows.find((f) => f.id === flowId);
 		if (!flow)
 			throw notFound('flow_not_found', `${project.name} has no flow '${flowId}'`, {
@@ -106,6 +109,91 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				flow: flowId,
 			});
 
+		return this.start('run', projectId, flowId, (id, emit) => {
+			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
+			return {
+				executor: executor.name,
+				work: (control) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit }),
+			};
+		});
+	}
+
+	/** Starts a scan of the repository. When it ends well, the app model and the questions are in `.qa-gard`. */
+	startScan(projectId: string): Job {
+		const project = this.projects.get(projectId);
+		const files = this.projects.files(project);
+		this.needModel();
+		const model = files.config?.models.scan ?? Models.parse({}).scan;
+		return this.start('scan', projectId, null, (_id, emit) => ({
+			executor: model,
+			work: (control) =>
+				runTask(control, emit, async (task) => {
+					const found = await this.agents.scan(
+						{
+							root: project.path,
+							model,
+							language: files.config?.language ?? 'en',
+							onUsage: (usage) => emit({ type: 'usage', ...usage }),
+						},
+						task,
+					);
+					this.projects.saveScan(project, found);
+				}),
+		}));
+	}
+
+	/** Starts an exploration of the running app: it corrects the app model and proposes flows. */
+	startExplore(projectId: string): Job {
+		const project = this.projects.get(projectId);
+		const files = this.projects.files(project);
+		const config = this.config(project, files);
+		this.needModel();
+		return this.start('explore', projectId, null, (_id, emit) => ({
+			executor: config.models.steps,
+			work: (control) =>
+				runTask(control, emit, async (task) => {
+					const found = await this.agents.explore(
+						{
+							baseUrl: config.baseUrl,
+							facts: files.facts,
+							flowIds: [...files.flows, ...files.proposed].map((flow) => flow.id),
+							model: config.models.steps,
+							language: config.language,
+							onUsage: (usage) => emit({ type: 'usage', ...usage }),
+						},
+						task,
+					);
+					this.projects.saveExploration(project, found);
+					if (found.summary) emit({ type: 'log', message: found.summary });
+				}),
+		}));
+	}
+
+	/** The project's config, or a refusal that says what is missing. */
+	private config(project: Project, files: ProjectFiles): ProjectConfig {
+		if (files.config) return files.config;
+		throw files.configError
+			? badRequest('config_invalid', files.configError, { detail: files.configError })
+			: badRequest('config_missing', `${project.name} has no .qa-gard/config.yml yet`, { project: project.name });
+	}
+
+	private needModel() {
+		if (!this.agents.available) throw badRequest('no_api_key', 'The server has no Claude API key (ANTHROPIC_API_KEY)');
+	}
+
+	/**
+	 * Records a new job and starts its work in the background. `begin` gets the job's id and
+	 * the way to report events, and says what does the work and how.
+	 */
+	private start(
+		kind: Job['kind'],
+		projectId: string,
+		flowId: string | null,
+		begin: (
+			id: string,
+			emit: (event: JobEventData) => void,
+		) => { executor: string; work: (control: RunControl) => Promise<JobStatus> },
+	): Job {
 		const id = randomUUID();
 		const control = new RunControl();
 		const live: Live = { control, seq: 0, listeners: new Set(), done: Promise.resolve() };
@@ -113,14 +201,14 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			this.record(id, ++live.seq, event);
 			for (const wake of live.listeners) wake();
 		};
-		const executor = this.executors.create({ jobId: id, config: files.config, emit });
+		const { executor, work } = begin(id, emit);
 		const job: Job = {
 			id,
-			kind: 'run',
+			kind,
 			projectId,
 			flowId,
 			status: 'queued',
-			executor: executor.name,
+			executor,
 			createdAt: new Date().toISOString(),
 			finishedAt: null,
 		};
@@ -131,7 +219,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			.run(job.id, job.kind, job.projectId, job.flowId, job.status, job.executor, job.createdAt);
 
 		this.live.set(job.id, live);
-		live.done = runFlow({ flow, executor, baseUrl: files.config.baseUrl, control, emit }).finally(() => {
+		live.done = work(control).finally(() => {
 			this.live.delete(job.id);
 			for (const wake of live.listeners) wake();
 		});

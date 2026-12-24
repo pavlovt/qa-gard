@@ -15,6 +15,7 @@ export const order = [
 	'concepts',
 	'flows',
 	'configuration',
+	'app-model',
 	'dashboard',
 	'measuring',
 	'cost',

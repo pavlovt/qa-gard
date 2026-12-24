@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+- **The app model.** *Scan the repository* on a project's page starts a job in which a
+  model reads the code and writes what a tester needs to know to
+  `.qa-gard/knowledge/app.yml`, each fact with the file it came from. It never reads
+  files that may hold secrets.
+- **Questions.** What the scan could not find out is a list of questions on the project's
+  page. An answer is kept in the repository and survives the next scan.
+- **Exploring.** *Explore the running app* walks the app in a browser, corrects the facts
+  and proposes flows, which you accept or reject.
+- Runs are given the app model, so the model knows the app before it opens it.
+- A scan or an exploration that ended well is shown as done.
+- New guide: [The app model](docs/guide/app-model.md).
+
 ## 0.4.0
 
 - **Measuring.** `pnpm measure <repository>` runs every flow against the app with no bug in

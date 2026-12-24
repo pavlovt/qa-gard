@@ -1,4 +1,5 @@
 import { parse } from 'yaml';
+import type { Fact, Question } from './model.js';
 import { z } from 'zod';
 import type { Flow } from './flow.js';
 
@@ -7,6 +8,9 @@ export const layout = {
 	dir: '.qa-gard',
 	config: '.qa-gard/config.yml',
 	knowledge: '.qa-gard/knowledge',
+	model: '.qa-gard/knowledge/app.yml',
+	/** Flows a job proposed, until a person accepts or rejects each. */
+	proposed: '.qa-gard/proposed',
 	questions: '.qa-gard/questions.yml',
 	flows: '.qa-gard/flows',
 } as const;
@@ -58,4 +62,11 @@ export type ProjectFiles = {
 	flows: Flow[];
 	/** Flow files that could not be read, with why. */
 	flowErrors: { file: string; error: string }[];
+	/** The app model: what is known about the app, and where each fact came from. */
+	facts: Fact[];
+	questions: Question[];
+	/** Why the app model or the questions could not be read. */
+	modelError: string | null;
+	/** Flows a job proposed and nobody has accepted or rejected yet. */
+	proposed: Flow[];
 };

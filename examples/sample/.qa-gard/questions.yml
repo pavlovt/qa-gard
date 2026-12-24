@@ -1,0 +1,21 @@
+# What the scan could not find out. Answer in the dashboard, or add `answer:` here.
+questions:
+  - id: duplicate-case-intent
+    topic: forms
+    question: Should items that differ only in upper or lower case, such as 'eggs' and 'Eggs', count as
+      duplicates?
+    why: The app accepts both today, and a tester needs to know whether to report that as a bug.
+    answer: No. Only an exact match is a duplicate, so 'eggs' and 'Eggs' may both be on the list.
+  - id: item-length-intent
+    topic: forms
+    question: Is the 40-character item limit a rule the server should enforce too?
+    why: A direct request can save a longer item, which is a bug only if the limit is a real rule.
+  - id: remove-index-intent
+    topic: forms
+    question: What should happen when a remove request has an invalid or out-of-date position?
+    why: The app can remove the wrong item in these cases, and the expected result is not stated.
+  - id: unknown-path-intent
+    topic: routes
+    question: Should unknown addresses show a 404 page instead of the shopping list?
+    why: They return the list with status 200 today, so the expected result of a wrong-address test is
+      unclear.

@@ -8,9 +8,9 @@ baseUrl: http://localhost:4400
 
 # The model of each job. Leave this out for the defaults, which are shown here.
 models:
-  scan: claude-opus-5-6      # reads the repository (not built yet)
+  scan: claude-opus-5-6      # reads the repository into the app model
   draft: claude-sonnet-5-6   # drafts a flow from a goal (not built yet)
-  steps: claude-sonnet-5-6   # drives the browser during a run
+  steps: claude-sonnet-5-6   # drives the browser, in a run and when exploring
   checks: claude-sonnet-5-6  # judges the checks, which decide the verdict
 
 # The language the model writes its notes and evidence in. English by default.
@@ -25,6 +25,10 @@ language: en
 | `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. Recorded, not acted on yet. |
 
 There are no secrets in this file: it is committed.
+
+The other files of `.qa-gard` are described where they are used: `flows/` in
+[Flows](flows.md); `knowledge/app.yml`, `questions.yml` and `proposed/` in
+[The app model](app-model.md); `measure.yml` in [Measuring](measuring.md).
 
 ## The server: environment
 

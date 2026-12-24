@@ -34,6 +34,13 @@ Claude API under your key. Passwords typed into a password field are shown to th
 dots, not as text; anything else on a page is sent as it is. Do not test with real
 personal data.
 
+A **scan** sends the parts of the repository the model chooses to read: source code,
+configuration, documentation. It never reads files that may hold secrets (`.env`, keys,
+credential files), dependencies or anything outside the repository; the full list is in
+[The app model](app-model.md#the-scan). A secret written into source code is not
+recognised, and would be sent: keep secrets out of code. The scan cannot write, run a
+command or open a network connection.
+
 ## Pages can lie to the model
 
 The model is told that page content is data and not instructions, but a page of the tested

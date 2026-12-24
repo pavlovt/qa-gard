@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net';
 import type Anthropic from '@anthropic-ai/sdk';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { isAllowedUrl } from './driver.js';
-import { ClaudeExecutor, type ModelClient } from './executor.js';
+import type { ModelClient } from './conversation.js';
+import { ClaudeExecutor } from './executor.js';
 
 /** A tiny app: a shopping list with one field and one button, and a link that leaves the app. */
 const page = `<!doctype html><title>List</title>

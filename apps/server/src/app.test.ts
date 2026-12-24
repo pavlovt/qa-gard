@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Executor, Job, JobEvent } from '@qa-gard/core';
@@ -6,7 +6,7 @@ import { createTestApp } from 'hinojs/testing';
 import { expect, test } from 'vitest';
 import { options } from './app.js';
 import { Env } from './env.js';
-import { Executors } from './executors.js';
+import { Agents, Executors } from './executors.js';
 
 /** A repository with a `.qa-gard` folder: a config and one flow of two steps. */
 function repository() {
@@ -45,7 +45,7 @@ function heldExecutor() {
 	return { executor, release: () => release() };
 }
 
-async function app(executor?: Executor) {
+async function app(executor?: Executor, agents?: Partial<Agents>) {
 	const env = {
 		PORT: 0,
 		QA_GARD_DATA: ':memory:',
@@ -58,6 +58,7 @@ async function app(executor?: Executor) {
 		overrides: [
 			{ provide: Env, useValue: env },
 			...(executor ? [{ provide: Executors, useValue: { create: () => executor } }] : []),
+			...(agents ? [{ provide: Agents, useValue: { available: true, ...agents } }] : []),
 		],
 	});
 }
@@ -156,4 +157,105 @@ test('a stop ends a run that is waiting on a step', async () => {
 	// the held step never returns by itself, and the stop does not wait for it
 	await expect.poll(async () => (await json(await api.request(`/api/jobs/${job.id}`))).job.status).toBe('stopped');
 	await api.close();
+});
+
+/** Waits until the job has ended, and returns it with its events. */
+async function ended(api: Awaited<ReturnType<typeof app>>, id: string) {
+	for (let attempt = 0; attempt < 200; attempt++) {
+		const got = await json(await api.request(`/api/jobs/${id}`));
+		if (['passed', 'failed', 'stopped', 'error'].includes(got.job.status)) return got;
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	throw new Error('The job did not end');
+}
+
+test('a scan writes the app model, an answer is kept across scans, and an exploration proposes flows to accept or reject', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'qa-gard-test-'));
+	const flow = {
+		id: 'open-login',
+		title: 'Open the login page',
+		goal: 'A visitor finds where to log in',
+		needs: [],
+		steps: [{ id: 'click', do: 'Click "Log in"' }],
+		checks: [{ id: 'there', expect: 'The address ends with /login' }],
+	};
+	const api = await app(undefined, {
+		scan: async (_options, task) => {
+			task.emit({ type: 'log', message: { code: 'scan_read', params: { path: 'README.md' } } });
+			return {
+				facts: [{ id: 'login-page', topic: 'login', fact: 'Users log in at /login.', source: 'file:src/login.ts' }],
+				questions: [{ id: 'accounts', topic: 'login', question: 'Which accounts may tests use?', why: 'To log in.' }],
+				baseUrl: 'http://localhost:3000',
+				start: 'npm run dev',
+			};
+		},
+		explore: async (options) => ({
+			facts: [
+				{ id: 'login-page', topic: 'login', fact: 'Users log in at /signin.', source: 'browser:/signin' },
+				// what a person answered is not the browser's to replace
+				{ id: 'answer-accounts', topic: 'login', fact: 'Guessed.', source: 'browser:/' },
+			],
+			flows: [flow, { ...flow, id: 'second' }],
+			summary: `Knew ${options.facts.length} facts.`,
+		}),
+	});
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const files = async () => (await json(await api.request(`/api/projects/${project.id}`))).files;
+
+	// exploring needs to know where the app answers
+	expect((await json(await api.request(`/api/projects/${project.id}/explore`, post()))).code).toBe('config_missing');
+
+	const scan = await json(await api.request(`/api/projects/${project.id}/scan`, post()));
+	expect(scan.kind).toBe('scan');
+	const scanned = await ended(api, scan.id);
+	expect(scanned.job.status).toBe('passed');
+	expect(scanned.events.map((event: JobEvent) => event.type)).toEqual(['status', 'log', 'status']);
+	let now = await files();
+	expect(now.facts).toHaveLength(1);
+	expect(now.questions[0].question).toBe('Which accounts may tests use?');
+	// the scan found where the app answers, so there is a first config
+	expect(now.config.baseUrl).toBe('http://localhost:3000');
+	expect(readFileSync(join(dir, '.qa-gard', 'config.yml'), 'utf8')).toContain('npm run dev');
+
+	const answered = await api.request(
+		`/api/projects/${project.id}/questions/accounts/answer`,
+		post({ answer: 'The seeded admin.' }),
+	);
+	expect(answered.status).toBe(204);
+	expect((await api.request(`/api/projects/${project.id}/questions/nope/answer`, post({ answer: 'x' }))).status).toBe(
+		404,
+	);
+	// a second scan keeps the answer, as the question's and as a fact
+	await ended(api, (await json(await api.request(`/api/projects/${project.id}/scan`, post()))).id);
+	now = await files();
+	expect(now.questions).toEqual([expect.objectContaining({ id: 'accounts', answer: 'The seeded admin.' })]);
+	expect(now.facts.map((fact: { source: string }) => fact.source).sort()).toEqual([
+		'answer:accounts',
+		'file:src/login.ts',
+	]);
+
+	const explored = await ended(api, (await json(await api.request(`/api/projects/${project.id}/explore`, post()))).id);
+	expect(explored.job.status).toBe('passed');
+	expect(explored.events.at(-2)).toMatchObject({ type: 'log', message: 'Knew 2 facts.' });
+	now = await files();
+	expect(now.facts.find((fact: { id: string }) => fact.id === 'login-page').source).toBe('browser:/signin');
+	expect(now.facts.find((fact: { id: string }) => fact.id === 'answer-accounts').source).toBe('answer:accounts');
+	expect(now.proposed.map((f: { id: string }) => f.id)).toEqual(['open-login', 'second']);
+	expect(now.flows).toEqual([]);
+
+	expect((await api.request(`/api/projects/${project.id}/proposed/open-login/accept`, post())).status).toBe(204);
+	expect((await api.request(`/api/projects/${project.id}/proposed/second`, { method: 'DELETE' })).status).toBe(204);
+	expect((await api.request(`/api/projects/${project.id}/proposed/..%2Fconfig/accept`, post())).status).toBe(404);
+	now = await files();
+	expect(now.proposed).toEqual([]);
+	expect(now.flows).toEqual([flow]);
+	expect(existsSync(join(dir, '.qa-gard', 'flows', 'open-login.yml'))).toBe(true);
+});
+
+test('without a Claude API key a scan is refused, and says why', async () => {
+	const api = await app();
+	const project = await json(await api.request('/api/projects', post({ path: repository() })));
+	const refused = await api.request(`/api/projects/${project.id}/scan`, post());
+	expect(refused.status).toBe(400);
+	expect((await json(refused)).code).toBe('no_api_key');
 });

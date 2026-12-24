@@ -31,3 +31,16 @@ the file with the reason, usually a missing field or an `id` with capitals or sp
 
 **`pnpm measure` says something already answers at the base URL.** Every measured run
 starts the app itself, clean. End the copy you started by hand.
+
+**Scan and Explore are greyed out.** They need a model: see "Demo mode" above. Explore also
+needs a `config.yml`, so that it knows where the app answers.
+
+**A scan ends with "The model did not finish the scan within its turns".** The model gets
+40 answers for a scan and used them all without saving, usually in a very large
+repository. Nothing was written. Run it again.
+
+**The scan asks something the repository answers.** Answer it once: an answer is kept
+across scans and the question is not asked again.
+
+**The app model or the questions are not shown, with a message about a field.** The file
+was edited by hand into something that cannot be read. The message names the field.

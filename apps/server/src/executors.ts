@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ClaudeExecutor } from '@qa-gard/browser';
+import { ClaudeExecutor, type ExploreOptions, type ExploreResult, exploreApp } from '@qa-gard/browser';
 import {
 	type Check,
 	type Executor,
@@ -10,7 +10,9 @@ import {
 	message,
 	type ProjectConfig,
 	type Step,
+	type TaskContext,
 } from '@qa-gard/core';
+import { type ScanOptions, type ScanResult, scanRepository } from '@qa-gard/scan';
 import { Injectable, inject } from 'hinojs';
 import { Env } from './env.js';
 
@@ -44,6 +46,8 @@ export class DemoExecutor implements Executor {
 export type ExecutorRequest = {
 	jobId: string;
 	config: ProjectConfig;
+	/** The app model, as lines the model is given before every step. */
+	knowledge: readonly string[];
 	/** For what the executor has to say besides its results: what each model call used. */
 	emit: (event: JobEventData) => void;
 };
@@ -72,12 +76,13 @@ export class Executors {
 		return this.env.ANTHROPIC_API_KEY ? 'claude' : 'demo';
 	}
 
-	create({ jobId, config, emit }: ExecutorRequest): Executor {
+	create({ jobId, config, knowledge, emit }: ExecutorRequest): Executor {
 		if (this.kind === 'demo') return new DemoExecutor(this.env.QA_GARD_DEMO_DELAY);
 		const dir = this.artifacts.dir(jobId);
 		return new ClaudeExecutor({
 			models: config.models,
 			language: config.language,
+			knowledge,
 			headed: this.env.QA_GARD_HEADED,
 			onUsage: (usage) => emit({ type: 'usage', ...usage }),
 			...(dir
@@ -90,5 +95,27 @@ export class Executors {
 					}
 				: {}),
 		});
+	}
+}
+
+/**
+ * The jobs a model does besides running a flow: scanning a repository and exploring the
+ * running app. A test replaces this provider with its own.
+ */
+@Injectable()
+export class Agents {
+	private env = inject(Env);
+
+	/** Whether there is a model to do them. */
+	get available() {
+		return Boolean(this.env.ANTHROPIC_API_KEY);
+	}
+
+	scan(options: ScanOptions, task: TaskContext): Promise<ScanResult> {
+		return scanRepository(options, task);
+	}
+
+	explore(options: ExploreOptions, task: TaskContext): Promise<ExploreResult> {
+		return exploreApp({ ...options, headed: this.env.QA_GARD_HEADED }, task);
 	}
 }

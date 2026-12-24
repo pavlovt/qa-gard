@@ -11,25 +11,16 @@ import {
 	type StepResult,
 } from '@qa-gard/core';
 import { type Browser, chromium } from 'playwright';
+import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { PlaywrightBrowser, VIEWPORT } from './driver.js';
-
-type Message = Anthropic.Beta.BetaMessageParam;
-type ToolUse = Anthropic.Beta.BetaToolUseBlock;
-type ToolResult = Anthropic.Beta.BetaToolResultBlockParam;
-
-/** The part of the Claude client the executor uses, so that a test can stand in for it. */
-export type ModelClient = {
-	create(
-		params: Anthropic.Beta.MessageCreateParamsNonStreaming,
-		options?: { signal?: AbortSignal },
-	): Promise<Pick<Anthropic.Beta.BetaMessage, 'content' | 'usage'>>;
-};
 
 export type ClaudeExecutorOptions = {
 	/** The model that drives the browser, and the one that judges the checks. */
 	models: { steps: string; checks: string };
 	/** The language the model writes its notes and evidence in, as a tag like `en`. English by default. */
 	language?: string;
+	/** What is known about the app (the app model), as lines the model is given before every step. */
+	knowledge?: readonly string[];
 	/** By default a client that reads ANTHROPIC_API_KEY from the environment. */
 	client?: ModelClient;
 	/** Hosts of the tested app besides the base URL's own. */
@@ -44,11 +35,10 @@ export type ClaudeExecutorOptions = {
 	maxTurns?: number;
 };
 
-const NOT_EXECUTED = 'Not executed: an earlier action in this turn failed.';
-
 const system = (
 	baseUrl: string,
 	language: string,
+	knowledge: readonly string[],
 ) => `You are a QA tester using a web app in a browser, through the browser tool.
 The app under test is at ${baseUrl}. The viewport is ${VIEWPORT.width}x${VIEWPORT.height}.
 
@@ -60,6 +50,10 @@ How to work:
 	language === 'en'
 		? ''
 		: `\n- Write what you report (notes and evidence) in the language with the tag "${language}". Quote words from the page as they are.`
+}${
+	knowledge.length
+		? `\n\nWhat is known about this app, from its repository and from people who know it. Use it to find your way; when the app differs, trust what you see:\n${knowledge.join('\n')}`
+		: ''
 }`;
 
 const stepTask = (step: Step, context: RunContext) => `${context.describe()}
@@ -199,72 +193,21 @@ export class ClaudeExecutor implements Executor {
 	 * One conversation: the model uses the browser until it calls the report tool, whose
 	 * input is returned. Null when it did not get there within its turns.
 	 */
-	async #converse(model: string, task: string, report: typeof reportStep | typeof reportCheck) {
-		const browser = this.#browser;
-		if (!browser) throw new Error('The browser is not open');
-		const messages: Message[] = [{ role: 'user', content: task }];
-
-		for (let turn = 0; turn < (this.#options.maxTurns ?? 25); turn++) {
-			const response = await this.#client.create(
-				{
-					model,
-					max_tokens: 2048,
-					// the tools and the system prompt are the same in every call, and the conversation only grows:
-					// the prompt cache holds all of it but the newest turn, at a twentieth of the price
-					cache_control: { type: 'ephemeral' },
-					system: system(this.#baseUrl, this.#options.language ?? 'en'),
-					tools: [browser.toJSON(), report],
-					messages,
-				},
-				this.#signal ? { signal: this.#signal } : {},
-			);
-			this.#options.onUsage?.({
-				model,
-				inputTokens: response.usage?.input_tokens ?? 0,
-				outputTokens: response.usage?.output_tokens ?? 0,
-				cacheReadTokens: response.usage?.cache_read_input_tokens ?? 0,
-				cacheWriteTokens: response.usage?.cache_creation_input_tokens ?? 0,
-			});
-			messages.push({ role: 'assistant', content: response.content });
-
-			const calls = response.content.filter((block): block is ToolUse => block.type === 'tool_use');
-			const reported = calls.find((call) => call.name === report.name && !call.toolset_name);
-			if (reported) return reported.input as Record<string, unknown>;
-
-			if (calls.length === 0) {
-				messages.push({ role: 'user', content: `Go on, and call ${report.name} when you are done.` });
-				continue;
-			}
-			const results: ToolResult[] = [];
-			let failed = false;
-			for (const call of calls) {
-				if (call.toolset_name !== browser.toolsetName) {
-					results.push({
-						type: 'tool_result',
-						tool_use_id: call.id,
-						content: `There is no tool named ${call.name}.`,
-						is_error: true,
-					});
-				} else if (failed) {
-					// after a failed call, the rest of the turn is answered, not run
-					results.push({
-						type: 'tool_result',
-						tool_use_id: call.id,
-						toolset_name: call.toolset_name,
-						content: NOT_EXECUTED,
-						is_error: true,
-					});
-				} else {
-					const result = await browser.toolResult(call);
-					failed = result.is_error === true;
-					results.push(result);
-				}
-			}
-			// the history is never changed afterwards: the prompt cache and the model's own signed
-			// thinking both depend on every earlier message staying exactly as it was sent
-			messages.push({ role: 'user', content: results });
-		}
-		return null;
+	#converse(model: string, task: string, report: OwnTool) {
+		if (!this.#browser) throw new Error('The browser is not open');
+		return converse<Record<string, unknown>>({
+			client: this.#client,
+			browser: this.#browser,
+			model,
+			system: system(this.#baseUrl, this.#options.language ?? 'en', this.#options.knowledge ?? []),
+			task,
+			tools: [report],
+			onTool: (_name, input) => ({ done: input }),
+			nudge: `Go on, and call ${report.name} when you are done.`,
+			maxTurns: this.#options.maxTurns ?? 25,
+			signal: this.#signal,
+			onUsage: this.#options.onUsage,
+		});
 	}
 
 	/** A screenshot of the page as the step or check left it. */

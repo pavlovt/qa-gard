@@ -1,0 +1,170 @@
+import { parse, stringify } from 'yaml';
+import { z } from 'zod';
+import type { JobEventData, JobStatus } from './job.js';
+import { CodedError, message } from './message.js';
+import type { RunControl } from './run.js';
+
+const Id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lower-case letters, digits and hyphens');
+
+/** What a fact or a question is about. */
+export const topics = ['start', 'routes', 'roles', 'login', 'forms', 'data', 'tests', 'other'] as const;
+export const Topic = z.enum(topics);
+export type Topic = z.infer<typeof Topic>;
+
+/**
+ * One thing known about the tested app. Every fact says where it came from:
+ * `file:src/routes.ts` (the scan read it there), `answer:<question id>` (a person said so),
+ * or `browser:/admin/login` (it was seen in the running app).
+ */
+export const Fact = z.object({
+	id: Id,
+	topic: Topic,
+	fact: z.string().min(1),
+	source: z.string().regex(/^(file|answer|browser):.+/, 'file:<path>, answer:<question id> or browser:<path>'),
+});
+export type Fact = z.infer<typeof Fact>;
+
+/** `.qa-gard/knowledge/app.yml`: the app model. */
+export const AppModel = z.object({ facts: z.array(Fact).default([]) });
+export type AppModel = z.infer<typeof AppModel>;
+
+/** Something the scan could not find out, for a person to answer. */
+export const Question = z.object({
+	id: Id,
+	topic: Topic,
+	question: z.string().min(1),
+	/** Why the answer matters for testing. */
+	why: z.string().min(1),
+	answer: z.string().min(1).optional(),
+});
+export type Question = z.infer<typeof Question>;
+
+/** `.qa-gard/questions.yml`. */
+export const Questions = z.object({ questions: z.array(Question).default([]) });
+export type Questions = z.infer<typeof Questions>;
+
+function unique<T extends { id: string }>(items: T[], what: string) {
+	const seen = new Set<string>();
+	for (const item of items) {
+		if (seen.has(item.id)) throw new Error(`The ${what} id '${item.id}' is used twice`);
+		seen.add(item.id);
+	}
+	return items;
+}
+
+export function parseAppModel(text: string): AppModel {
+	const model = AppModel.parse(parse(text) ?? {});
+	unique(model.facts, 'fact');
+	return model;
+}
+
+export function parseQuestions(text: string): Questions {
+	const questions = Questions.parse(parse(text) ?? {});
+	unique(questions.questions, 'question');
+	return questions;
+}
+
+const header = (lines: string[]) => `${lines.map((line) => `# ${line}`).join('\n')}\n`;
+
+export const writeAppModel = (model: AppModel) =>
+	header([
+		'What qa-gard knows about this app. Each fact says where it came from:',
+		'file:<path> (the scan), answer:<question id> (a person), browser:<path> (seen in the running app).',
+		'You can edit this file by hand: a scan keeps facts that came from an answer.',
+	]) + stringify(model, { lineWidth: 100 });
+
+export const writeQuestions = (questions: Questions) =>
+	header(['What the scan could not find out. Answer in the dashboard, or add `answer:` here.']) +
+	stringify(questions, { lineWidth: 100 });
+
+/**
+ * A new scan replaces what the last scan found and keeps what people said: facts from an
+ * answer stay, and so does a question that was answered, with its answer.
+ */
+export function mergeScan(
+	old: { facts: Fact[]; questions: Question[] },
+	scanned: { facts: Fact[]; questions: Question[] },
+): { facts: Fact[]; questions: Question[] } {
+	const kept = old.facts.filter((fact) => fact.source.startsWith('answer:'));
+	const keptIds = new Set(kept.map((fact) => fact.id));
+	const answered = old.questions.filter((question) => question.answer);
+	const answeredIds = new Set(answered.map((question) => question.id));
+	return {
+		facts: [...scanned.facts.filter((fact) => !keptIds.has(fact.id)), ...kept],
+		questions: [...answered, ...scanned.questions.filter((question) => !answeredIds.has(question.id))],
+	};
+}
+
+/** The answer to a question, as the question and as a fact the model can use. */
+export function answerQuestion(
+	state: { facts: Fact[]; questions: Question[] },
+	id: string,
+	answer: string,
+): { facts: Fact[]; questions: Question[] } | null {
+	const question = state.questions.find((q) => q.id === id);
+	if (!question) return null;
+	const fact: Fact = {
+		id: `answer-${id}`,
+		topic: question.topic,
+		fact: `${question.question} ${answer}`,
+		source: `answer:${id}`,
+	};
+	return {
+		questions: state.questions.map((q) => (q.id === id ? { ...q, answer } : q)),
+		facts: [...state.facts.filter((f) => f.id !== fact.id), fact],
+	};
+}
+
+/** The facts as lines for a model: "[login] The admin logs in at /admin/login (file:src/auth.ts)". */
+export const factLines = (facts: Fact[]) => facts.map((fact) => `[${fact.topic}] ${fact.fact} (${fact.source})`);
+
+class Stopped extends Error {}
+
+/** What a task that is not a run of a flow gets: how to report, wait out a pause, and stop. */
+export type TaskContext = {
+	signal: AbortSignal;
+	emit: (event: JobEventData) => void;
+	/** Call between the task's own steps: waits while the job is paused, throws when it is stopped. */
+	checkpoint: () => Promise<void>;
+};
+
+/**
+ * Runs a scan or an exploration as a job: it reports `running`, and ends as `passed` when
+ * the work returns, `stopped` when the job was stopped, and `error` when the work throws.
+ */
+export async function runTask(
+	control: RunControl,
+	emit: (event: JobEventData) => void,
+	work: (context: TaskContext) => Promise<void>,
+): Promise<JobStatus> {
+	const end = (status: JobStatus, reason?: ReturnType<typeof message>) => {
+		emit({ type: 'status', status, ...(reason ? { reason } : {}) });
+		return status;
+	};
+	const checkpoint = async () => {
+		if (control.stopped) throw new Stopped();
+		let waited = false;
+		await control.gate(() => {
+			waited = true;
+			emit({ type: 'status', status: 'paused' });
+		});
+		if (control.stopped) throw new Stopped();
+		if (waited) emit({ type: 'status', status: 'running' });
+	};
+	try {
+		emit({ type: 'status', status: 'running' });
+		await new Promise<void>((resolve, reject) => {
+			const stop = () => reject(new Stopped());
+			if (control.stopped) return stop();
+			control.signal.addEventListener('abort', stop, { once: true });
+			work({ signal: control.signal, emit, checkpoint })
+				.then(resolve, reject)
+				.finally(() => control.signal.removeEventListener('abort', stop));
+		});
+		return end('passed');
+	} catch (error) {
+		if (error instanceof Stopped || control.stopped) return end('stopped');
+		if (error instanceof CodedError) return end('error', error.asMessage);
+		return end('error', message('unexpected', { detail: error instanceof Error ? error.message : String(error) }));
+	}
+}

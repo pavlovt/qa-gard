@@ -9,13 +9,11 @@
 	"server_down": "The qa-gard server does not answer. Start it with: pnpm --filter @qa-gard/server dev",
 	"demo_mode": "Demo mode: the server has no Claude API key, so runs open no browser and check nothing. Set ANTHROPIC_API_KEY in apps/server/.env and restart the server.",
 	"server_answered": "The server answered {status}.",
-
 	"projects_title": "Projects",
 	"projects_intro": "A project is a repository on this machine. Its flows and app knowledge live in its .qa-gard folder.",
 	"project_path": "Path of the repository",
 	"add_project": "Add project",
 	"no_projects": "No projects yet.",
-
 	"remove": "Remove",
 	"remove_confirm": "Remove {name} and its run history from qa-gard? The repository is not touched.",
 	"not_initialized": "This repository has no .qa-gard folder yet. Scanning a repository to create one is not built yet: add .qa-gard/config.yml and a flow file by hand for now.",
@@ -26,16 +24,32 @@
 	"run": "Run",
 	"steps_count": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} step", "countPlural=other": "{count} steps" }
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} step",
+				"countPlural=other": "{count} steps"
+			}
 		}
 	],
 	"checks_count": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} check", "countPlural=other": "{count} checks" }
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} check",
+				"countPlural=other": "{count} checks"
+			}
 		}
 	],
 	"latest_jobs": "Latest jobs",
@@ -44,7 +58,6 @@
 	"col_flow": "Flow",
 	"col_executor": "Executor",
 	"col_status": "Status",
-
 	"pause": "Pause",
 	"resume": "Resume",
 	"stop": "Stop",
@@ -67,7 +80,6 @@
 	"shot_after_step": "The page after this step",
 	"shot_at_check": "The page when this check was judged",
 	"opens_full_screenshot": "(opens the full screenshot in a new tab)",
-
 	"status_queued": "queued",
 	"status_running": "running",
 	"status_paused": "paused",
@@ -75,7 +87,6 @@
 	"status_failed": "failed",
 	"status_stopped": "stopped",
 	"status_error": "error",
-
 	"help_flows_label": "About flows",
 	"help_flows_text": "A flow is one user journey through the tested app: a goal, steps in plain words, and checks. The checks alone decide whether a run passes. Each flow is a file in the .qa-gard/flows folder of the repository.",
 	"help_steps_label": "About steps",
@@ -84,7 +95,6 @@
 	"help_cost_text": "Every step and every check is a conversation with a model, and each call is billed by its tokens. The total is the tokens of this job at the list price of each model. Input the prompt cache already held costs a fraction of the price.",
 	"help_checks_label": "About checks",
 	"help_checks_text": "A check is one thing that must be true when the steps are done. The model looks at the page, decides, and says what it saw. The checks alone decide the verdict, and a check the model could not decide has not passed.",
-
 	"msg_step_not_done": "Step {step} could not be done.",
 	"msg_app_unreachable": "The app did not answer at {url}: {detail}",
 	"msg_server_restarted": "The server restarted during this job.",
@@ -101,5 +111,63 @@
 	"msg_flow_not_found": "{project} has no flow {flow}.",
 	"msg_job_not_found": "There is no such job.",
 	"msg_job_not_running": "This job is not running: it is {status}.",
-	"msg_screenshot_not_found": "This job has no screenshot {file}."
+	"msg_screenshot_not_found": "This job has no screenshot {file}.",
+	"app_model": "App model",
+	"scan": "Scan the repository",
+	"scan_again": "Scan again",
+	"explore": "Explore the running app",
+	"needs_key": "Scanning and exploring need a Claude API key on the server.",
+	"no_model": "Nothing is known about this app yet. A scan reads the repository and writes what a tester needs to know.",
+	"facts_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} fact about the app",
+				"countPlural=other": "{count} facts about the app"
+			}
+		}
+	],
+	"topic_start": "Starting the app",
+	"topic_routes": "Pages and routes",
+	"topic_roles": "Roles",
+	"topic_login": "Logging in",
+	"topic_forms": "Forms",
+	"topic_data": "Data",
+	"topic_tests": "Existing tests",
+	"topic_other": "Other",
+	"questions": "Questions",
+	"all_answered": "Every question is answered.",
+	"save_answer": "Save the answer",
+	"proposed_flows": "Proposed flows",
+	"accept": "Accept",
+	"reject": "Reject",
+	"kind_scan": "Scan of the repository",
+	"kind_explore": "Exploration of the app",
+	"status_done": "done",
+	"help_model_label": "About the app model",
+	"help_model_text": "The app model is what qa-gard knows about your app: how to start it, its pages, roles, login, forms and data. A scan reads it from the repository, your answers add to it, and an exploration checks it in the running app. Every fact says where it came from. It is kept in .qa-gard/knowledge/app.yml and given to the model in every run.",
+	"help_questions_label": "About the questions",
+	"help_questions_text": "What the scan could not find out from the repository, and a tester needs. An answer is kept in the repository, survives the next scan, and is given to the model as a fact.",
+	"help_proposed_label": "About proposed flows",
+	"help_proposed_text": "Flows an exploration walked through and suggests. Nothing is run until you accept one: it then becomes a flow file of the repository. A rejected one is deleted.",
+	"msg_scan_listed": "Listed {dir}",
+	"msg_scan_read": "Read {path}",
+	"msg_scan_searched": "Searched for {pattern}",
+	"msg_scan_refused": "Refused: {detail}",
+	"msg_scan_saved": "Saved {facts} facts and {questions} questions.",
+	"msg_scan_gave_up": "The model did not finish the scan within its turns.",
+	"msg_explore_fact": "Fact: {fact}",
+	"msg_explore_flow": "Proposed flow: {title}",
+	"msg_explore_gave_up": "The model found nothing within its turns.",
+	"msg_model_said": "{text}",
+	"msg_question_not_found": "There is no such question.",
+	"msg_proposed_not_found": "There is no such proposed flow.",
+	"msg_flow_exists": "There is already a flow with the id {flow}.",
+	"msg_no_api_key": "The server has no Claude API key. Set ANTHROPIC_API_KEY and restart it."
 }

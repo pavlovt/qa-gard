@@ -1,0 +1,23 @@
+{
+	"name": "@qa-gard/scan",
+	"version": "0.5.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"check": "tsc -p ."
+	},
+	"dependencies": {
+		"@anthropic-ai/sdk": "^1.25.0",
+		"@qa-gard/core": "workspace:*",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.12",
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.2"
+	}
+}

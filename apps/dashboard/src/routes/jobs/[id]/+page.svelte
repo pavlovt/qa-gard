@@ -66,6 +66,11 @@
 	});
 	let cost = $derived(totalCost(calls));
 
+	let title = $derived(
+		data.job.kind === 'scan' ? m.kind_scan() : data.job.kind === 'explore' ? m.kind_explore() : (data.flow?.title ?? data.job.flowId ?? ''),
+	);
+	let isRun = $derived(data.job.kind === 'run');
+
 	const marks = { waiting: '○', started: '…', done: '✓', failed: '✗' } as const;
 	const stateNames = { waiting: m.step_waiting, started: m.step_started, done: m.step_done, failed: m.step_failed };
 
@@ -75,7 +80,7 @@
 		if (event.type === 'step') return `step ${event.stepId} ${stateNames[event.state]()}`;
 		if (event.type === 'check') return `check ${event.checkId} ${event.passed ? m.check_passed() : m.check_not_passed()}`;
 		if (event.type === 'usage') return `${event.model} ${count(event.inputTokens + (event.cacheReadTokens ?? 0) + (event.cacheWriteTokens ?? 0))} + ${count(event.outputTokens)}`;
-		return event.message;
+		return say(event.message);
 	}
 
 	async function control(action: 'pause' | 'resume' | 'stop') {
@@ -89,15 +94,15 @@
 </script>
 
 <template lang="braceml">
-	svelte:head > title '{data.flow?.title ?? data.job.kind} · qa-gard'
+	svelte:head > title '{title} · qa-gard'
 
 	p class="text-sm text-muted-foreground" {
 		a href={resolve('/projects/[id]', { id: data.project.id })} class="underline-offset-4 hover:underline" '{data.project.name}'
 	}
 	div class="mt-1 flex flex-wrap items-center justify-between gap-4" {
 		div class="flex items-center gap-3" {
-			h1 class="text-2xl font-semibold tracking-tight" '{data.flow?.title ?? data.job.flowId}'
-			StatusBadge status={status}
+			h1 class="text-2xl font-semibold tracking-tight" '{title}'
+			StatusBadge status={status} kind={data.job.kind}
 		}
 		if !isFinal(status) {
 			div class="flex gap-2" {
@@ -119,48 +124,50 @@
 	if data.job.executor == 'demo' {
 		p class="mt-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground" '{m.demo_job()}'
 	}
-	if status == 'running' {
+	if status == 'running' && isRun {
 		p class="mt-2 text-xs text-muted-foreground" '{m.pause_hint()}'
 	}
 
-	div class="mt-8 flex items-center gap-1" {
-		h2 class="text-lg font-semibold" '{m.steps()}'
-		InfoTip topic=steps
-	}
-	ol class="mt-3 divide-y rounded-md border" {
-		each steps as step (step.id) {
-			li class="flex gap-3 px-4 py-3" {
-				span class={['w-4 text-center', step.state == 'failed' && 'text-destructive']} aria-hidden=true '{marks[step.state]}'
-				div {
-					p '{step.do}'
-					p class="text-sm text-muted-foreground" {
-						span class="sr-only" '{stateNames[step.state]()}. '
-						'{say(step.note)}'
-					}
-					if step.screenshot {
-						Evidence jobId={data.job.id} file={step.screenshot} alt={m.shot_after_step()}
+	if isRun {
+		div class="mt-8 flex items-center gap-1" {
+			h2 class="text-lg font-semibold" '{m.steps()}'
+			InfoTip topic=steps
+		}
+		ol class="mt-3 divide-y rounded-md border" {
+			each steps as step (step.id) {
+				li class="flex gap-3 px-4 py-3" {
+					span class={['w-4 text-center', step.state == 'failed' && 'text-destructive']} aria-hidden=true '{marks[step.state]}'
+					div {
+						p '{step.do}'
+						p class="text-sm text-muted-foreground" {
+							span class="sr-only" '{stateNames[step.state]()}. '
+							'{say(step.note)}'
+						}
+						if step.screenshot {
+							Evidence jobId={data.job.id} file={step.screenshot} alt={m.shot_after_step()}
+						}
 					}
 				}
 			}
 		}
-	}
 
-	div class="mt-8 flex items-center gap-1" {
-		h2 class="text-lg font-semibold" '{m.checks()}'
-		InfoTip topic=checks
-	}
-	ul class="mt-3 divide-y rounded-md border" {
-		each checks as check (check.id) {
-			li class="flex gap-3 px-4 py-3" {
-				span class={['w-4 text-center', check.result && !check.result.passed && 'text-destructive']} aria-hidden=true '{check.result ? (check.result.passed ? "✓" : "✗") : "○"}'
-				div {
-					p '{check.expect}'
-					p class="text-sm text-muted-foreground" {
-						span class="sr-only" '{check.result ? (check.result.passed ? m.check_passed() : m.check_not_passed()) : m.check_not_evaluated()}. '
-						'{say(check.result?.evidence)}'
-					}
-					if check.result?.screenshot {
-						Evidence jobId={data.job.id} file={check.result.screenshot} alt={m.shot_at_check()}
+		div class="mt-8 flex items-center gap-1" {
+			h2 class="text-lg font-semibold" '{m.checks()}'
+			InfoTip topic=checks
+		}
+		ul class="mt-3 divide-y rounded-md border" {
+			each checks as check (check.id) {
+				li class="flex gap-3 px-4 py-3" {
+					span class={['w-4 text-center', check.result && !check.result.passed && 'text-destructive']} aria-hidden=true '{check.result ? (check.result.passed ? "✓" : "✗") : "○"}'
+					div {
+						p '{check.expect}'
+						p class="text-sm text-muted-foreground" {
+							span class="sr-only" '{check.result ? (check.result.passed ? m.check_passed() : m.check_not_passed()) : m.check_not_evaluated()}. '
+							'{say(check.result?.evidence)}'
+						}
+						if check.result?.screenshot {
+							Evidence jobId={data.job.id} file={check.result.screenshot} alt={m.shot_at_check()}
+						}
 					}
 				}
 			}

@@ -9,6 +9,9 @@ repository is not touched.
 ## A project
 
 - **Tested at** is the `baseUrl` of its [`config.yml`](configuration.md).
+- **App model** is what qa-gard knows about the app, with **Scan the repository** and
+  **Explore the running app**; **Questions** and **Proposed flows** appear when there are
+  any. See [The app model](app-model.md).
 - **Flows** are the files in `.qa-gard/flows`, read again each time the page loads. A file
   that cannot be read is listed with what is wrong in it. **Run** starts a job.
 - **Latest jobs** are the last fifty, newest first, each with the executor that ran it.

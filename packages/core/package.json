@@ -1,6 +1,6 @@
 {
 	"name": "@qa-gard/core",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"private": true,
 	"type": "module",
 	"exports": {
@@ -9,7 +9,8 @@
 		"./message": "./src/message.ts",
 		"./prices": "./src/prices.ts",
 		"./measure": "./src/measure.ts",
-		"./project": "./src/project.ts"
+		"./project": "./src/project.ts",
+		"./model": "./src/model.ts"
 	},
 	"scripts": {
 		"test": "vitest run",

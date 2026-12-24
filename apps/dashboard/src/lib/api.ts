@@ -30,6 +30,13 @@ export const api = (fetcher: Fetch = fetch) => ({
 		add: (path: string) => call<Project>(fetcher, '/projects', post({ path })),
 		get: (id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
 		remove: (id: string) => call<void>(fetcher, `/projects/${id}`, { method: 'DELETE' }),
+		scan: (id: string) => call<Job>(fetcher, `/projects/${id}/scan`, post()),
+		explore: (id: string) => call<Job>(fetcher, `/projects/${id}/explore`, post()),
+		answer: (id: string, questionId: string, answer: string) =>
+			call<void>(fetcher, `/projects/${id}/questions/${questionId}/answer`, post({ answer })),
+		accept: (id: string, flowId: string) => call<void>(fetcher, `/projects/${id}/proposed/${flowId}/accept`, post()),
+		reject: (id: string, flowId: string) =>
+			call<void>(fetcher, `/projects/${id}/proposed/${flowId}`, { method: 'DELETE' }),
 		run: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/flows/${flowId}/runs`, post()),
 	},
 	jobs: {

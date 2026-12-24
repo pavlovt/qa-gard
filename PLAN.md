@@ -327,7 +327,9 @@ of the project it is measured on.
    Done for the sample app: `pnpm measure`, `docs/measurements`, `apps/site`, Bulgarian.
    Not done: the same measurement on brace-cms and kvesto, which needs their bugs behind
    switches and a way to log in.
-4. App model: scan, questions, browser verification.
+4. App model: scan, questions, browser verification. Done: `packages/scan`, `exploreApp` in
+   `packages/browser`, the project page, `docs/guide/app-model.md`. Not done: starting the
+   app from `start` before exploring.
 5. Flow authoring in the dashboard, then generated flows (see
    [Generated flows](#generated-flows)): authoring first, because drafts are reviewed in
    its editor. Proposals from a code difference come last in this step.

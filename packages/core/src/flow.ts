@@ -1,4 +1,4 @@
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lower-case letters, digits and hyphens');
@@ -40,4 +40,10 @@ export function parseFlow(text: string): Flow {
 		}
 	}
 	return flow;
+}
+
+/** A flow as the text of its file. Fields that say nothing (no role, no needs) are left out. */
+export function writeFlow(flow: Flow): string {
+	const { needs, ...rest } = flow;
+	return stringify({ ...rest, ...(needs.length ? { needs } : {}) }, { lineWidth: 100 });
 }

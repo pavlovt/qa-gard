@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import type { Topic } from '@qa-gard/core/model';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.js';
 	import InfoTip from '#lib/components/InfoTip.svelte';
@@ -32,6 +33,54 @@
 		}
 	}
 
+	const topicNames: Record<Topic, () => string> = {
+		start: m.topic_start,
+		routes: m.topic_routes,
+		roles: m.topic_roles,
+		login: m.topic_login,
+		forms: m.topic_forms,
+		data: m.topic_data,
+		tests: m.topic_tests,
+		other: m.topic_other,
+	};
+	/** The facts by topic, in the order of the topics. */
+	let factGroups = $derived(
+		(Object.keys(topicNames) as Topic[])
+			.map((topic) => ({ topic, facts: data.files.facts.filter((fact) => fact.topic === topic) }))
+			.filter((group) => group.facts.length),
+	);
+	let open = $derived(data.files.questions.filter((question) => !question.answer));
+	let answered = $derived(data.files.questions.filter((question) => question.answer));
+	let answers = $state<Record<string, string>>({});
+	let demo = $derived(data.server?.executor !== 'claude');
+
+	/** Starts a scan or an exploration and goes to its job. */
+	async function start(what: 'scan' | 'explore') {
+		error = '';
+		try {
+			const job = await api().projects[what](data.project.id);
+			await goto(resolve('/jobs/[id]', { id: job.id }));
+		} catch (e) {
+			error = explain(e);
+		}
+	}
+
+	/** Does something to the project's files and shows them again. */
+	async function change(work: () => Promise<void>) {
+		error = '';
+		try {
+			await work();
+			await invalidateAll();
+		} catch (e) {
+			error = explain(e);
+		}
+	}
+
+	const answer = (event: SubmitEvent, questionId: string) => {
+		event.preventDefault();
+		return change(() => api().projects.answer(data.project.id, questionId, answers[questionId] ?? ''));
+	};
+
 	async function remove() {
 		if (!confirm(m.remove_confirm({ name: data.project.name }))) return;
 		await api().projects.remove(data.project.id);
@@ -63,12 +112,117 @@
 		p class="mt-6 rounded-md border border-dashed p-4 text-sm text-muted-foreground" '{m.no_config()}'
 	}
 
+	if error {
+		p role=alert class="mt-4 text-sm text-destructive" '{error}'
+	}
+
+	div class="mt-10 flex flex-wrap items-center justify-between gap-3" {
+		div class="flex items-center gap-1.5" {
+			h2 class="text-lg font-semibold" '{m.app_model()}'
+			InfoTip topic=model
+		}
+		div class="flex gap-2" {
+			Button size=sm variant=outline disabled={demo} onclick={() => start('scan')} '{data.files.facts.length ? m.scan_again() : m.scan()}'
+			Button size=sm variant=outline disabled={demo || !data.files.config} onclick={() => start('explore')} '{m.explore()}'
+		}
+	}
+	if demo {
+		p class="mt-2 text-sm text-muted-foreground" '{m.needs_key()}'
+	}
+	if data.files.modelError {
+		p role=alert class="mt-2 text-sm text-destructive" '{data.files.modelError}'
+	}
+	if factGroups.length == 0 {
+		p class="mt-2 text-muted-foreground" '{m.no_model()}'
+	} else {
+		details class="mt-3 rounded-md border" {
+			summary class="cursor-pointer px-4 py-3 text-sm" '{m.facts_count({ count: data.files.facts.length })}'
+			div class="divide-y border-t" {
+				each factGroups as group (group.topic) {
+					section class="px-4 py-3" {
+						h3 class="text-sm font-semibold" '{topicNames[group.topic]()}'
+						ul class="mt-1 space-y-1 text-sm" {
+							each group.facts as fact (fact.id) {
+								li {
+									'{fact.fact} '
+									span class="font-mono text-xs text-muted-foreground" '{fact.source}'
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if data.files.questions.length {
+		div class="mt-10 flex items-center gap-1.5" {
+			h2 class="text-lg font-semibold" '{m.questions()}'
+			InfoTip topic=questions
+		}
+		if open.length == 0 {
+			p class="mt-2 text-muted-foreground" '{m.all_answered()}'
+		}
+		ul class="mt-3 divide-y rounded-md border" {
+			each open as question (question.id) {
+				li class="px-4 py-3" {
+					form onsubmit={(event) => answer(event, question.id)} class="grid gap-2" {
+						label for="answer-{question.id}" class="font-medium" '{question.question}'
+						p class="text-sm text-muted-foreground" '{question.why}'
+						textarea id="answer-{question.id}" bind:value={answers[question.id]} required rows=2 class="rounded-md border bg-background px-3 py-2 text-sm"
+						div {
+							Button type=submit size=sm '{m.save_answer()}'
+						}
+					}
+				}
+			}
+			each answered as question (question.id) {
+				li class="px-4 py-3" {
+					p class="font-medium" '{question.question}'
+					p class="mt-1 text-sm" '{question.answer}'
+				}
+			}
+		}
+	}
+
+	if data.files.proposed.length {
+		div class="mt-10 flex items-center gap-1.5" {
+			h2 class="text-lg font-semibold" '{m.proposed_flows()}'
+			InfoTip topic=proposed
+		}
+		ul class="mt-3 divide-y rounded-md border" {
+			each data.files.proposed as flow (flow.id) {
+				li class="px-4 py-3" {
+					div class="flex items-start justify-between gap-4" {
+						div {
+							p class="font-medium" '{flow.title}'
+							p class="text-sm text-muted-foreground" '{flow.goal}'
+						}
+						div class="flex shrink-0 gap-2" {
+							Button size=sm onclick={() => change(() => api().projects.accept(data.project.id, flow.id))} '{m.accept()}'
+							Button size=sm variant=outline onclick={() => change(() => api().projects.reject(data.project.id, flow.id))} '{m.reject()}'
+						}
+					}
+					h3 class="mt-3 text-xs font-semibold text-muted-foreground uppercase" '{m.steps()}'
+					ol class="mt-1 list-decimal ps-5 text-sm" {
+						each flow.steps as step (step.id) {
+							li '{step.do}'
+						}
+					}
+					h3 class="mt-3 text-xs font-semibold text-muted-foreground uppercase" '{m.checks()}'
+					ul class="mt-1 list-disc ps-5 text-sm" {
+						each flow.checks as check (check.id) {
+							li '{check.expect}'
+						}
+					}
+				}
+			}
+		}
+	}
+
 	div class="mt-10 flex items-center gap-1.5" {
 		h2 class="text-lg font-semibold" '{m.flows()}'
 		InfoTip topic=flows
-	}
-	if error {
-		p role=alert class="mt-2 text-sm text-destructive" '{error}'
 	}
 	if data.files.flows.length == 0 {
 		p class="mt-2 text-muted-foreground" '{m.no_flows()}'
@@ -107,10 +261,10 @@
 							TableCell class="whitespace-nowrap" {
 								a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateTime(job.createdAt)}'
 							}
-							TableCell '{flowTitle(job.flowId)}'
+							TableCell '{job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : flowTitle(job.flowId)}'
 							TableCell class="text-muted-foreground" '{job.executor}'
 							TableCell {
-								StatusBadge status={job.status}
+								StatusBadge status={job.status} kind={job.kind}
 							}
 						}
 					}

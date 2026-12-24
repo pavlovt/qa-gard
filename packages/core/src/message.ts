@@ -14,6 +14,17 @@ export const messageCodes = [
 	'check_gave_up',
 	'demo_step',
 	'demo_check',
+	// what a scan or an exploration reports as it goes
+	'scan_listed',
+	'scan_read',
+	'scan_searched',
+	'scan_refused',
+	'scan_saved',
+	'scan_gave_up',
+	'explore_fact',
+	'explore_flow',
+	'explore_gave_up',
+	'model_said',
 	// what the server answers to a request it refuses
 	'project_not_found',
 	'not_a_folder',
@@ -24,6 +35,10 @@ export const messageCodes = [
 	'job_not_found',
 	'job_not_running',
 	'screenshot_not_found',
+	'question_not_found',
+	'proposed_not_found',
+	'flow_exists',
+	'no_api_key',
 ] as const;
 
 export type MessageCode = (typeof messageCodes)[number];
