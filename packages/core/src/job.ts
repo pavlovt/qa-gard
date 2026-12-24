@@ -39,20 +39,21 @@ export type JobEventData =
 export type SuiteEnd = 'done' | 'stopped' | 'limit' | 'error' | 'interrupted';
 
 /**
- * A set of runs: the flows of a project, or the break attempts on one flow, one after the
- * other. Each run in it is a job of its own; this says which.
+ * A set of runs: the flows of a project, the break attempts on one flow, or one flow several
+ * times over (`repeat`), one after the other. Each run in it is a job of its own; this says which.
  */
 export type SuiteRun = {
 	id: string;
 	projectId: string;
-	kind: 'flows' | 'breaks';
-	/** The flow whose break attempts a `breaks` set runs. */
+	kind: 'flows' | 'breaks' | 'repeat';
+	/** The flow whose break attempts a `breaks` set runs, or that a `repeat` set runs again and again. */
 	flow?: string;
 	createdAt: string;
 	/** The job that brings a group's checkout up to date before the first run. Only a group's set has it. */
 	prepare?: string;
 	/**
-	 * The flows it runs, in order; in a `breaks` set, the ids of the attempts. Empty while a
+	 * The flows it runs, in order; in a `breaks` set, the ids of the attempts; in a `repeat`
+	 * set, the number of each run. One on a phone ends in `@phone`. Empty while a
 	 * group that was never prepared is being prepared: its flows are not there yet.
 	 */
 	flows: string[];
@@ -84,6 +85,27 @@ export type Spend = {
 	/** Each day with a call, the latest first. */
 	days: { day: string; cost: number | null }[];
 };
+
+/** One finished run of a flow of the suite. `current`: the flow was then as it is now. */
+export type PastRun = { job: string; status: JobStatus; device: Device; at: string; current: boolean };
+
+/**
+ * How the runs of a flow went lately, the newest first. `unstable`: the flow as it is now
+ * passed and failed by turns on one screen, so its verdict cannot be trusted as it stands:
+ * runs of one repeat set disagreed, or the verdict changed back and forth.
+ */
+export type FlowHistory = { runs: PastRun[]; unstable: boolean };
+
+/** How many past runs of a flow its history has. */
+export const historyLength = 10;
+
+/** Whether verdicts, the newest first, of one flow on one screen show a flow that cannot make up its mind. */
+export function flipFlops(verdicts: readonly boolean[]): boolean {
+	let changes = 0;
+	for (let i = 1; i < verdicts.length; i++) if (verdicts[i] !== verdicts[i - 1]) changes++;
+	// one change is a bug that came or went; back and forth is the flow
+	return changes >= 2;
+}
 
 export type JobEvent = JobEventData & {
 	/** 1, 2, 3… within the job, so a client can ask for what it has not seen. */

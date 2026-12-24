@@ -27,6 +27,15 @@ what it spent, and **Start**, **Pause**, **Resume**, **Stop** and, for an owner,
   whose test account is missing is not run, and the page says why. The button is off while
   any job of the project is running. One set of runs at a time works on an app, the suite or
   the break attempts on a flow, since two would spoil each other's data.
+- **The small squares under a flow** are its last ten runs, the oldest first: filled for
+  passed, red for failed, pale red for an error, grey for stopped. A round one ran on a phone,
+  and a faded one ran before the flow was last changed. Each links to its run.
+- **Run 3 times** runs the flow three times, one after the other, with nothing changed in
+  between. It is a set of runs like **Run all**, with the same spending limit.
+- **Unstable** marks a flow that, as it is now and on one screen, passed and failed by turns:
+  the runs of its last *Run 3 times* disagreed, or its verdict changed back and forth over its
+  last runs. One change is not enough: that is a bug that came or went. See
+  [A flow is marked Unstable](troubleshooting.md#a-flow-is-marked-unstable).
 - **Screen**, beside **Run all**, is the screen that **Run** and **Run all** use: a desktop, a
   phone, or one after the other. See [Screens](screens.md).
 - **The latest set of runs** is shown under the flows, with what it has spent, also to a page

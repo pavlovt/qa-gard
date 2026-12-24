@@ -1,5 +1,6 @@
 import type { Device } from '@qa-gard/core/device';
 import type {
+	FlowHistory,
 	AccountInfo,
 	Breaks,
 	Cell,
@@ -48,6 +49,8 @@ export type ProjectDetails = {
 	jobs: Job[];
 	/** The set of runs that started last, or null. */
 	suite: SuiteRun | null;
+	/** How the runs of each flow went lately, by the flow's id. */
+	history: Record<string, FlowHistory>;
 	/** Only for a flow group: what the list of all groups says about it. */
 	group?: Group;
 };
@@ -167,6 +170,9 @@ export const api = (fetcher: Fetch = fetch) => ({
 		/** `device`: the screen to run on, a desktop when left out. */
 		run: (id: string, flowId: string, device?: Device) =>
 			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/runs${device && device !== 'desktop' ? `?device=${device}` : ''}`, post()),
+		/** Runs one flow several times over, to see whether its verdict is the same each time. */
+		repeat: (id: string, flowId: string, times: number, device: Device = 'desktop') =>
+			call<SuiteRun>(fetcher, `/projects/${id}/flows/${flowId}/repeats`, post({ times, device })),
 		/** Runs every flow of the suite, one after the other, on each of the screens named. */
 		runSuite: (id: string, devices?: Device[]) =>
 			call<SuiteRun>(fetcher, `/projects/${id}/suites`, post(devices ? { devices } : {})),

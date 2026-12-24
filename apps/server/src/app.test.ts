@@ -5,7 +5,7 @@ import { type AddressInfo, connect } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Executor, Job, JobEvent, SuiteRun } from '@qa-gard/core';
+import type { Executor, FlowHistory, Job, JobEvent, SuiteRun } from '@qa-gard/core';
 import { createTestApp } from 'hinojs/testing';
 import { expect, test } from 'vitest';
 import { options } from './app.js';
@@ -1568,5 +1568,62 @@ if (process.argv[2] === 'fail') { console.error('no such table'); process.exit(3
 	// a command that wipes data is never run against what may be the real app
 	writeFileSync(config, 'baseUrl: https://shop.example.com\nreset:\n  command: node reset.mjs\n');
 	expect(await json(await api.request(url, post()))).toMatchObject({ status: 400, code: 'reset_not_test_environment' });
+	await api.close();
+});
+
+test('a flow run several times over is unstable when its runs disagree, and one change of verdict is not', async () => {
+	// the check passes or fails as the test says, run by run
+	const verdicts: boolean[] = [];
+	const executor = (): Executor => ({
+		name: 'scripted',
+		open: async () => {},
+		act: async () => ({ ok: true }),
+		check: async () => ({ passed: verdicts.shift() ?? true, evidence: 'seen' }),
+		close: async () => {},
+	});
+	const api = await app(executor);
+	const { url, ended, job } = await setUp(api);
+	const history = async () => (await json(await api.request(`${url}/history`))) as Record<string, FlowHistory>;
+	const once = async (flow: string, passed: boolean) => {
+		verdicts.push(passed);
+		const started: Job = await json(await api.request(`${url}/flows/${flow}/runs`, post()));
+		await expect.poll(async () => (await job(started.id)).job.status).toBe(passed ? 'passed' : 'failed');
+	};
+
+	// failed, then passed since: a bug that went away, not a flow that cannot make up its mind
+	await once('cart', false);
+	await once('cart', true);
+	await once('cart', true);
+	expect((await history()).cart).toMatchObject({ unstable: false });
+	expect((await history()).cart?.runs.map((run) => run.status)).toEqual(['passed', 'passed', 'failed']);
+	// and back again: now it is the flow
+	await once('cart', false);
+	expect((await history()).cart?.unstable).toBe(true);
+
+	// in one repeat set nothing changed between the runs, so one that disagrees is enough
+	verdicts.push(true, false, true);
+	const set: SuiteRun = await json(await api.request(`${url}/flows/login/repeats`, post({ times: 3 })));
+	expect(set).toMatchObject({ kind: 'repeat', flow: 'login', flows: ['1', '2', '3'] });
+	expect((await api.request(`${url}/suites`, post({}))).status).toBe(409);
+	const done = await ended(set.id);
+	expect(done.ended).toBe('done');
+	expect(Object.keys(done.jobs)).toEqual(['1', '2', '3']);
+	const after = await history();
+	expect(after.login?.unstable).toBe(true);
+	expect(after.login?.runs).toHaveLength(3);
+	expect(after.login?.runs.every((run) => run.current && run.device === 'desktop')).toBe(true);
+	// the project's page has the same
+	expect((await json(await api.request(url))).history.login.unstable).toBe(true);
+
+	// a flow that was changed starts over: what it did before says nothing about it as it is
+	const details = await json(await api.request(url));
+	const login = details.files.flows.find((flow: { id: string }) => flow.id === 'login');
+	await api.request(`${url}/flows`, post({ flow: { ...login, title: 'Log in again' } }));
+	const changed = await history();
+	expect(changed.login?.unstable).toBe(false);
+	expect(changed.login?.runs.every((run) => !run.current)).toBe(true);
+
+	expect((await api.request(`${url}/flows/login/repeats`, post({ times: 1 }))).status).toBe(400);
+	expect((await api.request(`${url}/flows/missing/repeats`, post({ times: 2 }))).status).toBe(404);
 	await api.close();
 });

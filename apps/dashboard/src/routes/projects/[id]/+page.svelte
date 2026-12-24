@@ -21,7 +21,7 @@
 	} from '#lib/components/ui/table/index.js';
 	import { removeGroup } from '#lib/groups.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { dateTime, explain, say, money } from '#lib/say.js';
+	import { dateTime, explain, say, money, status } from '#lib/say.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -66,8 +66,19 @@
 	/** What a set names its runs by: flows, or the break attempts on one flow. */
 	const runName = (id: string) => {
 		const { flow, device } = splitEntry(id);
-		return (suite?.kind === 'breaks' ? flow : flowTitle(flow)) + (device === 'phone' ? ` (${m.on_phone()})` : '');
+		const name = suite?.kind === 'breaks' ? flow : suite?.kind === 'repeat' ? m.run_n({ n: flow }) : flowTitle(flow);
+		return name + (device === 'phone' ? ` (${m.on_phone()})` : '');
 	};
+
+	/** How many times Repeat runs a flow. */
+	const repeats = 3;
+	const repeat = (flowId: string) =>
+		change(
+			async () =>
+				void (await api().projects.repeat(data.project.id, flowId, repeats, screens === 'phone' ? 'phone' : 'desktop')),
+		);
+	/** The colour of a past run in a flow's history. */
+	const trendColor = { passed: 'bg-primary', failed: 'bg-destructive', error: 'bg-destructive/50' } as Record<string, string>;
 
 	/** The group's checkout is being brought up to date for this set: no run of it has started yet. */
 	let preparing = $derived(data.jobs.some((job) => job.id === suite?.prepare && !isFinal(job.status)));
@@ -387,6 +398,8 @@
 			div role=status class="mt-3 rounded-md border border-dashed p-3 text-sm" {
 				if suite.kind == "breaks" {
 					p class="font-medium" '{m.suite_breaks({ flow: flowTitle(suite.flow ?? null) })}'
+				} else if suite.kind == "repeat" {
+					p class="font-medium" '{m.suite_repeat({ flow: flowTitle(suite.flow ?? null) })}'
 				}
 				if suite.finished {
 					p '{suite.flows.length ? m.suite_done({ passed: suiteJobs.filter((job) => job.status == "passed").length, total: suite.flows.length }) : m.suite_nothing_run()}'
@@ -435,8 +448,22 @@
 					li class="px-4 py-3" {
 						div class="flex flex-wrap items-center justify-between gap-4" {
 							div class="min-w-48 flex-1" {
-								p class="font-medium" '{flow.title}'
+								p class="flex flex-wrap items-center gap-2 font-medium" {
+									'{flow.title}'
+									if data.history[flow.id]?.unstable {
+										span title={m.unstable_hint()} class="rounded-md border border-destructive px-1.5 py-0.5 text-xs font-normal text-destructive" '{m.unstable()}'
+									}
+								}
 								p class="text-sm text-muted-foreground" '{flow.goal} · {m.steps_count({ count: flow.steps.length })}, {m.checks_count({ count: flow.checks.length })}'
+								if data.history[flow.id]?.runs.length {
+									ul aria-label={m.history_of({ flow: flow.title })} class="mt-1.5 flex items-center gap-1" {
+										each [...data.history[flow.id].runs].reverse() as past (past.job) {
+											li {
+												a href={resolve('/jobs/[id]', { id: past.job })} title={m.past_run({ status: status(past.status), date: dateTime(past.at) }) + (past.device == "phone" ? " · " + m.on_phone() : "") + (past.current ? "" : " · " + m.past_run_older())} aria-label={m.past_run({ status: status(past.status), date: dateTime(past.at) })} class={["block size-2.5 rounded-sm", trendColor[past.status] ?? "bg-muted-foreground/40", past.current ? "" : "opacity-40", past.device == "phone" ? "rounded-full" : ""]}
+											}
+										}
+									}
+								}
 							}
 							div class="flex flex-wrap items-center gap-2" {
 								if lastRun(flow.id) {
@@ -452,6 +479,7 @@
 								}
 								Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.edit()}'
 								Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: flow.id })} '{m.break_testing()}'
+								Button size=sm variant=outline disabled={following || !data.files.config} title={m.repeat_hint({ times: repeats })} onclick={() => repeat(flow.id)} '{m.repeat({ times: repeats })}'
 								Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
 							}
 						}

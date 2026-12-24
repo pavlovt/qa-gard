@@ -235,7 +235,7 @@ export const tools: Tool[] = [
 		name: 'get_project',
 		title: 'Look at a project',
 		description:
-			"What the `.qa-gard` folder of a project holds and what ran last: the config, the flows of the suite, the drafts (with the checks that are still guesses), the open questions of the scan, the goals of the app's users, the flows a code change may have affected, the test accounts by role (never a password), files that could not be read, the latest jobs, and the latest run of the suite (`latestSuite`, also one started in the dashboard: its `suite` is what wait_for_suite, pause_suite and stop_suite take). For a flow group, also its branch, state and commit. `facts: true` adds the app model.",
+			"What the `.qa-gard` folder of a project holds and what ran last: the config, the flows of the suite, the drafts (with the checks that are still guesses), the open questions of the scan, the goals of the app's users, the flows a code change may have affected, the test accounts by role (never a password), files that could not be read, the latest jobs, the flows whose verdict changed back and forth as they are now (`unstable`: one run of such a flow says little, see repeat_flow), and the latest run of the suite (`latestSuite`, also one started in the dashboard: its `suite` is what wait_for_suite, pause_suite and stop_suite take). For a flow group, also its branch, state and commit. `facts: true` adds the app model.",
 		input: {
 			project,
 			facts: z.boolean().default(false).describe('Also the app model: every fact the scan and the exploration found'),
@@ -243,7 +243,8 @@ export const tools: Tool[] = [
 		readOnly: true,
 		run: async ({ project: ref, facts }, { client }) => {
 			const id = await projectId(client, ref);
-			const { project: found, files, jobs, suite, group } = await client.projects.get(id);
+			const { project: found, files, jobs, suite, group, history } = await client.projects.get(id);
+			const unstable = Object.entries(history ?? {}).flatMap(([flow, past]) => (past.unstable ? [flow] : []));
 			const accounts = files.config ? await client.projects.accounts(id).catch(() => []) : [];
 			return {
 				project: found,
@@ -251,6 +252,7 @@ export const tools: Tool[] = [
 				config: files.config,
 				...(files.configError ? { configError: files.configError } : {}),
 				flows: files.flows.map(flowLine),
+				...(unstable.length ? { unstable } : {}),
 				...(files.flowErrors.length ? { flowErrors: files.flowErrors } : {}),
 				drafts: files.drafts.map((draft) => ({
 					...flowLine(draft),
@@ -410,6 +412,26 @@ export const tools: Tool[] = [
 		input: { project, flow: flowId, device, wait },
 		run: async ({ project: ref, flow, device: on, wait: seconds }, context) =>
 			started(context, await context.client.projects.run(await projectId(context.client, ref), flow, on), seconds),
+	}),
+	tool({
+		name: 'repeat_flow',
+		title: 'Run a flow several times over',
+		description:
+			'Runs one flow of the suite `times` times, one after the other, with nothing changed in between, and reports each run like run_suite, with the number of the run as `flow`. Use it when a verdict surprises you, or before trusting a new flow: runs that disagree show a flow that is `unstable`, and then the thing to fix is usually the flow (a step or a check worded loosely, data that is not the same each time), which a person does, and sometimes the app, which does not always do the same. Costs `times` runs. A set like run_suite: one at a time on an app, with the spending limit, and wait_for_suite and stop_suite take its `suite`.',
+		input: {
+			project,
+			flow: flowId,
+			times: z.number().int().min(2).max(10).default(3).describe('How many runs'),
+			device,
+			wait,
+		},
+		run: async ({ project: ref, flow, times, device: on, wait: seconds }, context) => {
+			const id = await projectId(context.client, ref);
+			const set = await context.client.projects.repeat(id, flow, times, on);
+			const report = await followSuite(context, id, set.id, seconds);
+			const verdicts = new Set(report.runs.map((line) => line.status).filter((status) => status === 'passed' || status === 'failed'));
+			return { project: id, flow, ...(report.finished ? { unstable: verdicts.size === 2 } : {}), ...report };
+		},
 	}),
 	tool({
 		name: 'run_suite',

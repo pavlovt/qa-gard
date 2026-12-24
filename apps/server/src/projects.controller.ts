@@ -67,6 +67,10 @@ const suite = {
 };
 const suiteId = { params: z.object({ id: z.uuid(), suiteId: z.uuid() }) };
 const variant = { params: z.object({ id: z.uuid(), flowId, variantId: flowId }) };
+const repeat = {
+	...run,
+	body: z.object({ times: z.number().int().min(2).max(10).default(3), device: Device.default('desktop') }),
+};
 const variantOn = { ...variant, ...onDevice };
 const tryOn = { ...draft, ...onDevice };
 
@@ -108,7 +112,8 @@ export class ProjectController {
 		const needed = [...Object.values(suite?.jobs ?? {}), ...(suite?.prepare ? [suite.prepare] : [])];
 		for (const id of needed) if (!listed.has(id)) jobs.push(this.jobs.get(id));
 		const group = project.parentId === undefined ? {} : { group: this.jobs.group(project.id) };
-		return { project, files: this.projects.files(project), jobs, suite, ...group };
+		const history = this.jobs.history(project.id);
+		return { project, files: this.projects.files(project), jobs, suite, history, ...group };
 	}
 
 	/** Changes what qa-gard keeps about a project: its description, and its spending limit for a set of runs. */
@@ -317,6 +322,18 @@ export class ProjectController {
 	@HttpCode(204)
 	async stopSuite({ params }: Input<typeof suiteId>) {
 		await this.jobs.stopSuite(params.id, params.suiteId);
+	}
+
+	/** Runs one flow several times over, to see whether it gives the same verdict each time. */
+	@Post(':id/flows/:flowId/repeats', repeat)
+	repeat({ params, body }: Input<typeof repeat>) {
+		return this.jobs.startRepeat(params.id, params.flowId, body.times, body.device);
+	}
+
+	/** How the runs of each flow went lately, and which flows are unstable. */
+	@Get(':id/history', byId)
+	history({ params }: Input<typeof byId>) {
+		return this.jobs.history(params.id);
 	}
 
 	@Post(':id/flows/:flowId/runs', runOn)

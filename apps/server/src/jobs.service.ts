@@ -14,6 +14,9 @@ import {
 	isTestEnvironment,
 	variantFlow,
 	type Flow,
+	type FlowHistory,
+	flipFlops,
+	historyLength,
 	type Group,
 	isFinal,
 	type Job,
@@ -459,6 +462,86 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			// a group's home is there once the branch's flows were copied into it
 			group ? { plan: existsSync(project.home) ? plan() : null, later: plan } : { plan: plan() },
 		);
+	}
+
+	/**
+	 * Runs one flow several times over, one after the other, to see whether it gives the same
+	 * verdict each time. Nothing changes in between, so runs that disagree show a flow (or an
+	 * app) that cannot be trusted as it stands. A set like the others: one at a time on an app,
+	 * with the project's spending limit.
+	 */
+	startRepeat(projectId: string, flowId: string, times: number, device: Device = 'desktop'): SuiteRun {
+		const project = this.ready(projectId);
+		const files = this.projects.files(project);
+		const config = this.config(project, files);
+		this.flow(project, files, flowId);
+		const ids = Array.from({ length: times }, (_, index) => entryOf(String(index + 1), device));
+		return this.startSet(
+			project,
+			{ kind: 'repeat', flow: flowId },
+			(_entry, watch) => this.startRun(projectId, flowId, watch, device),
+			{ plan: { config, ids }, firstOrFail: true },
+		);
+	}
+
+	/**
+	 * How the runs of each flow of the suite went lately: tries of drafts and break attempts
+	 * are not among them. A flow is `unstable` when, as it is now and on one screen, the runs
+	 * of its latest repeat set disagreed, or its verdict changed back and forth.
+	 */
+	history(projectId: string): Record<string, FlowHistory> {
+		const project = this.projects.get(projectId);
+		const now = new Map(this.projects.files(project).flows.map((flow) => [flow.id, JSON.stringify(flow)]));
+		const rows = this.sql
+			.prepare(
+				`select id, flow_id, status, device, created_at, flow from jobs
+				where project_id = ? and kind = 'run' and draft = 0 and variant_id is null and flow_id is not null
+				and status in ('passed', 'failed', 'stopped', 'error') order by created_at desc, rowid desc limit 1000`,
+			)
+			.all(projectId) as Pick<Row, 'id' | 'flow_id' | 'status' | 'device' | 'created_at' | 'flow'>[];
+		const history: Record<string, FlowHistory> = {};
+		const byJob = new Map<string, FlowHistory['runs'][number]>();
+		for (const row of rows) {
+			const flow = row.flow_id as string;
+			if (!now.has(flow)) continue;
+			const run = {
+				job: row.id,
+				status: row.status,
+				device: row.device ?? 'desktop',
+				at: row.created_at,
+				// both are the same flow written out the same way: no need to read the stored one
+				current: row.flow === now.get(flow),
+			};
+			byJob.set(run.job, run);
+			history[flow] ??= { runs: [], unstable: false };
+			if (history[flow].runs.length < historyLength) history[flow].runs.push(run);
+		}
+		const verdict = (run: FlowHistory['runs'][number]) => run.status === 'passed' || run.status === 'failed';
+		for (const flow of Object.values(history)) {
+			const devices = new Set(flow.runs.map((run) => run.device));
+			flow.unstable = [...devices].some((device) =>
+				flipFlops(
+					flow.runs
+						.filter((run) => run.device === device && run.current && verdict(run))
+						.map((run) => run.status === 'passed'),
+				),
+			);
+		}
+		// the runs of one repeat set had nothing change between them: there one disagreement is enough
+		const sets = this.sql.prepare('select data from suites where project_id = ? order by rowid desc').all(projectId) as {
+			data: string;
+		}[];
+		const seen = new Set<string>();
+		for (const { data } of sets) {
+			const set = this.sets.get((JSON.parse(data) as SuiteRun).id)?.run ?? (JSON.parse(data) as SuiteRun);
+			if (set.kind !== 'repeat' || !set.flow || seen.has(set.flow)) continue;
+			seen.add(set.flow);
+			const runs = Object.values(set.jobs).flatMap((id) => byJob.get(id) ?? []);
+			const verdicts = new Set(runs.filter((run) => run.current && verdict(run)).map((run) => run.status));
+			const flow = history[set.flow];
+			if (flow && verdicts.size === 2) flow.unstable = true;
+		}
+		return history;
 	}
 
 	private noSet(project: Project, url = project.name) {

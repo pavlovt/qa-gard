@@ -55,6 +55,24 @@ you: reword the step on the job's page, try it again as it is, or stop.
 **"There is nothing to compare with" on "Propose from what changed".** The repository is
 not under git, or it was scanned before it was. Scan it again.
 
+## A flow is marked Unstable
+
+As it is now, the flow passed and failed by turns, so one run of it says little. Open two runs
+that disagree (the squares under the flow) and compare what each step did and what each check
+saw. The usual reasons, most frequent first:
+
+- **The data was not the same.** An earlier run left something behind. Give the project a
+  [`reset` command](configuration.md#resetting-the-test-data), or make the flow use values of
+  its own.
+- **A check is worded loosely**, so that two honest readers decide it differently: "the list
+  looks right". Say the one fact that must be true, with the exact words or numbers.
+- **A step leaves room**: "add a product" adds a different one each time. Name it.
+- **The app does not always do the same**: a race, a timeout, an order that is not fixed. Then
+  the flow has found a bug.
+
+After a change to the flow its earlier runs no longer count. **Run 3 times** on the project
+page, or `repeat_flow` over MCP, shows whether it now agrees with itself.
+
 ## "The reset command (…) failed", or "did not end within … seconds"
 
 The [`reset` command](configuration.md#resetting-the-test-data) of `config.yml` ended with

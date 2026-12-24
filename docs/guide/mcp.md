@@ -65,6 +65,7 @@ password is changed.
 | `answer_question` | Answer a question the scan could not |
 | `draft_flow`, `save_draft`, `try_draft`, `reword_step`, `accept_draft`, `reject_draft` | [Write a flow](authoring.md): draft it for a goal, try it against the app, reword a step that could not be done, move it to the suite |
 | `run_flow` | Run a flow of the suite to a verdict. With `device: phone`, on a [phone-sized touch screen](screens.md) |
+| `repeat_flow` | Run one flow several times over, to see whether its verdict is the same each time: `unstable` when the runs disagree |
 | `run_suite`, `wait_for_suite` | Run every flow of the suite, or the ones named, one after the other, and report each: the verdict, the checks that failed, the step a run could not do |
 | `pause_suite`, `resume_suite`, `stop_suite` | Hold such a run after the current step, let it go on, or end it |
 | `list_groups` | The [flow groups](flow-groups.md) of git projects, with their branch, state and latest run |

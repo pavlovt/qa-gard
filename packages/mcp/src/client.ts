@@ -1,5 +1,6 @@
 import type {
 	Device,
+	FlowHistory,
 	AccountInfo,
 	AttemptOutcome,
 	Breaks,
@@ -47,6 +48,7 @@ export type ProjectDetails = {
 	jobs: Job[];
 	/** The set of runs that started last, or null. */
 	suite: SuiteRun | null;
+	history?: Record<string, FlowHistory>;
 	/** Only for a flow group. */
 	group?: Group;
 };
@@ -132,6 +134,8 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 				call<void>(`/projects/${id}/drafts/${flow}/reject`, post({ reason })),
 			run: (id: string, flow: string, device?: Device) =>
 				call<Job>(`/projects/${id}/flows/${flow}/runs${on(device)}`, post()),
+			repeat: (id: string, flow: string, times: number, device?: Device) =>
+				call<SuiteRun>(`/projects/${id}/flows/${flow}/repeats`, post({ times, ...(device ? { device } : {}) })),
 			runSuite: (id: string, flows?: string[], devices?: Device[]) =>
 				call<SuiteRun>(`/projects/${id}/suites`, post({ ...(flows ? { flows } : {}), ...(devices ? { devices } : {}) })),
 			suite: (id: string, suite: string) => call<SuiteRun>(`/projects/${id}/suites/${suite}`),
