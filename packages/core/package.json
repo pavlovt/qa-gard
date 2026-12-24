@@ -12,7 +12,8 @@
 		"./project": "./src/project.ts",
 		"./model": "./src/model.ts",
 		"./breaks": "./src/breaks.ts",
-		"./accounts": "./src/accounts.ts"
+		"./accounts": "./src/accounts.ts",
+		"./app": "./src/app.ts"
 	},
 	"scripts": {
 		"test": "vitest run",

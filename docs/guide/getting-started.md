@@ -45,7 +45,7 @@ what the model saw. The run takes about ten seconds and uses about 45,000 input 
 
 ## Test your own app
 
-1. Start your app.
+1. Start your app, or let qa-gard do it with [`start`](configuration.md#starting-the-app).
 2. In its repository, make a `.qa-gard` folder with a [`config.yml`](configuration.md) that
    says where the app answers, and one [flow file](flows.md) in `.qa-gard/flows`.
 3. Add the repository as a project in the dashboard, and run the flow.

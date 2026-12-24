@@ -189,7 +189,7 @@
 		}
 	}
 	if reason {
-		p class="mt-2 text-sm text-muted-foreground" '{say(reason)}'
+		p class="mt-2 text-sm whitespace-pre-line text-muted-foreground" '{say(reason)}'
 	}
 	if error {
 		p role=alert class="mt-2 text-sm text-destructive" '{error}'

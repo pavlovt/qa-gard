@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
 	coverage,
 	type AttemptOutcome,
+	CodedError,
+	type Executor,
 	factLines,
 	isTestEnvironment,
 	variantFlow,
@@ -23,6 +25,7 @@ import {
 	totalCost,
 	type Usage,
 } from '@qa-gard/core';
+import { AppPool, type AppStart, appStart } from '@qa-gard/core/app';
 import { Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
 import { Database } from './db.js';
 import { AccountService } from './accounts.service.js';
@@ -68,6 +71,10 @@ type Live = {
 	waiting?: { step: Step; go: (next: Step) => void };
 };
 
+/** The app a run has to start: none for the demo executor, which opens no browser. */
+const browserApp = (executor: Executor, config: ProjectConfig, project: Project) =>
+	executor.name === 'demo' ? null : appStart(config, project.path);
+
 /**
  * Starts jobs, records what happens in them, and lets a client follow and control one.
  * Events are stored as they happen, so a job can be read after it ended and after a restart.
@@ -80,6 +87,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private agents = inject(Agents);
 	private accounts = inject(AccountService);
 	private live = new Map<string, Live>();
+	// PORT is where qa-gard itself listens: an app that took it from here would ask for the same
+	private apps = new AppPool({ drop: ['PORT'] });
 	private closing = false;
 
 	/** A job that a previous process left unfinished has no browser any more: it cannot go on. */
@@ -101,6 +110,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		this.closing = true;
 		for (const job of this.live.values()) job.control.stop();
 		await Promise.all([...this.live.values()].map((job) => job.done));
+		await this.apps.close();
 	}
 
 	list(projectId: string, limit = 50): Job[] {
@@ -140,6 +150,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
+				app: browserApp(executor, config, project),
 				work: (control) => runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login }),
 			};
 		});
@@ -162,6 +173,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
+				app: browserApp(executor, config, project),
 				work: (control) =>
 					runFlow({
 						flow,
@@ -258,6 +270,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		this.needModel();
 		return this.start('hunt', projectId, { flow }, (_id, emit) => ({
 			executor: config.models.steps,
+			app: appStart(config, project.path),
 			work: (control) =>
 				runTask(control, emit, async (task) => {
 					const found = await this.agents.hunt(
@@ -309,6 +322,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const executor = this.executors.create({ jobId: id, config, knowledge: factLines(files.facts), emit });
 			return {
 				executor: executor.name,
+				app: browserApp(executor, config, project),
 				work: (control) =>
 					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults, login }),
 			};
@@ -456,6 +470,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		this.needModel();
 		return this.start('explore', projectId, {}, (_id, emit) => ({
 			executor: config.models.steps,
+			app: appStart(config, project.path),
 			work: (control) =>
 				runTask(control, emit, async (task) => {
 					const found = await this.agents.explore(
@@ -499,7 +514,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			id: string,
 			emit: (event: JobEventData) => void,
 			live: Live,
-		) => { executor: string; work: (control: RunControl) => Promise<JobStatus> },
+		) => { executor: string; app?: AppStart | null; work: (control: RunControl) => Promise<JobStatus> },
 	): Job {
 		const id = randomUUID();
 		const control = new RunControl();
@@ -508,7 +523,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			for (const wake of live.listeners) wake();
 		};
 		const live: Live = { control, seq: 0, listeners: new Set(), done: Promise.resolve(), emit };
-		const { executor, work } = begin(id, emit, live);
+		const { executor, app, work } = begin(id, emit, live);
 		const job: Job = {
 			id,
 			kind,
@@ -540,11 +555,44 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			);
 
 		this.live.set(job.id, live);
-		live.done = work(control).finally(() => {
+		live.done = (app ? this.withApp(app, control, emit, () => work(control)) : work(control)).finally(() => {
 			this.live.delete(job.id);
 			for (const wake of live.listeners) wake();
 		});
 		return job;
+	}
+
+	/** Does the work with the app up: starts it when nothing answers, and lets go of it afterwards. */
+	private async withApp(
+		app: AppStart,
+		control: RunControl,
+		emit: (event: JobEventData) => void,
+		work: () => Promise<JobStatus>,
+	): Promise<JobStatus> {
+		let release: () => Promise<void>;
+		try {
+			release = await this.apps.use(app, {
+				signal: control.signal,
+				onStarting: () => {
+					emit({ type: 'status', status: 'running' });
+					emit({ type: 'log', message: message('app_starting', { command: app.command }) });
+				},
+				onReady: () => emit({ type: 'log', message: message('app_ready', { url: app.url }) }),
+			});
+		} catch (error) {
+			const status = control.stopped ? 'stopped' : 'error';
+			const reason =
+				error instanceof CodedError
+					? error.asMessage
+					: message('unexpected', { detail: error instanceof Error ? error.message : String(error) });
+			emit({ type: 'status', status, ...(status === 'error' ? { reason } : {}) });
+			return status;
+		}
+		try {
+			return await work();
+		} finally {
+			await release();
+		}
 	}
 
 	pause(id: string) {

@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Executor } from '@qa-gard/core';
@@ -184,4 +186,35 @@ test("qa-gard's own sentences are said in English, and the model's are left as t
 		'http://x.test',
 	);
 	expect(plain(undefined)).toBe('');
+});
+
+test('a suite starts the app once for all its runs, unless it is given an address', async () => {
+	const port = await new Promise<number>((resolve) => {
+		const server = createServer().listen(0, () => {
+			const { port } = server.address() as AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+	const url = `http://127.0.0.1:${port}`;
+	const dir = repository(`baseUrl: ${url}\nstart:\n  command: node app.mjs\n`);
+	writeFileSync(
+		join(dir, 'app.mjs'),
+		`import { createServer } from 'node:http';\ncreateServer((request, response) => response.end()).listen(${port});`,
+	);
+	expect(loadSuite(dir, { baseUrl: url }).config.start).toBeUndefined();
+
+	const lines: string[] = [];
+	const options = { executor: executor([], []), account: admin, log: (line: string) => lines.push(line) };
+	const results = await runSuite(loadSuite(dir), options);
+	expect(exitCode(results)).toBe(0);
+	expect(lines.filter((line) => line.startsWith('Starting the app'))).toHaveLength(1);
+	await expect(fetch(url)).rejects.toThrow();
+
+	writeFileSync(join(dir, 'app.mjs'), "console.error('no database'); process.exit(1);");
+	const failed = await runSuite(loadSuite(dir), options);
+	expect(failed.map((result) => [result.status, result.reason?.includes('no database')])).toEqual([
+		['error', true],
+		['error', true],
+	]);
+	expect(exitCode(failed)).toBe(2);
 });

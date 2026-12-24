@@ -22,7 +22,7 @@ other, prints a report, and ends with an exit code.
 |---|---|
 | `--flows a,b` | Run only these flows, by id |
 | `--breaks` | Also run the [break attempts](break-testing.md) of those flows. Only against a test environment |
-| `--base-url <url>` | Test the app at this address instead of the `baseUrl` of `config.yml`: a preview deployment, a port CI chose |
+| `--base-url <url>` | Test the app at this address instead of the `baseUrl` of `config.yml`: a preview deployment, a port CI chose. Nothing is started: someone else runs the app there |
 | `--out <folder>` | Write `report.md`, `report.json` and the screenshots of every run there |
 
 A flow file that cannot be read stops the command before anything runs. In the dashboard
@@ -33,7 +33,10 @@ build.
 
 - `ANTHROPIC_API_KEY` in the environment. Runs cost what they cost in the dashboard: see
   [Cost](cost.md).
-- The tested app, running and reachable from the job. Start it in an earlier step.
+- The tested app, running and reachable from the job. Start it in an earlier step, or let
+  the suite do it: with [`start`](configuration.md#starting-the-app) in `config.yml` and no
+  `--base-url`, it starts the app once for all runs and ends it afterwards. The app's
+  dependencies must be installed first, and it does not get the `QA_GARD_*` variables.
 - Chromium for Playwright: `pnpm --filter @qa-gard/browser exec playwright install chromium`.
 - For flows that [log in](login.md), the account of each role in the environment:
   `QA_GARD_ACCOUNT_<ROLE>_USERNAME`, `_PASSWORD` and, with a one-time code, `_TOTP`.

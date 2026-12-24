@@ -9,6 +9,11 @@ export const messageCodes = [
 	'app_unreachable',
 	'server_restarted',
 	'unexpected',
+	// starting the tested app, for a config with `start`
+	'app_starting',
+	'app_ready',
+	'app_exited',
+	'app_not_answering',
 	// what an executor reports in place of the model
 	'step_gave_up',
 	'check_gave_up',

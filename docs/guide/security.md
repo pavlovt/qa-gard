@@ -13,6 +13,18 @@ server refuses to start that way on any address but this machine's.
 A request that changes something is refused when the browser says another site started
 it, with or without sign-in, so a page you visit cannot start a run on your machine.
 
+## A repository can make qa-gard run a command
+
+With `start` in `.qa-gard/config.yml`, a run executes `start.command` through a shell, on
+the machine qa-gard runs on, with the rights of the user that runs qa-gard. Add only
+repositories whose code and config you would run yourself, and read a change to
+`config.yml` as you would read a change to a script. This matters in CI too: a pull request
+can change the command.
+
+The command does not get `ANTHROPIC_API_KEY` or any `QA_GARD_*` variable, but that is no
+sandbox: it gets the rest of the environment, and can read the files that user can read,
+qa-gard's data folder and `apps/server/.env` among them.
+
 ## A run acts for real
 
 The model clicks, types and submits in the tested app. Point `baseUrl` at a test copy with

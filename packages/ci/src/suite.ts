@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
 	type Account,
 	type AttemptOutcome,
+	CodedError,
 	type Executor,
 	type Fact,
 	type Fault,
@@ -23,12 +24,14 @@ import {
 	type Usage,
 	variantFlow,
 } from '@qa-gard/core';
+import { AppPool, appStart } from '@qa-gard/core/app';
 import { plain, type SuiteResult } from './report.js';
 
 /** One thing to run: a flow, or a break attempt on one. */
 export type SuiteItem = { flow: Flow; variant?: string; faults?: Fault[] };
 
-export type Suite = { config: ProjectConfig; facts: Fact[]; items: SuiteItem[] };
+/** `root` is the repository: where `start.command` of its config runs. */
+export type Suite = { root: string; config: ProjectConfig; facts: Fact[]; items: SuiteItem[] };
 
 const isYaml = (file: string) => /\.ya?ml$/.test(file);
 const isBreaks = (file: string) => /\.breaks\.ya?ml$/.test(file);
@@ -42,7 +45,11 @@ export function loadSuite(root: string, options: { flows?: string[]; breaks?: bo
 	const read = (path: string) => readFileSync(join(root, path), 'utf8');
 	if (!existsSync(join(root, layout.config))) throw new Error(`${join(root, layout.config)} does not exist`);
 	const config = parseProjectConfig(read(layout.config));
-	if (options.baseUrl) config.baseUrl = new URL(options.baseUrl).toString().replace(/\/$/, '');
+	if (options.baseUrl) {
+		config.baseUrl = new URL(options.baseUrl).toString().replace(/\/$/, '');
+		// someone else runs the app at that address
+		delete config.start;
+	}
 	const facts = existsSync(join(root, layout.model)) ? parseAppModel(read(layout.model)).facts : [];
 
 	const dir = join(root, layout.flows);
@@ -77,7 +84,7 @@ export function loadSuite(root: string, options: { flows?: string[]; breaks?: bo
 			}
 		}
 	}
-	return { config, facts, items };
+	return { root, config, facts, items };
 }
 
 export type RunSuiteOptions = {
@@ -87,6 +94,8 @@ export type RunSuiteOptions = {
 	account: (role: string) => Account | null;
 	log?: (line: string) => void;
 	signal?: AbortSignal;
+	/** The apps of `start`; a test gives its own to wait less. */
+	apps?: AppPool;
 };
 
 const oracleNames: Record<string, string> = {
@@ -96,8 +105,54 @@ const oracleNames: Record<string, string> = {
 	'no-endless-spinner': 'Nothing is left loading',
 };
 
-/** Runs the items one after the other, each in a browser of its own. */
+const described = (item: SuiteItem) => ({
+	flow: item.flow.id,
+	title: item.flow.title,
+	...(item.variant ? { variant: item.variant } : {}),
+});
+
+/**
+ * Runs the items one after the other, each in a browser of its own. A config with `start`
+ * has its app started once, for all of them, and ended afterwards.
+ */
 export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<SuiteResult[]> {
+	const log = options.log ?? (() => {});
+	const app = appStart(suite.config, suite.root);
+	if (!app) return runItems(suite, options);
+
+	const apps = options.apps ?? new AppPool();
+	try {
+		try {
+			await apps.use(app, {
+				...(options.signal ? { signal: options.signal } : {}),
+				onStarting: () => log(plain({ code: 'app_starting', params: { command: app.command } })),
+				onReady: () => log(plain({ code: 'app_ready', params: { url: app.url } })),
+			});
+		} catch (error) {
+			// without the app nothing has a verdict, and every run says why
+			const stopped = options.signal?.aborted;
+			const reason = stopped
+				? ''
+				: error instanceof CodedError
+					? plain(error.asMessage)
+					: plain({ code: 'unexpected', params: { detail: error instanceof Error ? error.message : String(error) } });
+			if (reason) log(reason);
+			return suite.items.map((item) => ({
+				...described(item),
+				status: stopped ? 'stopped' : 'error',
+				failed: [],
+				...(reason ? { reason } : {}),
+				cost: 0,
+				seconds: 0,
+			}));
+		}
+		return await runItems(suite, options);
+	} finally {
+		await apps.close();
+	}
+}
+
+async function runItems(suite: Suite, options: RunSuiteOptions): Promise<SuiteResult[]> {
 	const { config } = suite;
 	const log = options.log ?? (() => {});
 	const results: SuiteResult[] = [];
@@ -106,7 +161,7 @@ export async function runSuite(suite: Suite, options: RunSuiteOptions): Promise<
 		if (options.signal?.aborted) break;
 		const { flow } = item;
 		const name = item.variant ? `${flow.id} / ${item.variant}` : flow.id;
-		const base = { flow: flow.id, title: flow.title, ...(item.variant ? { variant: item.variant } : {}) };
+		const base = described(item);
 		const account = flow.role ? options.account(flow.role) : null;
 		if (needsAccount(config, flow.role, account)) {
 			log(`${name}: no test account for the role '${flow.role}'`);

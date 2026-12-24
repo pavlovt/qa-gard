@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0
+
+- **Starting the app.** With `start` in `config.yml`, a job that opens the tested app in a
+  browser, and `pnpm suite`, run `start.command` when nothing answers at `readyUrl` (by
+  default `baseUrl`), wait for it, and end it with everything it started afterwards. Jobs at
+  the same time share it. The command does not get qa-gard's API key or `QA_GARD_*` variables.
+  A repository's config can now make the qa-gard machine run a command: see
+  [Security](docs/guide/security.md).
+
 ## 0.10.0
 
 - **Signing in.** The server asks who you are. The first person to open the dashboard

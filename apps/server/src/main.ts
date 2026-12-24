@@ -16,7 +16,12 @@ if (env.QA_GARD_AUTH === 'off' && !local) {
 }
 
 // Starts the server, and closes the app when the process is told to stop.
-await listen(await buildApp(), { port: env.PORT, hostname: env.QA_GARD_HOST });
+await listen(await buildApp(), {
+	port: env.PORT,
+	hostname: env.QA_GARD_HOST,
+	// SIGHUP too: a closed terminal must not leave a started app behind
+	signals: ['SIGTERM', 'SIGINT', 'SIGHUP'],
+});
 console.log(
 	`qa-gard server on http://${env.QA_GARD_HOST}:${env.PORT}/api, data in ${env.QA_GARD_DATA}, sign-in ${env.QA_GARD_AUTH}`,
 );

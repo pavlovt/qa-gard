@@ -56,8 +56,8 @@ const suite = (() => {
 if (suite.items.length === 0) fail(`${root} has no flow to run`);
 
 const stopping = new AbortController();
-process.once('SIGINT', () => stopping.abort());
-process.once('SIGTERM', () => stopping.abort());
+// `on`, not `once`: a second Ctrl+C must not end this process before the app it started
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => stopping.abort());
 
 const results = await runSuite(suite, {
 	signal: stopping.signal,

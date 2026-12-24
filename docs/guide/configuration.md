@@ -27,9 +27,38 @@ language: en
 | `language` | no | A language tag such as `en` or `es`. What the model writes for you is in this language. Flows are never translated, and the tested app can be in any language. |
 | `environment` | no | `test` or `production`. Break attempts run only against a test environment. Left out, an app on this machine counts as one and anything else does not. See [Where break attempts may run](break-testing.md#where-break-attempts-may-run). |
 | `login` | no | `url`, `roles` and `hint`: which roles start a run logged in. The accounts are not in this file. See [Logging in](login.md). |
-| `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. Recorded, not acted on yet. |
+| `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. See [Starting the app](#starting-the-app). |
 
 There are no secrets in this file: it is committed.
+
+## Starting the app
+
+```yaml
+baseUrl: http://localhost:3000
+start:
+  command: npm run dev
+  readyUrl: http://localhost:3000/health   # left out: baseUrl
+```
+
+Every job that opens the app in a browser (a run, a try of a draft, a break attempt, a
+hunt, an exploration) and `pnpm suite` first look whether `readyUrl` answers.
+
+- It answers: the app is used as it is. Nothing is started, and nothing is ended.
+- It does not: `command` runs through the shell (`cmd.exe` on Windows, `sh` elsewhere) with
+  the repository as its folder, and qa-gard waits up to 60 seconds for an answer. Any HTTP
+  response counts. When the job is done, the command and everything it started are ended.
+
+Jobs that run at the same time share one started app. It ends when the last of them is done.
+
+The command has to keep running: one that ends before the app answers, also one that leaves
+the app running in the background, ends the job as an error, with the last lines it wrote.
+The app gets the environment of qa-gard without `ANTHROPIC_API_KEY` and every `QA_GARD_*`
+variable; from the server it also gets no `PORT`, which there is qa-gard's own.
+
+Nothing is started in demo mode, which opens no browser, or with `pnpm suite --base-url`.
+
+This runs a command of the repository on the machine qa-gard runs on: see
+[Security](security.md#a-repository-can-make-qa-gard-run-a-command).
 
 The other files of `.qa-gard` are described where they are used: `flows/` in
 [Flows](flows.md); `flows/<id>.breaks.yml` in [Break testing](break-testing.md); `knowledge/app.yml` and `questions.yml` in

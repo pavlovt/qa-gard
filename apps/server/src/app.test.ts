@@ -1,4 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Executor, Job, JobEvent } from '@qa-gard/core';
@@ -828,5 +830,90 @@ test('with sign-in off, everyone is the person at this machine', async () => {
 		send('POST', { 'sec-fetch-site': 'cross-site', origin: 'https://evil.test' }, { path: repository() }),
 	);
 	expect(foreign.status).toBe(403);
+	await api.close();
+});
+
+/** A repository whose config has qa-gard start the app, with a tiny server or with a command that fails. */
+async function startable(command?: string) {
+	const dir = repository();
+	const port = await new Promise<number>((resolve) => {
+		const server = createServer().listen(0, () => {
+			const { port } = server.address() as AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+	writeFileSync(
+		join(dir, 'app.mjs'),
+		`import { createServer } from 'node:http';\ncreateServer((request, response) => response.end()).listen(${port});`,
+	);
+	const url = `http://127.0.0.1:${port}`;
+	writeFileSync(
+		join(dir, '.qa-gard', 'config.yml'),
+		`baseUrl: ${url}\nstart:\n  command: ${command ?? 'node app.mjs'}\n`,
+	);
+	const up = () =>
+		fetch(url).then(
+			() => true,
+			() => false,
+		);
+	return { dir, up };
+}
+
+/** Runs the flow of a repository to its end, and gives the job's last status and log codes. */
+async function ran(api: Awaited<ReturnType<typeof app>>, dir: string) {
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const job: Job = await json(await api.request(`/api/projects/${project.id}/flows/login/runs`, post()));
+	// the stream ends when the job is over, its app included
+	const stream = await (await api.request(`/api/jobs/${job.id}/events`)).text();
+	const events: JobEvent[] = stream
+		.split('\n')
+		.filter((line) => line.startsWith('data: {"type"'))
+		.map((line) => JSON.parse(line.slice(6)));
+	return {
+		last: events.findLast((event) => event.type === 'status'),
+		logs: events.flatMap((event) =>
+			event.type === 'log' && typeof event.message !== 'string' ? [event.message.code] : [],
+		),
+	};
+}
+
+test('a run starts the app its config names, and ends it afterwards', async () => {
+	const { dir, up } = await startable();
+	let seen = false;
+	const api = await app({
+		name: 'looking',
+		open: async () => {},
+		act: async () => {
+			seen = await up();
+			return { ok: true };
+		},
+		check: async () => ({ passed: true, evidence: 'seen' }),
+		close: async () => {},
+	});
+	const { last, logs } = await ran(api, dir);
+	expect(last).toMatchObject({ status: 'passed' });
+	expect(logs).toEqual(['app_starting', 'app_ready']);
+	expect(seen).toBe(true);
+	expect(await up()).toBe(false);
+	await api.close();
+});
+
+test('an app that does not come up ends the run with what its command wrote', async () => {
+	const { dir } = await startable('node missing.mjs');
+	const api = await app(heldExecutor().executor);
+	const { last } = await ran(api, dir);
+	expect(last).toMatchObject({
+		status: 'error',
+		reason: { code: 'app_exited', params: { output: expect.stringContaining('missing.mjs') } },
+	});
+	await api.close();
+});
+
+test('a demo run opens no browser, so it starts no app', async () => {
+	const { dir } = await startable('node missing.mjs');
+	const api = await app();
+	const { last, logs } = await ran(api, dir);
+	expect(last).toMatchObject({ status: 'failed' });
+	expect(logs).toEqual([]);
 	await api.close();
 });

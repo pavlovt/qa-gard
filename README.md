@@ -13,7 +13,7 @@ pass or fail with evidence. A dashboard starts, follows, pauses, resumes and sto
 
 | Path | What |
 |---|---|
-| `packages/core` | The flow and config formats (Zod), the `Executor` interface, and `runFlow`: the step loop with pause, resume and stop. No server or browser code. |
+| `packages/core` | The flow and config formats (Zod), the `Executor` interface, and `runFlow`: the step loop with pause, resume and stop. No server or browser code; `@qa-gard/core/app` (Node only) starts the tested app. |
 | `apps/server` | The API: [Hino](https://github.com/pavlovt/hino) controllers on Node, run history in SQLite through `node:sqlite`, job events as server-sent events. |
 | `apps/dashboard` | The dashboard: SvelteKit (a single-page app), [BraceML](https://github.com/pavlovt/braceml) templates, Tailwind v4, shadcn-svelte. |
 | `apps/site` | The site: home, tour, the guides of `docs/guide` with search, changelog. Static, in English, with a language switch for the languages to come. |
@@ -38,6 +38,9 @@ In each tested repository, in a `.qa-gard` folder that you commit:
 
 Outside the repositories, in the data folder (`QA_GARD_DATA`, by default `.qa-gard-data` in
 your home folder): the run history. Secrets go in neither: they will come from the environment.
+
+With `start` in `config.yml`, qa-gard starts the app when nothing answers there yet, and ends
+it afterwards ([Starting the app](docs/guide/configuration.md#starting-the-app)).
 
 A run's verdict comes from its checks alone. A step that cannot be done fails the run
 before any check; otherwise every check is evaluated, and the run passes only if all do.
