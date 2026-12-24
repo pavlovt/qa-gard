@@ -1,9 +1,17 @@
 # Security
 
-## The server has no login
+## Who can reach the server
 
-It listens on `127.0.0.1` only. Anyone who can reach it can start runs and read every
-result, so do not put it behind a proxy or bind it to another address.
+The server asks people to sign in ([Signing in](sign-in.md)), and listens on `127.0.0.1`
+only unless you set `QA_GARD_HOST`. Anyone who is signed in can start runs, which spend
+your API key and act in the apps you test, and can read every result. Invite only people
+you would give that to.
+
+With `QA_GARD_AUTH=off` there is no login: anyone who can reach the server is you. The
+server refuses to start that way on any address but this machine's.
+
+A request that changes something is refused when the browser says another site started
+it, with or without sign-in, so a page you visit cannot start a run on your machine.
 
 ## A run acts for real
 

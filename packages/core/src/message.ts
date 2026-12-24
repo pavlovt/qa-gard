@@ -71,6 +71,26 @@ export const messageCodes = [
 	'not_a_git_repository',
 	'flow_exists',
 	'no_api_key',
+	// the people who sign in to qa-gard
+	'user_not_found',
+	'user_exists',
+	'invite_not_found',
+	'cannot_remove_yourself',
+	// what signing in refuses: the codes of brace-auth
+	'invalid',
+	'invalid_credentials',
+	'invalid_code',
+	'login_expired',
+	'too_many_attempts',
+	'setup_done',
+	'email_taken',
+	'not_found',
+	'unauthorized',
+	'already_enabled',
+	'not_enabled',
+	'no_setup',
+	'sign_in_again',
+	'cross_site',
 ] as const;
 
 export type MessageCode = (typeof messageCodes)[number];

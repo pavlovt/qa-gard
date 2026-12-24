@@ -11,6 +11,7 @@ import type {
 	ProjectFiles,
 } from '@qa-gard/core';
 
+import { resolve } from '$app/paths';
 import { ApiError } from '#lib/say.js';
 
 type Fetch = typeof fetch;
@@ -19,6 +20,11 @@ type Fetch = typeof fetch;
 async function call<T>(fetcher: Fetch, path: string, init?: RequestInit): Promise<T> {
 	const response = await fetcher(`/api${path}`, init);
 	if (!response.ok) {
+		// the session ended while a page was open: back to the login, which is the only way on
+		if (response.status === 401 && !path.startsWith('/auth/') && typeof location !== 'undefined') {
+			const login = resolve('/login');
+			if (location.pathname !== login) location.assign(login);
+		}
 		const problem = await response.json().catch(() => null);
 		throw new ApiError(response.status, problem);
 	}
@@ -41,9 +47,52 @@ export type BreakTable = {
 };
 export type JobDetails = { job: Job; events: JobEvent[] };
 
+/** Someone who signs in to qa-gard itself. */
+export type Person = { id: string; email: string; role: 'owner' | 'member' };
+export type PersonDetails = Person & { createdAt: string; twoFactor: boolean };
+/** `required` is false when the server runs without sign-in; `user` is then the person at the machine. */
+export type Session = { required: boolean; setupRequired: boolean; user: Person | null };
+/** The end of a sign-in, or the step before it: a code from the authenticator app. */
+export type SignedIn = { user: Person } | { twoFactor: true; ticket: string };
+export type TwoFactorSetup = { secret: string; uri: string; qr: string | null };
+export type TwoFactor = {
+	enabled: boolean;
+	enabledAt: string | null;
+	backupCodes: number;
+	setup: TwoFactorSetup | null;
+};
+export type OpenInvite = { id: string; email: string; role: 'owner' | 'member'; reset: boolean; expiresAt: string };
+/** A link for one person, shown once: only its maker can hand it over. */
+export type InviteLink = { id: string; email: string; expiresAt: string; token: string };
+
 /** `fetcher` is the `fetch` of a load function; elsewhere the default is right. */
 export const api = (fetcher: Fetch = fetch) => ({
 	status: () => call<{ executor: 'claude' | 'demo' }>(fetcher, '/status'),
+	session: () => call<Session>(fetcher, '/session'),
+	/** Signing in to qa-gard itself. The session is a cookie that scripts cannot read. */
+	auth: {
+		setup: (email: string, password: string) =>
+			call<{ user: Person }>(fetcher, '/auth/setup', post({ email, password })),
+		login: (email: string, password: string) => call<SignedIn>(fetcher, '/auth/login', post({ email, password })),
+		code: (ticket: string, code: string) => call<{ user: Person }>(fetcher, '/auth/login/code', post({ ticket, code })),
+		logout: () => call<void>(fetcher, '/auth/logout', post()),
+		invite: (token: string) => call<{ email: string; reset: boolean }>(fetcher, `/auth/invite/${token}`),
+		accept: (token: string, password: string) => call<SignedIn>(fetcher, `/auth/invite/${token}`, post({ password })),
+		twoFactor: () => call<TwoFactor>(fetcher, '/auth/two-factor'),
+		twoFactorSetup: () => call<TwoFactorSetup>(fetcher, '/auth/two-factor/setup', post()),
+		twoFactorEnable: (code: string, password: string) =>
+			call<{ backupCodes: string[] }>(fetcher, '/auth/two-factor/enable', post({ code, password })),
+		twoFactorDisable: (code: string, password: string) =>
+			call<void>(fetcher, '/auth/two-factor/disable', post({ code, password })),
+	},
+	people: {
+		list: () => call<PersonDetails[]>(fetcher, '/users'),
+		remove: (id: string) => call<void>(fetcher, `/users/${id}`, { method: 'DELETE' }),
+		reset: (id: string) => call<InviteLink>(fetcher, `/users/${id}/reset`, post()),
+		invites: () => call<OpenInvite[]>(fetcher, '/invites'),
+		invite: (email: string, role: 'owner' | 'member') => call<InviteLink>(fetcher, '/invites', post({ email, role })),
+		revoke: (id: string) => call<void>(fetcher, `/invites/${id}`, { method: 'DELETE' }),
+	},
 	projects: {
 		list: () => call<Project[]>(fetcher, '/projects'),
 		add: (path: string) => call<Project>(fetcher, '/projects', post({ path })),

@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { ModeWatcher, setMode, userPrefersMode } from 'mode-watcher';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { api } from '#lib/api.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { TooltipProvider } from '#lib/components/ui/tooltip/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale, type Locale, locales, setLocale } from '#lib/paraglide/runtime.js';
@@ -18,6 +21,17 @@
 	$effect(() => {
 		document.documentElement.lang = getLocale();
 	});
+
+	// when sign-in is off there is nobody to show and nothing to sign out of
+	let user = $derived(data.session?.required ? data.session.user : null);
+
+	async function signOut() {
+		await api()
+			.auth.logout()
+			.catch(() => {});
+		// the layout asks again who is signed in, and goes to the login
+		await invalidateAll();
+	}
 </script>
 
 <template lang="braceml">
@@ -27,7 +41,13 @@
 			div class="mx-auto flex h-14 max-w-5xl items-center gap-6 px-6" {
 				a href={resolve('/')} class="font-semibold tracking-tight" 'qa-gard'
 				nav class="flex grow gap-4 text-sm text-muted-foreground" {
-					a href={resolve('/')} class="hover:text-foreground" '{m.nav_projects()}'
+					if user || !data.session?.required {
+						a href={resolve('/')} class="hover:text-foreground" '{m.nav_projects()}'
+					}
+				}
+				if user {
+					a href={resolve('/account')} class="text-sm text-muted-foreground hover:text-foreground" '{user.email}'
+					Button variant=outline size=sm onclick={signOut} '{m.sign_out()}'
 				}
 				select aria-label={m.language()} class={pick} value={getLocale()} onchange={(event) => setLocale(event.currentTarget.value as Locale)} {
 					each locales as locale (locale) {
@@ -41,9 +61,9 @@
 				}
 			}
 		}
-		if !data.server {
+		if !data.session {
 			p role=alert class="border-b bg-muted px-6 py-2 text-center text-sm" '{m.server_down()}'
-		} else if data.server.executor == 'demo' {
+		} else if data.server?.executor == 'demo' {
 			p class="border-b bg-muted px-6 py-2 text-center text-sm" '{m.demo_mode()}'
 		}
 		main class="mx-auto max-w-5xl px-6 py-8" {

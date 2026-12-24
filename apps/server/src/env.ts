@@ -11,6 +11,18 @@ export const envSchema = z.object({
 	 * `:memory:` keeps nothing, for tests.
 	 */
 	QA_GARD_DATA: z.string().default(join(homedir(), '.qa-gard-data')),
+	/**
+	 * `on`: people sign in, and the first to open the dashboard makes the owner's account.
+	 * `off`: no login, for one person on their own machine. Only allowed on a local address.
+	 */
+	QA_GARD_AUTH: z.enum(['on', 'off']).default('on'),
+	/** The address the server listens on. Anything but this machine needs sign-in to be on. */
+	QA_GARD_HOST: z.string().default('127.0.0.1'),
+	/**
+	 * The address people open the dashboard at, such as `https://qa.example.com`, when a proxy
+	 * in front changes the `Host` header. Requests from its pages are then not taken for another site's.
+	 */
+	QA_GARD_ORIGIN: z.url().optional(),
 	/** How long the demo executor takes for one step, in milliseconds. */
 	QA_GARD_DEMO_DELAY: z.coerce.number().default(1500),
 	/** The Claude API key. The SDK reads it from the environment by itself: here it only decides the executor. */

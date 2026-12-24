@@ -25,6 +25,9 @@ pnpm --filter @qa-gard/server dev      # the API, on http://127.0.0.1:4310
 pnpm --filter @qa-gard/dashboard dev   # the dashboard, on http://localhost:4311
 ```
 
+The dashboard first asks you to create the owner account ([Signing in](sign-in.md)). To
+work without a login on your own machine, set `QA_GARD_AUTH=off` in `apps/server/.env`.
+
 ## Run the sample
 
 The repository has a small app to try it on, a shopping list.

@@ -12,6 +12,7 @@
 10. [Measuring](measuring.md): seeded bugs, false passes and false fails.
 11. [Running in CI](ci.md): one command, exit codes, a report for a pull request.
 12. [Cost](cost.md): what a run costs, and how to make it cheaper.
-13. [Secrets](secrets.md): what is never committed.
-14. [Security](security.md): what a run may do, and what the model sees.
-15. [Troubleshooting](troubleshooting.md): what each error means.
+13. [Signing in](sign-in.md): accounts of qa-gard itself, invites, two-factor login.
+14. [Secrets](secrets.md): what is never committed.
+15. [Security](security.md): what a run may do, and what the model sees.
+16. [Troubleshooting](troubleshooting.md): what each error means.

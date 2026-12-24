@@ -45,9 +45,12 @@ function heldExecutor() {
 	return { executor, release: () => release() };
 }
 
-async function app(executor?: Executor, agents?: Partial<Agents>) {
+async function app(executor?: Executor, agents?: Partial<Agents>, auth: 'on' | 'off' = 'off') {
 	const env = {
 		PORT: 0,
+		// the tests of everything but sign-in are the person at this machine
+		QA_GARD_AUTH: auth,
+		QA_GARD_HOST: '127.0.0.1',
 		QA_GARD_DATA: ':memory:',
 		QA_GARD_DEMO_DELAY: 0,
 		QA_GARD_EXECUTOR: 'demo',
@@ -678,4 +681,152 @@ test('a test account is kept by the server, never given back, and logs a run in'
 	expect((await api.request(`${accounts}/admin`, { method: 'DELETE' })).status).toBe(204);
 	expect((await api.request(`${accounts}/admin`, { method: 'DELETE' })).status).toBe(404);
 	expect((await json(await api.request(accounts)))[0].source).toBe('none');
+});
+
+// --- signing in to qa-gard itself ---
+
+const ana = { email: 'ana@example.com', password: 'correct horse battery' };
+/** The cookie a response sets, as a browser would send it back. */
+const cookieOf = (response: Response) => ({ cookie: (response.headers.get('set-cookie') ?? '').split(';')[0] ?? '' });
+const send = (method: string, headers: Record<string, string>, body?: unknown) => ({
+	method,
+	headers: { ...headers, ...(body ? { 'content-type': 'application/json' } : {}) },
+	...(body ? { body: JSON.stringify(body) } : {}),
+});
+
+test('with sign-in on, nothing answers a stranger, and the first person makes the owner account', async () => {
+	const api = await app(undefined, undefined, 'on');
+	for (const path of ['/api/projects', '/api/status', '/api/users', '/api/jobs/x', '/api/nope']) {
+		expect((await api.request(path)).status, path).toBe(401);
+	}
+	expect((await api.request('/api/projects', post({ path: repository() }))).status).toBe(401);
+	expect(await json(await api.request('/api/session'))).toEqual({ required: true, setupRequired: true, user: null });
+
+	const setup = await api.request('/api/auth/setup', post(ana));
+	expect(setup.status).toBe(201);
+	// the token is in an HttpOnly cookie for the API's paths, and nowhere in the answer
+	const set = setup.headers.get('set-cookie') ?? '';
+	expect(set).toMatch(/^qa_gard_session=[\w-]{43}; /);
+	for (const part of ['HttpOnly', 'SameSite=Strict', 'Path=/api']) expect(set).toContain(part);
+	expect(await json(setup)).toEqual({ user: { id: expect.any(String), email: ana.email, role: 'owner' } });
+
+	const me = cookieOf(setup);
+	expect((await api.request('/api/projects', { headers: me })).status).toBe(200);
+	expect(await json(await api.request('/api/session', { headers: me }))).toMatchObject({
+		setupRequired: false,
+		user: { email: ana.email, role: 'owner' },
+	});
+	// a second setup is refused, with a code like every refusal of this API
+	const again = await api.request('/api/auth/setup', post({ ...ana, email: 'eve@example.com' }));
+	expect(again.status).toBe(409);
+	expect(await json(again)).toMatchObject({ code: 'setup_done' });
+	const wrong = await api.request('/api/auth/login', post({ ...ana, password: 'not the password' }));
+	expect(wrong.status).toBe(401);
+	expect(await json(wrong)).toMatchObject({ code: 'invalid_credentials' });
+
+	expect((await api.request('/api/auth/logout', send('POST', me))).status).toBe(204);
+	expect((await api.request('/api/projects', { headers: me })).status).toBe(401);
+	const back = await api.request('/api/auth/login', post(ana));
+	expect((await api.request('/api/projects', { headers: cookieOf(back) })).status).toBe(200);
+	await api.close();
+});
+
+test('a request that another site started is refused, whoever is signed in', async () => {
+	const api = await app(undefined, undefined, 'on');
+	const me = cookieOf(await api.request('/api/auth/setup', post(ana)));
+	const from = (site: string, origin: string) => ({ ...me, 'sec-fetch-site': site, origin, host: 'qa.test' });
+	const add = (headers: Record<string, string>) =>
+		api.request('http://qa.test/api/projects', send('POST', headers, { path: repository() }));
+
+	const foreign = await add(from('cross-site', 'https://evil.test'));
+	expect(foreign.status).toBe(403);
+	expect(await json(foreign)).toMatchObject({ code: 'cross_site' });
+	expect((await add({ ...me, origin: 'https://evil.test', host: 'qa.test' })).status).toBe(403);
+	expect((await add(from('same-origin', 'http://qa.test'))).status).toBe(201);
+	// reading is not refused: it changes nothing, and the cookie is Strict besides
+	expect((await api.request('/api/projects', { headers: from('cross-site', 'https://evil.test') })).status).toBe(200);
+	await api.close();
+});
+
+test('an owner invites a member with a link, and only an owner may', async () => {
+	const api = await app(undefined, undefined, 'on');
+	const owner = cookieOf(await api.request('/api/auth/setup', post(ana)));
+
+	const invited = await api.request('/api/invites', send('POST', owner, { email: 'Bo@Example.com' }));
+	expect(invited.status).toBe(201);
+	const { token, ...invite } = await json(invited);
+	expect(invite).toMatchObject({ email: 'bo@example.com', role: 'member' });
+	expect(await json(await api.request('/api/invites', { headers: owner }))).toEqual([
+		{ id: invite.id, email: 'bo@example.com', role: 'member', reset: false, expiresAt: invite.expiresAt },
+	]);
+	// the link is opened by someone who is not signed in
+	expect(await json(await api.request(`/api/auth/invite/${token}`))).toMatchObject({
+		email: 'bo@example.com',
+		reset: false,
+	});
+	const short = await api.request(`/api/auth/invite/${token}`, post({ password: 'short' }));
+	expect(short.status).toBe(400);
+	expect(await json(short)).toMatchObject({ code: 'invalid' });
+	const joined = await api.request(`/api/auth/invite/${token}`, post({ password: 'a long enough one' }));
+	expect(joined.status).toBe(201);
+	const bo = cookieOf(joined);
+	// it worked once
+	expect((await api.request(`/api/auth/invite/${token}`)).status).toBe(404);
+	expect(await json(await api.request('/api/invites', { headers: owner }))).toEqual([]);
+
+	const people = await json(await api.request('/api/users', { headers: bo }));
+	expect(people.map((person: { email: string; role: string }) => [person.email, person.role])).toEqual([
+		[ana.email, 'owner'],
+		['bo@example.com', 'member'],
+	]);
+	const boId = people[1].id;
+	// a member uses qa-gard, and manages nobody
+	expect((await api.request('/api/projects', { headers: bo })).status).toBe(200);
+	expect((await api.request('/api/invites', { headers: bo })).status).toBe(403);
+	expect((await api.request('/api/invites', send('POST', bo, { email: 'x@example.com' }))).status).toBe(403);
+	expect((await api.request(`/api/users/${people[0].id}`, send('DELETE', bo))).status).toBe(403);
+	expect((await api.request(`/api/users/${boId}/reset`, send('POST', bo))).status).toBe(403);
+
+	// someone with an account is not invited again
+	const twice = await api.request('/api/invites', send('POST', owner, { email: 'bo@example.com' }));
+	expect(twice.status).toBe(409);
+	expect(await json(twice)).toMatchObject({ code: 'user_exists' });
+
+	// a lost password: the owner makes a link, which sets a new one and ends the old sessions
+	const reset = await json(await api.request(`/api/users/${boId}/reset`, send('POST', owner)));
+	expect((await json(await api.request(`/api/auth/invite/${reset.token}`))).reset).toBe(true);
+	expect((await api.request(`/api/auth/invite/${reset.token}`, post({ password: 'another long one' }))).status).toBe(
+		200,
+	);
+	expect((await api.request('/api/projects', { headers: bo })).status).toBe(401);
+	const signedIn = await api.request(
+		'/api/auth/login',
+		post({ email: 'bo@example.com', password: 'another long one' }),
+	);
+	expect(signedIn.status).toBe(200);
+
+	// nobody removes themself, so an owner always remains
+	const self = await api.request(`/api/users/${people[0].id}`, send('DELETE', owner));
+	expect(self.status).toBe(409);
+	expect(await json(self)).toMatchObject({ code: 'cannot_remove_yourself' });
+	expect((await api.request(`/api/users/${boId}`, send('DELETE', owner))).status).toBe(204);
+	expect((await api.request('/api/projects', { headers: cookieOf(signedIn) })).status).toBe(401);
+	await api.close();
+});
+
+test('with sign-in off, everyone is the person at this machine', async () => {
+	const api = await app();
+	expect(await json(await api.request('/api/session'))).toEqual({
+		required: false,
+		setupRequired: false,
+		user: { id: 'local', email: 'local', role: 'owner' },
+	});
+	expect((await api.request('/api/projects')).status).toBe(200);
+	// what another site starts is still refused
+	const foreign = await api.request(
+		'/api/projects',
+		send('POST', { 'sec-fetch-site': 'cross-site', origin: 'https://evil.test' }, { path: repository() }),
+	);
+	expect(foreign.status).toBe(403);
+	await api.close();
 });

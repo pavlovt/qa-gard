@@ -23,6 +23,7 @@ export const order = [
 	'measuring',
 	'ci',
 	'cost',
+	'sign-in',
 	'secrets',
 	'security',
 	'troubleshooting',

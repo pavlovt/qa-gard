@@ -1,6 +1,6 @@
 {
 	"name": "qa-gard-monorepo",
-	"version": "0.9.0",
+	"version": "0.10.0",
 	"private": true,
 	"type": "module",
 	"packageManager": "pnpm@10.28.0",
@@ -13,6 +13,7 @@
 		"format": "biome format --write .",
 		"format:check": "biome format .",
 		"measure": "pnpm --filter @qa-gard/measure start",
+		"reset-password": "pnpm --filter @qa-gard/server reset-password",
 		"suite": "pnpm --filter @qa-gard/ci start"
 	},
 	"devDependencies": {

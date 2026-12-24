@@ -61,3 +61,9 @@ writes (notes and evidence) is in the project's [`language`](configuration.md).
 A bar at the top says so when the server has no Claude API key. Demo runs open no browser,
 only wait on each step, and report every check as not passed, so a demo result can never
 be mistaken for a real one.
+
+## Account
+
+Your email in the header opens **Account**: two-factor login for yourself, and the people
+who can sign in. An owner invites someone with a link, makes a link for a new password and
+removes people. See [Signing in](sign-in.md). The page says so when sign-in is off.

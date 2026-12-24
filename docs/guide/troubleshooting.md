@@ -90,3 +90,22 @@ said. Check the user name and the password by logging in yourself. If the app as
 one-time code: check that the TOTP secret is the base32 key of that account, and that the
 clock of this machine is right, because a code depends on the time. If the login form is
 unusual, describe it in `login.hint` in `config.yml`.
+
+## The dashboard asks me to sign in, and it did not before
+
+Since 0.10.0 the server has sign-in. Create the owner account on the first page, or set
+`QA_GARD_AUTH=off` in `apps/server/.env` and restart the server to work without a login on
+your own machine. See [Signing in](sign-in.md).
+
+## I cannot sign in
+
+After 5 wrong passwords or codes, signing in with that email is blocked for 15 minutes. If
+the password is lost, an owner makes a link for a new one on **Account**; an owner with
+nobody to ask runs `pnpm reset-password <email>` on the server
+([Signing in](sign-in.md#a-lost-password)).
+
+## "The request came from another site and was refused"
+
+The server refuses a request that changes something unless it comes from the dashboard's
+own pages. Behind a proxy that changes the `Host` header, set `QA_GARD_ORIGIN` to the
+address you open the dashboard at.

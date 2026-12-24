@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.0
+
+- **Signing in.** The server asks who you are. The first person to open the dashboard
+  creates the owner account; an owner invites others with a link, as owner or member, makes
+  links for a new password and removes people. Two-factor login with an authenticator app
+  and backup codes. The session is an `HttpOnly`, `SameSite=Strict` cookie, and a request
+  that changes something is refused when another site started it. `pnpm reset-password`
+  is for an owner who is locked out. Built on brace-auth 0.3.0 with Hino's brace-auth
+  plugin (Hino 0.28.0). New guide: [Signing in](docs/guide/sign-in.md).
+- **Breaking:** an existing dashboard now opens on the page that creates the owner
+  account. Set `QA_GARD_AUTH=off` to keep working without a login on your own machine.
+- New settings: `QA_GARD_AUTH`, `QA_GARD_HOST` (listen on another address, only with
+  sign-in on) and `QA_GARD_ORIGIN`.
+
 ## 0.9.0
 
 - **Bulgarian is removed** from the dashboard and the site, and with it the site's `/bg/`
