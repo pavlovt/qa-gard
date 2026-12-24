@@ -96,7 +96,7 @@
 	let cost = $derived(totalCost(calls));
 
 	let title = $derived(
-		data.job.kind === 'prepare' ? m.kind_prepare() : data.job.kind === 'scan' ? m.kind_scan() : data.job.kind === 'explore' ? m.kind_explore() : data.job.kind === 'propose' ? m.kind_propose() : data.job.kind === 'breaks' ? m.kind_breaks({ flow: data.flow?.title ?? '' }) : data.job.kind === 'hunt' ? m.kind_hunt({ flow: data.flow?.title ?? '' }) : (data.flow?.title ?? data.job.flowId ?? ''),
+		data.job.kind === 'prepare' ? m.kind_prepare() : data.job.kind === 'scan' ? m.kind_scan() : data.job.kind === 'explore' ? m.kind_explore() : data.job.kind === 'propose' ? m.kind_propose() : data.job.kind === 'breaks' ? m.kind_breaks({ flow: data.flow?.title ?? '' }) : data.job.kind === 'hunt' ? (data.flow ? m.kind_hunt({ flow: data.flow.title }) : m.kind_hunt_app()) : (data.flow?.title ?? data.job.flowId ?? ''),
 	);
 	let isRun = $derived(data.job.kind === 'run');
 	/** What a break attempt came to: a run that failed on a step, not on a check, was not carried out. */

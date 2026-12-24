@@ -145,6 +145,8 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 			accounts: (id: string) => call<AccountInfo[]>(`/projects/${id}/accounts`),
 			breaks: (id: string, flow: string) => call<BreakTable>(`/projects/${id}/flows/${flow}/breaks`),
 			writeBreaks: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/breaks`, post()),
+			huntApp: (id: string, turns: number, role?: string) =>
+				call<Job>(`/projects/${id}/hunt`, post({ turns, ...(role ? { role } : {}) })),
 			hunt: (id: string, flow: string, turns: number) =>
 				call<Job>(`/projects/${id}/flows/${flow}/breaks/hunt`, post({ turns })),
 			runBreaks: (id: string, flow: string, device?: Device) =>

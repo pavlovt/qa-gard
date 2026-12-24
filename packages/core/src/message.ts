@@ -66,6 +66,7 @@ export const messageCodes = [
 	'breaks_gave_up',
 	'hunt_finding',
 	'hunt_done',
+	'hunt_drafts',
 	// a try of a draft waits for a failed step to be reworded
 	'step_waiting',
 	'step_reworded',

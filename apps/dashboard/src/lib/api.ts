@@ -163,6 +163,9 @@ export const api = (fetcher: Fetch = fetch) => ({
 		) => call<AccountInfo[]>(fetcher, `/projects/${id}/accounts/${role}`, { ...post(account), method: 'PUT' }),
 		removeAccount: (id: string, role: string) =>
 			call<void>(fetcher, `/projects/${id}/accounts/${role}`, { method: 'DELETE' }),
+		/** Looks for bugs in the whole app, as a visitor or as `role`. What it finds becomes drafts. */
+		huntApp: (id: string, turns: number, role?: string) =>
+			call<Job>(fetcher, `/projects/${id}/hunt`, post({ turns, ...(role ? { role } : {}) })),
 		hunt: (id: string, flowId: string, turns: number) =>
 			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks/hunt`, post({ turns })),
 		runBreaks: (id: string, flowId: string) =>

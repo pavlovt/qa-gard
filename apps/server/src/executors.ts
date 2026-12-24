@@ -2,12 +2,15 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+	type AppHuntOptions,
+	type AppHuntResult,
 	ClaudeExecutor,
 	type ExploreOptions,
 	type ExploreResult,
 	exploreApp,
 	type HuntOptions,
 	type HuntResult,
+	huntApp,
 	huntFlow,
 } from '@qa-gard/browser';
 import {
@@ -154,6 +157,10 @@ export class Agents {
 
 	hunt(options: HuntOptions, task: TaskContext): Promise<HuntResult> {
 		return huntFlow({ ...options, headed: this.env.QA_GARD_HEADED }, task);
+	}
+
+	huntApp(options: AppHuntOptions, task: TaskContext): Promise<AppHuntResult> {
+		return huntApp({ ...options, headed: this.env.QA_GARD_HEADED }, task);
 	}
 
 	explore(options: ExploreOptions, task: TaskContext): Promise<ExploreResult> {

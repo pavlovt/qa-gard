@@ -142,6 +142,20 @@
 		}
 	}
 
+	/** The role a hunt of the whole app looks as; empty for a visitor. */
+	let huntAs = $state('');
+	const huntTurns = 40;
+	/** Starts a hunt of the whole app and goes to its job. */
+	async function huntApp() {
+		error = '';
+		try {
+			const job = await api().projects.huntApp(data.project.id, huntTurns, huntAs || undefined);
+			await goto(resolve('/jobs/[id]', { id: job.id }));
+		} catch (e) {
+			error = explain(e);
+		}
+	}
+
 	/** Does something to the project's files and shows them again. */
 	async function change(work: () => Promise<void>) {
 		error = '';
@@ -250,6 +264,16 @@
 			div class="flex gap-2" {
 				Button size=sm variant=outline disabled={demo} onclick={() => start('scan')} '{data.files.facts.length ? m.scan_again() : m.scan()}'
 				Button size=sm variant=outline disabled={demo || !data.files.config} onclick={() => start('explore')} '{m.explore()}'
+				if data.files.config?.login?.roles.length {
+					label for=hunt-as class="sr-only" '{m.hunt_app_as()}'
+					select id=hunt-as bind:value={huntAs} title={m.hunt_app_as()} class="rounded-md border bg-background px-2 py-1.5 text-sm" {
+						option value="" '{m.hunt_app_visitor()}'
+						each data.files.config.login.roles as role (role) {
+							option value={role} '{role}'
+						}
+					}
+				}
+				Button size=sm variant=outline disabled={demo || !data.files.config} title={m.hunt_app_hint({ turns: huntTurns })} onclick={huntApp} '{m.hunt_app()}'
 			}
 		}
 		if demo {
@@ -533,7 +557,7 @@
 								TableCell class="whitespace-nowrap" {
 									a href={resolve('/jobs/[id]', { id: job.id })} class="underline-offset-4 hover:underline" '{dateTime(job.createdAt)}'
 								}
-								TableCell '{job.kind == "prepare" ? m.kind_prepare() : job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : job.kind == "breaks" ? m.kind_breaks({ flow: job.flow?.title ?? "" }) : job.kind == "hunt" ? m.kind_hunt({ flow: job.flow?.title ?? "" }) : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : job.variantId ? " · " + m.break_attempt() : ""}{job.device == "phone" ? " · " + m.on_phone() : ""}'
+								TableCell '{job.kind == "prepare" ? m.kind_prepare() : job.kind == "scan" ? m.kind_scan() : job.kind == "explore" ? m.kind_explore() : job.kind == "propose" ? m.kind_propose() : job.kind == "breaks" ? m.kind_breaks({ flow: job.flow?.title ?? "" }) : job.kind == "hunt" ? (job.flow ? m.kind_hunt({ flow: job.flow.title }) : m.kind_hunt_app()) : (job.flow?.title ?? flowTitle(job.flowId))}{job.draft ? " · " + m.try_of_draft() : job.variantId ? " · " + m.break_attempt() : ""}{job.device == "phone" ? " · " + m.on_phone() : ""}'
 								TableCell class="text-muted-foreground" '{job.executor}'
 								TableCell {
 									StatusBadge status={job.status} kind={job.kind}

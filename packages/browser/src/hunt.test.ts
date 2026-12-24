@@ -4,7 +4,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { type JobEventData, parseFlow, RunControl, runTask } from '@qa-gard/core';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ModelClient } from './conversation.js';
-import { type HuntResult, huntFlow } from './hunt.js';
+import { type AppHuntResult, type HuntResult, huntApp, huntFlow } from './hunt.js';
 
 let server: Server;
 let baseUrl: string;
@@ -153,4 +153,66 @@ test('a hunt that uses up its turns keeps what it found', async () => {
 	expect(status).toBe('passed');
 	expect(result?.findings.map((variant) => variant.id)).toEqual(['boom-page']);
 	expect(result?.summary).toBe('');
+});
+
+test('a hunt of the whole app is told the flows there are, and returns each finding as a flow that shows it', async () => {
+	const bug = {
+		id: 'boom-page',
+		title: 'The page /boom answers',
+		goal: 'Open the page that /boom names',
+		found: 'Opening /boom gave a 500 with the text "boom".',
+		steps: [{ id: 'open', do: 'Open /boom', mayRefuse: false }],
+		checks: [{ id: 'no-error', expect: 'The page shows the list, not an error' }],
+	};
+	const { client, seen } = scripted([
+		[{ name: 'navigate', input: { url: `${baseUrl}/boom` }, browser: true }],
+		[{ name: 'page_errors', input: {} }],
+		[
+			// the id of a flow there is, a finding with nothing seen, one with no check, then a good one
+			{ name: 'report_finding', input: { ...bug, id: 'add-item' } },
+			{ name: 'report_finding', input: { ...bug, found: ' ' } },
+			{ name: 'report_finding', input: { ...bug, checks: [] } },
+			{ name: 'report_finding', input: bug },
+			// the same id again
+			{ name: 'report_finding', input: bug },
+		],
+		[{ name: 'finish', input: { summary: 'Opened addresses no flow opens.' } }],
+	]);
+	const events: JobEventData[] = [];
+	let result: AppHuntResult | undefined;
+	const status = await runTask(
+		new RunControl(),
+		(event) => events.push(event),
+		async (task) => {
+			result = await huntApp({ baseUrl, flows: [flow], facts: [], model: 'm', client, maxTurns: 10 }, task);
+		},
+	);
+
+	expect(status).toBe('passed');
+	// what the flows cover already is said, so that the hunt goes elsewhere
+	expect(seen[0]).toContain('- Add an item (visitor): Put something on the list');
+	expect(seen[0]).toContain('The browser has just opened the app.');
+	expect(seen[2]).toContain('500 GET /boom');
+	expect(seen[3]).toContain('ERROR There is already a flow with the id add-item');
+	expect(seen[3]).toContain('ERROR Not recorded: say in "found"');
+	expect(seen[3]).toContain('ERROR Not recorded. Correct this');
+	expect(seen[3]).toContain('ERROR There is already a flow with the id boom-page');
+	// a flow like any other: a person can read it, try it and accept it, and `why` says what was seen
+	expect(result?.findings).toEqual([
+		{
+			id: 'boom-page',
+			title: 'The page /boom answers',
+			goal: 'Open the page that /boom names',
+			needs: [],
+			steps: [{ id: 'open', do: 'Open /boom' }],
+			checks: [{ id: 'no-error', expect: 'The page shows the list, not an error' }],
+			never: [],
+			why: 'Opening /boom gave a 500 with the text "boom".',
+		},
+	]);
+	expect(result?.summary).toBe('Opened addresses no flow opens.');
+	expect(events.flatMap((event) => (event.type === 'log' && typeof event.message !== 'string' ? [event.message.code] : []))).toEqual([
+		'hunt_finding',
+		'hunt_done',
+	]);
 });

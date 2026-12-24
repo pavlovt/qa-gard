@@ -55,6 +55,14 @@ const run = { params: z.object({ id: z.uuid(), flowId }) };
 const onDevice = { query: z.object({ device: Device.default('desktop') }) };
 const runOn = { ...run, ...onDevice };
 const hunt = { ...run, body: z.object({ turns: z.number().int().min(5).max(120).default(40) }) };
+const huntApp = {
+	...byId,
+	body: z.object({
+		turns: z.number().int().min(5).max(120).default(40),
+		// the role to look as; a visitor when left out
+		role: z.string().min(1).max(100).optional(),
+	}),
+};
 const role = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const account = { params: z.object({ id: z.uuid(), role }) };
 const saveAccount = {
@@ -334,6 +342,12 @@ export class ProjectController {
 	@HttpCode(204)
 	async stopSuite({ params }: Input<typeof suiteId>) {
 		await this.jobs.stopSuite(params.id, params.suiteId);
+	}
+
+	/** Looks for bugs in the whole app, with no flow to start from. What it finds becomes drafts. */
+	@Post(':id/hunt', huntApp)
+	huntApp({ params, body }: Input<typeof huntApp>) {
+		return this.jobs.startAppHunt(params.id, body.turns, body.role);
 	}
 
 	/** Runs one flow several times over, to see whether it gives the same verdict each time. */

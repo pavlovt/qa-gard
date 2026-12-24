@@ -316,6 +316,23 @@ export class ProjectService {
 	}
 
 	/**
+	 * Keeps what a hunt of the whole app found: each finding as a draft, a flow whose checks
+	 * fail until the bug is fixed. One whose id a flow or a draft took in the meantime is given
+	 * another. Returns how many were kept.
+	 */
+	saveFindings(project: Project, findings: readonly Flow[]): number {
+		const files = this.files(project);
+		const taken = new Set([...files.flows, ...files.drafts].map((flow) => flow.id));
+		for (const finding of findings) {
+			let id = finding.id;
+			for (let n = 2; taken.has(id); n++) id = `${finding.id}-${n}`;
+			taken.add(id);
+			this.writeDraft(project, { ...finding, id });
+		}
+		return findings.length;
+	}
+
+	/**
 	 * Keeps what a proposal job found: its drafts, the goals with the drafts that cover them,
 	 * new questions, and the accepted flows to look at again.
 	 */

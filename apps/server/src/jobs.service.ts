@@ -428,6 +428,44 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	}
 
 	/**
+	 * Starts free exploration of the whole app for bugs, as a visitor or as one role, with a
+	 * budget of turns. It starts from no flow, and goes above all where no flow goes. What it
+	 * finds is saved as drafts: flows whose checks fail until the bug is fixed, for a person to
+	 * read, try and accept. Refused outside a test environment.
+	 */
+	startAppHunt(projectId: string, turns: number, role?: string): Job {
+		const project = this.ready(projectId);
+		const files = this.projects.files(project);
+		const config = this.config(project, files);
+		this.testEnvironment(config);
+		this.needModel();
+		const login = this.accounts.login(project, config, role);
+		return this.start('hunt', projectId, {}, (_id, emit) => ({
+			executor: config.models.steps,
+			needs: this.needsOf(config, project),
+			work: (control) =>
+				runTask(control, emit, async (task) => {
+					const found = await this.agents.huntApp(
+						{
+							baseUrl: config.baseUrl,
+							login,
+							facts: files.facts,
+							flows: [...files.flows, ...files.drafts],
+							model: config.models.steps,
+							language: config.language,
+							maxTurns: turns,
+							onUsage: (usage) => emit({ type: 'usage', ...usage }),
+						},
+						task,
+					);
+					const saved = this.projects.saveFindings(project, found.findings);
+					if (saved) emit({ type: 'log', message: message('hunt_drafts', { count: saved }) });
+					if (found.summary) emit({ type: 'log', message: message('model_said', { text: found.summary }) });
+				}),
+		}));
+	}
+
+	/**
 	 * Starts a break attempt: a run of one variant. It passes when the app held up. Break
 	 * attempts are destructive, so they are refused outside a test environment.
 	 */

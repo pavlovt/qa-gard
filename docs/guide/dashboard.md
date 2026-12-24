@@ -14,6 +14,11 @@ what it spent, and **Start**, **Pause**, **Resume**, **Stop** and, for an owner,
 - **App model** is what qa-gard knows about the app, with **Scan the repository** and
   **Explore the running app**; **Questions** appear when there are any. See
   [The app model](app-model.md).
+- **Look for bugs**, beside them, hunts through the whole app with no flow to start from, as
+  a visitor or as the role chosen beside it. What it finds becomes drafts. See
+  [Looking for bugs in the whole app](break-testing.md#looking-for-bugs-in-the-whole-app).
+- **Runs by itself**, for an owner, has the schedule that starts the suite and the address
+  that is told when a set did not pass. See [Running by itself](automation.md).
 - **Goals** are what the app's users come to do, each covered by a flow or not, with
   **Propose flows**. **Drafts** are flows that are not in the suite yet. See
   [Writing flows in the dashboard](authoring.md).

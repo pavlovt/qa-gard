@@ -1632,3 +1632,64 @@ test('a flow run several times over is unstable when its runs disagree, and one 
 	expect((await api.request(`${url}/flows/missing/repeats`, post({ times: 2 }))).status).toBe(404);
 	await api.close();
 });
+
+test('a hunt of the whole app saves what it finds as drafts, as a visitor or as a role with an account', async () => {
+	const asked: { role: string | undefined; flows: string[] }[] = [];
+	const finding = {
+		id: 'boom-page',
+		title: 'The page /boom answers',
+		goal: 'Open the page that /boom names',
+		needs: [],
+		steps: [{ id: 'open', do: 'Open /boom' }],
+		checks: [{ id: 'no-error', expect: 'The page shows the list, not an error' }],
+		never: [],
+		why: 'Opening /boom gave a 500.',
+	};
+	const api = await app(undefined, {
+		huntApp: async (options) => {
+			asked.push({ role: options.login?.role, flows: options.flows.map((flow) => flow.id) });
+			// one finding of its own, and one whose id a flow has
+			return { findings: [finding, { ...finding, id: 'login' }], summary: 'Opened addresses by hand.' };
+		},
+	});
+	const dir = repository();
+	writeFileSync(join(dir, '.qa-gard', 'config.yml'), 'baseUrl: http://localhost:4000\nlogin:\n  roles: [staff]\n');
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const url = `/api/projects/${project.id}`;
+
+	const job = await json(await api.request(`${url}/hunt`, post({ turns: 10 })));
+	expect(job).toMatchObject({ kind: 'hunt' });
+	// it has no flow
+	expect(job.flowId).toBeNull();
+	const done = await ended_(api, job.id);
+	expect(done.job.status).toBe('passed');
+	expect(done.events.flatMap((event: JobEvent) => (event.type === 'log' ? [event.message] : []))).toEqual([
+		{ code: 'hunt_drafts', params: { count: 2 } },
+		{ code: 'model_said', params: { text: 'Opened addresses by hand.' } },
+	]);
+	// it was told the flows there are, and looked as a visitor
+	expect(asked).toEqual([{ role: undefined, flows: ['login'] }]);
+	const { files } = await json(await api.request(url));
+	// drafts: nothing joins the suite until a person accepts it, and no flow was overwritten
+	expect(files.flows.map((flow: { id: string }) => flow.id)).toEqual(['login']);
+	expect(files.drafts.map((draft: { id: string; why: string }) => [draft.id, draft.why])).toEqual([
+		['boom-page', 'Opening /boom gave a 500.'],
+		['login-2', 'Opening /boom gave a 500.'],
+	]);
+
+	// as a role: with its account, as a run
+	const asStaff = () => api.request(`${url}/hunt`, post({ turns: 10, role: 'staff' }));
+	expect(await json(await asStaff())).toMatchObject({ status: 400, code: 'account_missing' });
+	await api.request(`${url}/accounts/staff`, {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ username: 'sam', password: 'only-for-this-test-4H' }),
+	});
+	await ended_(api, (await json(await asStaff())).id);
+	expect(asked[1]).toEqual({ role: 'staff', flows: ['login', 'boom-page', 'login-2'] });
+
+	// it tries to break the app: never against what may be the real one
+	writeFileSync(join(dir, '.qa-gard', 'config.yml'), 'baseUrl: https://shop.example.com\n');
+	expect(await json(await api.request(`${url}/hunt`, post({})))).toMatchObject({ status: 400, code: 'not_test_environment' });
+	await api.close();
+});

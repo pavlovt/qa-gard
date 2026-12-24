@@ -229,6 +229,31 @@ call broken; a rule of your app it did not know about ("capitals are different i
 here") is a reason to remove the attempt, and to answer a question in the
 [app model](app-model.md) so that the next hunt knows.
 
+### Looking for bugs in the whole app
+
+A hunt around a flow stays near that flow, and an app has ground no flow goes to. **Look for
+bugs**, beside **Explore the running app** on the project page, hunts with no flow to start
+from. The model is told what is known about the app and which flows and drafts exist, and
+spends most of its 40 turns where none of them goes: the pages none opens, the forms none
+fills in, what happens when two features meet.
+
+- It looks as a visitor, or as the role you choose beside the button, logged in with that
+  role's [test account](login.md) first.
+- **Each finding is saved as a draft**: a flow that reproduces it from a fresh browser, with
+  checks that say what the app should have done. Those checks fail until the bug is fixed.
+  The draft's reason ("why") is what the model saw.
+- A finding is a claim until it is run. **Try** the draft: a try that **fails** on the check
+  the model wrote has reproduced the finding. One that passes has not: remove the draft, or
+  read the job to see why.
+- **Accept** a reproduced finding to keep it in the suite as a test of the fix. It fails
+  until the fix is in, so the suite is red until then: accept it when someone is going to
+  fix it, and leave it a draft otherwise.
+- Like break attempts, it runs only against a [test environment](#where-break-attempts-may-run).
+- It costs what a hunt around a flow costs, and is not capped by the spending limit.
+
+Over MCP it is `hunt_app`, and over the API `POST /api/projects/<id>/hunt` with `turns` and,
+to look as a role, `role`.
+
 ## Where break attempts may run
 
 An attempt submits junk, double-submits and fails requests on purpose, and free
