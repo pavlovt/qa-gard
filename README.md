@@ -16,7 +16,7 @@ pass or fail with evidence. A dashboard starts, follows, pauses, resumes and sto
 | `packages/core` | The flow and config formats (Zod), the `Executor` interface, and `runFlow`: the step loop with pause, resume and stop. No server or browser code. |
 | `apps/server` | The API: [Hino](https://github.com/pavlovt/hino) controllers on Node, run history in SQLite through `node:sqlite`, job events as server-sent events. |
 | `apps/dashboard` | The dashboard: SvelteKit (a single-page app), [BraceML](https://github.com/pavlovt/braceml) templates, Tailwind v4, shadcn-svelte. |
-| `apps/site` | The site: home, tour, the guides of `docs/guide` with search, changelog. Static, in English and Bulgarian. |
+| `apps/site` | The site: home, tour, the guides of `docs/guide` with search, changelog. Static, in English, with a language switch for the languages to come. |
 | `packages/browser` | The Playwright driver for Claude's browser tool, the executor that runs a flow with it, and the exploration of a running app. |
 | `packages/scan` | The jobs that read a repository: the scan into an app model, drafting a flow, proposing flows. Read-only, and never a secret file. |
 | `packages/measure` | `pnpm measure`: runs the flows against seeded bugs and counts false passes and false fails. |

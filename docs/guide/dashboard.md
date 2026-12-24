@@ -52,8 +52,8 @@ the flow again.
 The header has a theme switch: system (the default), light or dark. The choice is kept in
 your browser.
 
-The dashboard's own words are in message files, one per language; English and
-Bulgarian so far, with a language switch in the header. What the model
+The dashboard's own words are in message files, one per language. English is the only
+one so far; the language switch in the header lists what there is. What the model
 writes (notes and evidence) is in the project's [`language`](configuration.md).
 
 ## Demo mode

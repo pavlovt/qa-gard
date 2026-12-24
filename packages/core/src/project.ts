@@ -62,7 +62,7 @@ export const ProjectConfig = z.object({
 		.optional(),
 	/**
 	 * The language the model writes in for people (notes, evidence, questions), as a tag
-	 * like `en` or `bg`. Flows are never translated: they stay as they were written.
+	 * like `en` or `es`. Flows are never translated: they stay as they were written.
 	 */
 	language: z
 		.string()

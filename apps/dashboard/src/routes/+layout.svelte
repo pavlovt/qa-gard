@@ -11,7 +11,7 @@
 
 	const modes = ['system', 'light', 'dark'] as const;
 	const modeNames = { system: m.theme_system, light: m.theme_light, dark: m.theme_dark };
-	/** A language's own name for itself: "български", not "Bulgarian". */
+	/** A language's own name for itself: "español", not "Spanish". */
 	const languageName = (locale: string) => new Intl.DisplayNames(locale, { type: 'language' }).of(locale) ?? locale;
 	const pick = 'h-8 rounded-md border bg-background px-2 text-sm text-foreground';
 
@@ -29,11 +29,9 @@
 				nav class="flex grow gap-4 text-sm text-muted-foreground" {
 					a href={resolve('/')} class="hover:text-foreground" '{m.nav_projects()}'
 				}
-				if locales.length > 1 {
-					select aria-label={m.language()} class={pick} value={getLocale()} onchange={(event) => setLocale(event.currentTarget.value as Locale)} {
-						each locales as locale (locale) {
-							option value={locale} lang={locale} '{languageName(locale)}'
-						}
+				select aria-label={m.language()} class={pick} value={getLocale()} onchange={(event) => setLocale(event.currentTarget.value as Locale)} {
+					each locales as locale (locale) {
+						option value={locale} lang={locale} '{languageName(locale)}'
 					}
 				}
 				select aria-label={m.theme()} class={pick} value={userPrefersMode.current} onchange={(event) => setMode(event.currentTarget.value as (typeof modes)[number])} {

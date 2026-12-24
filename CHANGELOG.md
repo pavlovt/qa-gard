@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- **Bulgarian is removed** from the dashboard and the site, and with it the site's `/bg/`
+  pages. Multi-language work is on hold (see `PLAN.md`). The language switch stays in both
+  headers and lists English only until the next language is added.
+
 ## 0.8.0
 
 - **Logging in.** `login` in `config.yml` names the roles that log in. A flow with one of

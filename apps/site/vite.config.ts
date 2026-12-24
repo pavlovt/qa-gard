@@ -30,12 +30,12 @@ export default defineConfig({
 			// a static site can only take the language from the URL
 			strategy: ['url', 'baseLocale'],
 			trailingSlash: 'always',
-			// the language comes after the base path: /qa-gard/bg/docs/
+			// English has no prefix. A new language gets a line here, with its tag after the base path:
+			//   ['es', `${origin}${base}/es/:path(.*)?`],
 			urlPatterns: [
 				{
 					pattern: `${origin}${base}/:path(.*)?`,
 					localized: [
-						['bg', `${origin}${base}/bg/:path(.*)?`],
 						['en', `${origin}${base}/:path(.*)?`],
 					],
 				},

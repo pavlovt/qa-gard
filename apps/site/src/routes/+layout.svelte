@@ -17,7 +17,7 @@
 	];
 	const modes = ['system', 'light', 'dark'] as const;
 	const modeNames = { system: m.theme_system, light: m.theme_light, dark: m.theme_dark };
-	/** A language's own name for itself: "български", not "Bulgarian". */
+	/** A language's own name for itself: "español", not "Spanish". */
 	const languageName = (locale: string) => new Intl.DisplayNames(locale, { type: 'language' }).of(locale) ?? locale;
 
 	let current = $derived(deLocalizeHref(page.url.pathname));

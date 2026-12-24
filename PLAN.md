@@ -324,7 +324,8 @@ of the project it is measured on.
    and token counts in the dashboard, the first guides in `docs/guide`, the theme switch,
    the message files and the server's codes.
 3. Seeded-bug measurement. Then the site (see [Site and documentation](#site-and-documentation)).
-   Done for the sample app: `pnpm measure`, `docs/measurements`, `apps/site`, Bulgarian.
+   Done for the sample app: `pnpm measure`, `docs/measurements`, `apps/site`. (Bulgarian was added here and removed in 0.9.0; the
+   language switch stays.)
    Not done: the same measurement on brace-cms and kvesto, which needs their bugs behind
    switches and a way to log in.
 4. App model: scan, questions, browser verification. Done: `packages/scan`, `exploreApp` in
