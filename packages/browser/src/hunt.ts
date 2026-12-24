@@ -12,10 +12,10 @@ import {
 	type Usage,
 	Variant,
 } from '@qa-gard/core';
-import { chromium } from 'playwright';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { PlaywrightBrowser, VIEWPORT } from './driver.js';
 import { Environment } from './environment.js';
+import { launch } from './launch.js';
 import { logIn } from './login.js';
 import { redactInput } from './redact.js';
 
@@ -142,9 +142,8 @@ export async function huntFlow(options: HuntOptions, task: TaskContext): Promise
 	const taken = new Set(options.existing.map((variant) => variant.id));
 	const steps = new Set(flow.steps.map((step) => step.id));
 
-	const chromiumBrowser = await chromium.launch({ headless: !options.headed });
+	const chromiumBrowser = await launch(task.signal, options.headed);
 	const end = () => chromiumBrowser.close().catch(() => {});
-	task.signal.addEventListener('abort', () => void end(), { once: true });
 	try {
 		const context = await chromiumBrowser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
 		const browser = await PlaywrightBrowser.create(context, { allowedHosts: [new URL(options.baseUrl).host] });

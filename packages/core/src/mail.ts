@@ -16,7 +16,11 @@ const MAX_HEADER = 64 * 1024;
 const MAX_TEXT = 1024 * 1024;
 const MAX_DEPTH = 8;
 const MAX_PARTS = 50;
-const MAX_LINKS = 200;
+const MAX_LINKS = 100;
+/** Tokens of one link. */
+const MAX_TOKENS = 10;
+/** Longer than any browser needs to open. */
+const MAX_URL = 8 * 1024;
 
 /** Bytes, kept one per character until their charset is known. */
 type Binary = string;
@@ -97,16 +101,20 @@ function bytesOf(body: Binary, encoding: string) {
 function without(text: string, open: string, close: string) {
 	// only ASCII letters, so that both have the same length
 	const lower = text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+	const word = /[a-z]$/.test(open);
 	let kept = '';
 	let at = 0;
 	for (;;) {
-		const start = lower.indexOf(open, at);
+		let start = lower.indexOf(open, at);
+		// `<head` is also how `<header` starts. Passed over before the end is looked for: each of
+		// many would search all of the text for it.
+		while (word && start >= 0 && /[a-z]/.test(lower.charAt(start + open.length))) {
+			start = lower.indexOf(open, start + open.length);
+		}
 		const end = start < 0 ? -1 : lower.indexOf(close, start + open.length);
 		if (end < 0) return kept + text.slice(at);
-		// `<head` is also how `<header` starts
-		const longer = /[a-z]$/.test(open) && /[a-z]/.test(lower.charAt(start + open.length));
-		kept += text.slice(at, longer ? start + open.length : start);
-		at = longer ? start + open.length : end + close.length;
+		kept += text.slice(at, start);
+		at = end + close.length;
 	}
 }
 
@@ -124,6 +132,8 @@ const unescapeHtml = (text: string) =>
 	text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (whole, decimal, hex, name) => {
 		if (name) return named[name.toLowerCase()] ?? whole;
 		const code = decimal ? Number(decimal) : Number.parseInt(hex, 16);
+		// half of a character is none
+		if (code >= 0xd800 && code <= 0xdfff) return '\ufffd';
 		return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
 	});
 
@@ -218,7 +228,7 @@ export function parseMail(raw: Binary): Mail {
 			room -= text.length;
 			const found = kind === 'text/html' ? readHtml(text) : readPlain(text);
 			texts.push(found.text);
-			links.push(...found.links.slice(0, MAX_LINKS));
+			links.push(...found.links.filter(({ url }) => url.length <= MAX_URL).slice(0, MAX_LINKS));
 		}
 		return headers;
 	};
@@ -266,47 +276,79 @@ export function findCode({ subject, text }: Mail): string | null {
 	return best?.code ?? null;
 }
 
-const secretName = /token|code|key|secret|sig|hash|otp|ticket|nonce|jwt|auth(?!or)|magic|^[ctk]$/i;
-/** Whether a part of an address looks made by a machine, not named by a person. */
-function random(part: string) {
-	if (part.includes('@')) return false;
-	if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(part) || /^\d{6,}$/.test(part)) return true;
-	if (/^[a-z\d]+(?:-[a-z\d]+)+$/.test(part)) return false; // the-title-of-a-page-2
-	return part.length >= 16 && (/\d/.test(part) || (/[a-z]/.test(part) && /[A-Z]/.test(part)));
+/** Parameters that hold a token, by their whole name: `keyword` and `country_code` are not `key` and `code`. */
+const secretName =
+	/^(?:(?:access|auth|confirmation|email|id|invite|login|magic|onetime|refresh|session|signin|verification|verify)?(?:token|code|key|hash|link)|apikey|secret|signature|sig|otp|passcode|pin|ticket|nonce|jwt|auth|magic)$/;
+/** ... and pages whose address ends with one: `/verify/482913`. */
+const secretPage = /^(?:verify|confirm|magic|magic-?link|link|code|otp|token|auth|log-?in|sign-?in)$/i;
+
+/** What a token is written in; an address of a person is none. */
+const plain = /^[!-?A-~]+$/;
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Words, a year or a number, perhaps run together: `ten-tips-2026`, `WelcomeMail`, `spring24`. */
+const readable = (text: string) =>
+	text.split(/[-_.,;:|]/).every((part) => /^(?:[A-Z]+|[A-Za-z]?[a-z]*(?:[A-Z][a-z]{2,})*)\d{0,4}$|^\d+$/.test(part));
+
+/** Whether a part of an address was made by a machine to be hard to guess, and not named by a person. */
+const random = (part: string) =>
+	uuid.test(part) || (part.length >= 16 && plain.test(part) && /[A-Za-z]/.test(part) && !readable(part));
+
+/** The same for what stands where a token is expected: it may be as short as a one-time code. */
+function tokenLike(part: string) {
+	if (!plain.test(part) || /^(?:19|20)\d\d$/.test(part)) return false;
+	if (random(part) || /^\d{4,}$/.test(part)) return true;
+	if (part.length >= 16) return !/[-_.]/.test(part) || !readable(part);
+	return part.length >= 4 && /\d/.test(part) && !readable(part);
 }
 
+/** What could still be a token, though nothing says so: enough to try a link, not to hide it on every page. */
+const perhaps = (part: string) =>
+	/^\d{6,}$/.test(part) || (/^[\w-]{8,}$/.test(part) && /\d/.test(part) && /[A-Za-z]/.test(part) && !readable(part));
+
 /** The parts of a link that let someone in: a token in its query, its path or after its `#`. */
-function tokensOf(url: string, depth = 0): string[] {
-	const link = URL.parse(url);
-	if (!link) return [];
+function tokensOf(link: URL, guess: boolean, nested = false): string[] {
 	const found: string[] = [];
 	const pairs = (text: string) => {
 		for (const pair of text.split('&')) {
 			const equals = pair.indexOf('=');
 			const raw = pair.slice(equals + 1);
 			const value = new URLSearchParams(`v=${raw}`).get('v') ?? '';
+			const named = secretName.test(pair.slice(0, Math.max(equals, 0)).toLowerCase().replace(/[-_]/g, ''));
 			if (/^(?:https?:\/)?\//i.test(value)) {
 				// where to go afterwards; it may carry a token of its own
-				if (depth === 0 && URL.canParse(value, url)) found.push(...tokensOf(new URL(value, url).href, 1));
-			} else if (random(value) || (value.length >= 4 && equals > 0 && secretName.test(pair.slice(0, equals)))) {
+				const next = nested ? null : URL.parse(value, link.origin);
+				if (next) found.push(...tokensOf(next, guess, true));
+			} else if (
+				random(value) ||
+				(named && tokenLike(value)) ||
+				(guess && (perhaps(value) || (named && /^\w{4,}$/.test(value) && /\d/.test(value))))
+			) {
 				found.push(value, raw);
 			}
 		}
 	};
-	for (const part of link.pathname.split('/')) if (random(part)) found.push(part);
+	const path = link.pathname.split('/');
+	for (const [index, part] of path.entries()) {
+		if (random(part) || (secretPage.test(path[index - 1] ?? '') && tokenLike(part)) || (guess && perhaps(part))) {
+			found.push(part);
+		}
+	}
 	pairs(link.search.slice(1));
 	pairs(link.hash.slice(1));
 	return found;
 }
 
-/** What must not be shown of a link: all of it, and its tokens wherever they turn up. */
-export function linkSecrets(url: string): string[] {
+/**
+ * What must not be shown of a link that may let someone in: all of it, and its tokens
+ * wherever they turn up. Empty for a link that carries none. What only might be a token is
+ * hidden on its own once the link is `used`: until then it may as well be an order's number.
+ */
+export function linkSecrets(url: string, used = false): string[] {
 	const link = URL.parse(url);
-	const tokens = tokensOf(url);
-	if (!link || !tokens.length) return [];
-	return [
-		...new Set([url, link.href, link.pathname + link.search + link.hash, link.pathname + link.search, ...tokens]),
-	];
+	if (!link || !tokensOf(link, true).length) return [];
+	const tokens = tokensOf(link, used).slice(0, MAX_TOKENS);
+	const path = link.pathname + link.search;
+	return [...new Set([url, link.href, ...(tokens.length ? [path + link.hash, path, ...tokens] : [])])];
 }
 
 const loginWords = /(?:sign|log)[-_ ]?(?:in|on)|magic|verif|confirm|auth|token|code|otp|session|access/i;

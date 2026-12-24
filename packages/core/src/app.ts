@@ -24,7 +24,7 @@ export function appEnv(env: NodeJS.ProcessEnv, drop: readonly string[] = []): No
 		Object.entries(env).filter(([name]) => {
 			// names are not case sensitive on Windows
 			const upper = name.toUpperCase();
-			return upper !== 'ANTHROPIC_API_KEY' && !upper.startsWith('QA_GARD_') && !drop.includes(upper);
+			return !upper.startsWith('ANTHROPIC_') && !upper.startsWith('QA_GARD_') && !drop.includes(upper);
 		}),
 	);
 }
@@ -39,7 +39,7 @@ export type UseOptions = {
 };
 
 type Entry = {
-	url: string;
+	app: AppStart;
 	users: number;
 	/** The app answers. */
 	up: boolean;
@@ -50,14 +50,28 @@ type Entry = {
 	spawned: Set<() => void>;
 	abort: AbortController;
 	ending?: Promise<void>;
+	/** Something the command started may still be running after its end. */
+	left: boolean;
+	/** Resolves when the address is free for another app: this one has ended, or it was not ours. */
+	gone: Promise<void>;
+	free: () => void;
 };
 
 const windows = process.platform === 'win32';
 const gone = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
 
+/** Where an app listens. Two paths of one address, or two names of this machine, are the same place. */
+function placeOf({ url }: AppStart) {
+	const { hostname, port, protocol } = new URL(url);
+	const local = /^(?:localhost|.+\.localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/.test(hostname);
+	return `${local ? 'here' : hostname}:${port || (protocol === 'https:' ? 443 : 80)}`;
+}
+const sameApp = (a: AppStart, b: AppStart) => a.command === b.command && a.cwd === b.cwd && a.url === b.url;
+
 /**
- * The apps qa-gard started. Everyone who needs the app at one address shares one process,
- * which ends, with everything it started, when the last of them is done.
+ * The apps qa-gard started. Everyone who needs the same app shares one process, which
+ * ends, with everything it started, when the last of them is done. Two different apps at
+ * one address take turns: a run must never reach the app of another project.
  */
 export class AppPool {
 	#entries = new Map<string, Entry>();
@@ -75,7 +89,12 @@ export class AppPool {
 		for (;;) {
 			signal?.throwIfAborted();
 			if (this.#closed) throw new Error('qa-gard is shutting down');
-			let entry = this.#entries.get(app.url);
+			const place = placeOf(app);
+			let entry = this.#entries.get(place);
+			if (entry && !entry.ending && !sameApp(entry.app, app)) {
+				await unlessAborted(entry.gone, signal);
+				continue;
+			}
 			// it was up and its process has ended since: clear it away and start over
 			if (entry?.up && entry.child && gone(entry.child)) void this.#end(entry);
 			if (entry?.ending) {
@@ -83,7 +102,7 @@ export class AppPool {
 				await unlessAborted(entry.ending, signal);
 				continue;
 			}
-			entry ??= this.#begin(app);
+			entry ??= this.#begin(app, place);
 			const release = this.#hold(entry);
 			let waited = false;
 			const starting = () => {
@@ -124,20 +143,30 @@ export class AppPool {
 		};
 	}
 
-	#begin(app: AppStart): Entry {
+	#begin(app: AppStart, place: string): Entry {
+		let free = () => {};
+		const gone = new Promise<void>((resolve) => {
+			free = resolve;
+		});
 		const entry: Entry = {
-			url: app.url,
+			app,
 			users: 0,
 			up: false,
 			ready: Promise.resolve(),
 			child: null,
 			spawned: new Set(),
 			abort: new AbortController(),
+			left: false,
+			gone,
+			free,
 		};
 		// in the map before anything is awaited, so that a second caller finds it
-		this.#entries.set(app.url, entry);
+		this.#entries.set(place, entry);
 		entry.ready = this.#boot(app, entry).catch(async (error) => {
 			await this.#end(entry);
+			if (error instanceof CodedError && entry.left) {
+				throw new CodedError('app_left_running', { command: app.command, output: error.params?.output ?? '-' });
+			}
 			throw error;
 		});
 		entry.ready.catch(() => {});
@@ -155,6 +184,7 @@ export class AppPool {
 			return;
 		}
 
+		const from = Date.now();
 		const child = spawn(app.command, {
 			cwd: app.cwd,
 			shell: true,
@@ -176,6 +206,11 @@ export class AppPool {
 			failed = error;
 		});
 		const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+		const life: Life = { from, to: null, closed };
+		child.once('exit', () => {
+			life.to = Date.now();
+		});
+		lives.set(child, life);
 		entry.child = child;
 		this.#track(child);
 		for (const tell of entry.spawned) tell();
@@ -208,7 +243,9 @@ export class AppPool {
 	}
 
 	#forget(entry: Entry) {
-		if (this.#entries.get(entry.url) === entry) this.#entries.delete(entry.url);
+		const place = placeOf(entry.app);
+		if (this.#entries.get(place) === entry) this.#entries.delete(place);
+		entry.free();
 	}
 
 	/** Ends what an entry started. It stays in the map until that is done. */
@@ -216,7 +253,9 @@ export class AppPool {
 		entry.ending ??= (async () => {
 			entry.abort.abort();
 			if (entry.child) {
-				await killTree(entry.child);
+				entry.left = await killTree(entry.child);
+				// what holds none of our pipes shows itself by answering
+				if (!entry.up && !entry.left) entry.left = await answers(entry.app.url, AbortSignal.timeout(1000));
 				this.#untrack(entry.child);
 			}
 		})().finally(() => this.#forget(entry));
@@ -238,9 +277,7 @@ export class AppPool {
 		for (const child of this.#children) {
 			if (!child.pid) continue;
 			if (!windows) signalGroup(child.pid, 'SIGKILL');
-			else if (!gone(child)) {
-				spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-			}
+			else spawnSync(...killer(child, child.pid), { stdio: 'ignore', windowsHide: true, timeout: 15_000 });
 		}
 	};
 }
@@ -269,18 +306,44 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
 	}
 }
 
-/** Ends a process and everything it started. */
-async function killTree(child: ChildProcess) {
+/** When a process ran, by this machine's clock, and the end of everything that holds its output. */
+type Life = { from: number; to: number | null; closed: Promise<void> };
+const lives = new WeakMap<ChildProcess, Life>();
+
+/** The Windows program that ends a process and what it started. */
+function killer(child: ChildProcess, pid: number): [string, string[]] {
+	const life = lives.get(child);
+	if (!gone(child) || !life) return ['taskkill', ['/pid', String(pid), '/T', '/F']];
+	// The shell has ended and left something behind (`start /b`), and taskkill finds nothing
+	// by a process that is gone. Its children still name it as their parent. The number may
+	// belong to another process since, so only those made while it was the shell's are taken.
+	const script = `
+$known = @{ ${pid} = @(${life.from}, ${life.to ?? Date.now()}) }
+for ($i = 0; $i -lt 20; $i++) {
+	$found = $false
+	foreach ($p in Get-CimInstance Win32_Process) {
+		$parent = $known[[int]$p.ParentProcessId]
+		if (-not $parent -or $known.ContainsKey([int]$p.ProcessId)) { continue }
+		$made = ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()
+		if ($made -lt $parent[0] -or $made -gt $parent[1]) { continue }
+		Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+		$known[[int]$p.ProcessId] = @($made, [DateTimeOffset]::Now.ToUnixTimeMilliseconds())
+		$found = $true
+	}
+	if (-not $found) { break }
+}`;
+	return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]];
+}
+
+/** Ends a process and everything it started. True when something of it may still be running. */
+async function killTree(child: ChildProcess): Promise<boolean> {
 	const { pid } = child;
-	if (!pid) return;
+	if (!pid) return false;
 	const exited = gone(child) ? Promise.resolve() : new Promise<void>((done) => child.once('exit', () => done()));
 	if (windows) {
-		// a process that has ended cannot be asked for its tree any more
-		if (!gone(child)) {
-			await new Promise<void>((done) => {
-				execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => done());
-			});
-		}
+		await new Promise<void>((done) => {
+			execFile(...killer(child, pid), { windowsHide: true, timeout: 15_000 }, () => done());
+		});
 	} else if (signalGroup(pid, 'SIGTERM')) {
 		for (let waited = 0; signalGroup(pid, 0); waited += 100) {
 			if (waited >= 5000) {
@@ -291,8 +354,12 @@ async function killTree(child: ChildProcess) {
 		}
 	}
 	await Promise.race([exited, sleep(5000, undefined, { ref: false })]);
+	// what still holds the pipes was started by the command, and was not found
+	const ended = lives.get(child)?.closed.then(() => true);
+	const left = !(await Promise.race([ended, sleep(1000, false, { ref: false })]));
 	child.stdout?.destroy();
 	child.stderr?.destroy();
+	return left;
 }
 
 /** The end of what the command wrote, to say why it did not come up: enough for a Node stack trace. */

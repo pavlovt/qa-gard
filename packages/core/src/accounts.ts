@@ -104,8 +104,9 @@ export type Login = {
 export function takeOut(text: string, secrets: readonly string[]): string {
 	const spellings = secrets.flatMap((secret) => [
 		secret,
-		// in an address: as a script writes it, and as a form does
-		encodeURIComponent(secret),
+		// in an address: as a script writes it, and as a form does. Half of a character cannot be
+		// written there, and is sent as a replacement for it.
+		encodeURIComponent(secret.replace(/\p{Surrogate}/gu, '\ufffd')),
 		new URLSearchParams({ p: secret }).toString().slice(2),
 		// between quotes, as the page is read to the model
 		JSON.stringify(secret).slice(1, -1),

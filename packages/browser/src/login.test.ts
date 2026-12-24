@@ -195,6 +195,39 @@ test('a login the app refuses ends the run before its first step, with what the 
 	}
 });
 
+test('a fact that names the password of the account is given to the model without it', async () => {
+	const systems: string[] = [];
+	const { client } = scripted([
+		() => [{ name: 'report_login', browser: false, input: { ok: true, note: 'In.' } }],
+		() => [{ name: 'report_step', browser: false, input: { ok: true, note: 'Done.' } }],
+		() => [{ name: 'report_check', browser: false, input: { passed: true, evidence: 'Seen.' } }],
+	]);
+	const executor = new ClaudeExecutor({
+		models: { steps: 'm', checks: 'm' },
+		knowledge: [`The demo account is admin / ${account.password}.`],
+		client: {
+			create: (params) => {
+				systems.push(String(params.system));
+				return client.create(params);
+			},
+		},
+	});
+	const login = loginFor(config, 'admin', account);
+	if (!login) throw new Error('a login');
+	try {
+		await executor.open({ baseUrl, signal: new AbortController().signal, role: 'admin', login });
+		await executor.act({ id: 'read', do: 'Read the page' });
+		await executor.check({ id: 'in', expect: 'x' });
+	} finally {
+		await executor.close();
+	}
+	expect(systems).toHaveLength(3);
+	for (const system of systems) {
+		expect(system).toContain('The demo account is admin / •••.');
+		expect(system).not.toContain(account.password);
+	}
+});
+
 test('a role the config does not log in for, or one with no account, has no login', () => {
 	expect(loginFor(config, 'editor', account)).toBeNull();
 	expect(loginFor(config, undefined, account)).toBeNull();

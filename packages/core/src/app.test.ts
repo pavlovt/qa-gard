@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, expect, test } from 'vitest';
 import { AppPool, type AppStart, appEnv, appStart } from './app.js';
 import { ProjectConfig } from './project.js';
@@ -91,6 +92,85 @@ test('a caller that comes while the app is being ended waits, and gets a new one
 	await again();
 });
 
+test('two apps at one address take turns: a run never reaches the app of another project', async () => {
+	const a = await fake();
+	const b = await fake();
+	// the same place under another name and path, from another folder
+	const other: AppStart = { ...b.app, command: `node app.mjs ${a.port}`, url: `http://localhost:${a.port}/health` };
+	const apps = pool();
+	const first = await apps.use(a.app);
+	const second = await apps.use(a.app);
+
+	const stop = new AbortController();
+	const stopped = apps.use(other, { signal: stop.signal });
+	let in_ = false;
+	const waiting = apps.use(other).then((release) => {
+		in_ = true;
+		return release;
+	});
+	stop.abort();
+	await expect(stopped).rejects.toThrow('abort');
+	await first();
+	await sleep(500);
+	expect(in_).toBe(false);
+	expect(b.pids()).toEqual([]);
+	await second();
+	const release = await waiting;
+	expect(b.pids()).toHaveLength(1);
+	expect(a.pids()).toHaveLength(1);
+	expect(alive(a.pids()[0] ?? 0)).toBe(false);
+	await release();
+	// a different command in the same folder is a different app too
+	const once = await apps.use(a.app);
+	const changed = apps.use({ ...a.app, command: `${a.app.command} 1` });
+	await sleep(300);
+	expect(a.pids()).toHaveLength(2);
+	await once();
+	await (await changed)();
+	expect(a.pids()).toHaveLength(3);
+});
+
+const windows = process.platform === 'win32';
+const background = (command: string) => (windows ? `start /b ${command}` : `${command} &`);
+
+test('a command that leaves the app in the background fails, and what it left is ended', async () => {
+	const { app, pids, cwd } = await fake(60_000);
+	const failing = pool().use({ ...app, command: background(app.command) });
+	await expect(failing).rejects.toMatchObject({ code: 'app_exited' });
+	// it may not have come as far as to note its pid: nothing of it is there to do so later
+	await sleep(1000);
+	for (const pid of pids()) expect(alive(pid)).toBe(false);
+
+	// started, and seen to run, before the command that started it ends
+	writeFileSync(join(cwd, 'wait.mjs'), "import { existsSync } from 'node:fs'; while (!existsSync('pids'));");
+	rmSync(join(cwd, 'pids'), { force: true });
+	const both = `${background(app.command)}${windows ? ' & ' : ' '}node wait.mjs`;
+	await expect(pool().use({ ...app, command: both })).rejects.toMatchObject({ code: 'app_exited' });
+	expect(pids()).toHaveLength(1);
+	await expect.poll(() => alive(pids()[0] ?? 0)).toBe(false);
+}, 30_000);
+
+test('when something is left that cannot be found, the error says so', async () => {
+	const { app, pids, cwd } = await fake(60_000);
+	// away from the command by two steps, the one between them gone: nothing leads to it any more
+	writeFileSync(
+		join(cwd, 'middle.mjs'),
+		`import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+spawn(process.execPath, ${JSON.stringify(app.command.split(' ').slice(1))}, { detached: true, stdio: 'inherit' }).unref();
+while (!existsSync('pids'));
+process.exit(1);`,
+	);
+	try {
+		await expect(pool().use({ ...app, command: 'node middle.mjs' })).rejects.toMatchObject({
+			code: 'app_left_running',
+			params: { command: 'node middle.mjs', output: expect.stringContaining('warming up') },
+		});
+	} finally {
+		for (const pid of pids()) if (alive(pid)) process.kill(pid);
+	}
+});
+
 test('an app that answers already is used as it is, and left running', async () => {
 	const { app, port, pids } = await fake();
 	const server = createServer((_request, response) => response.writeHead(500).end()).listen(port);
@@ -137,9 +217,8 @@ test('a stop while waiting ends the wait and the app, and so does closing the po
 });
 
 test("the app does not see qa-gard's secrets", async () => {
-	expect(appEnv({ PATH: 'p', ANTHROPIC_API_KEY: 'k', QA_GARD_DATA: 'd', qa_gard_account_x: 'a' })).toEqual({
-		PATH: 'p',
-	});
+	const secrets = { ANTHROPIC_API_KEY: 'k', anthropic_auth_token: 't', ANTHROPIC_BASE_URL: 'u' };
+	expect(appEnv({ PATH: 'p', ...secrets, QA_GARD_DATA: 'd', qa_gard_account_x: 'a' })).toEqual({ PATH: 'p' });
 	const { app, cwd } = await fake();
 	process.env.QA_GARD_TEST_SECRET = 'secret';
 	try {

@@ -74,6 +74,7 @@ export class Mailbox {
 					value,
 					use: () => {
 						this.#used.add(value);
+						if (kind === 'link') this.secrets.push(...linkSecrets(value, true));
 						this.#last[kind] = Math.max(this.#last[kind], at);
 					},
 				};

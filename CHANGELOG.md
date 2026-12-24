@@ -9,7 +9,7 @@
 - **Starting the app.** With `start` in `config.yml`, a job that opens the tested app in a
   browser, and `pnpm suite`, run `start.command` when nothing answers at `readyUrl` (by
   default `baseUrl`), wait for it, and end it with everything it started afterwards. Jobs at
-  the same time share it. The command does not get qa-gard's API key or `QA_GARD_*` variables.
+  the same time share it. The command does not get the `ANTHROPIC_*` and `QA_GARD_*` variables.
   A repository's config can now make the qa-gard machine run a command: see
   [Security](docs/guide/security.md).
 - **Exploring logged in.** After the visitor's walk, an exploration walks the app once more

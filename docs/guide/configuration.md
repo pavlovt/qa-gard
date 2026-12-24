@@ -48,12 +48,20 @@ hunt, an exploration) and `pnpm suite` first look whether `readyUrl` answers.
   the repository as its folder, and qa-gard waits up to 60 seconds for an answer. Any HTTP
   response counts. When the job is done, the command and everything it started are ended.
 
-Jobs that run at the same time share one started app. It ends when the last of them is done.
+Jobs of one project that run at the same time share one started app. It ends when the last of
+them is done. A job of another project whose app has the same host and port stays queued
+until then, so that it never runs against the wrong app. An app that qa-gard did not start
+is used by every project that names its address.
 
 The command has to keep running: one that ends before the app answers, also one that leaves
-the app running in the background, ends the job as an error, with the last lines it wrote.
-The app gets the environment of qa-gard without `ANTHROPIC_API_KEY` and every `QA_GARD_*`
-variable; from the server it also gets no `PORT`, which there is qa-gard's own.
+the app running in the background (`start /b`, `&`), ends the job as an error, with the last
+lines it wrote. qa-gard then also ends what the command left behind, as far as it finds it.
+Something started through several programs, such as a script of `npm run` that ends, may stay
+and hold the port. The error says so when it can tell; end that process yourself, or the next
+job takes it for an app you started.
+
+The app gets the environment of qa-gard without the `ANTHROPIC_*` and `QA_GARD_*`
+variables; from the server it also gets no `PORT`, which there is qa-gard's own.
 
 With `login.inbox`, the inbox listens before the command runs, so an app that looks for its
 mail server when it starts finds it.

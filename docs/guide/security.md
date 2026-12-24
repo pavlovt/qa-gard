@@ -25,7 +25,7 @@ repositories whose code and config you would run yourself, and read a change to
 `config.yml` as you would read a change to a script. This matters in CI too: a pull request
 can change the command.
 
-The command does not get `ANTHROPIC_API_KEY` or any `QA_GARD_*` variable, but that is no
+The command does not get any `ANTHROPIC_*` or `QA_GARD_*` variable, but that is no
 sandbox: it gets the rest of the environment, and can read the files that user can read,
 qa-gard's data folder and `apps/server/.env` among them.
 

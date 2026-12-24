@@ -11,9 +11,9 @@ import {
 	type TaskContext,
 	type Usage,
 } from '@qa-gard/core';
-import { chromium } from 'playwright';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { PlaywrightBrowser, VIEWPORT } from './driver.js';
+import { launch } from './launch.js';
 import { logIn } from './login.js';
 import { redactInput } from './redact.js';
 
@@ -205,9 +205,8 @@ export async function exploreApp(options: ExploreOptions, task: TaskContext): Pr
 		return null;
 	};
 
-	const chromiumBrowser = await chromium.launch({ headless: !options.headed });
+	const chromiumBrowser = await launch(task.signal, options.headed);
 	const end = () => chromiumBrowser.close().catch(() => {});
-	task.signal.addEventListener('abort', () => void end(), { once: true });
 
 	const walk = async (login?: Login) => {
 		const role = login?.role;

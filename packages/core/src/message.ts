@@ -14,6 +14,7 @@ export const messageCodes = [
 	'app_ready',
 	'app_exited',
 	'app_not_answering',
+	'app_left_running',
 	// the test inbox, for a config with `login.inbox`
 	'inbox_port_in_use',
 	'inbox_not_listening',

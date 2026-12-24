@@ -390,6 +390,7 @@
 	"msg_app_ready": "The app answers at {url}.",
 	"msg_app_exited": "The start command ({command}) ended with code {code} before the app answered. The last it wrote:\n{output}",
 	"msg_app_not_answering": "The app did not answer at {url} within {seconds} seconds. The last the start command wrote:\n{output}",
+	"msg_app_left_running": "The start command ({command}) did not bring the app up, and something it started may still be running and hold the port. qa-gard could not end it: end it yourself before the next run. The last the command wrote:\n{output}",
 	"msg_inbox_port_in_use": "The test inbox cannot listen on port {port}: another program uses it. End that program, or choose another port in config.yml (login.inbox.port) and in the app's mail settings.",
 	"msg_inbox_not_listening": "The test inbox cannot listen on port {port}: {detail}",
 	"msg_login_done": "Logged in as {role} ({username}).",

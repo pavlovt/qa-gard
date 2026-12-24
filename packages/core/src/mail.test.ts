@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { takeOut } from './accounts.js';
 import { findCode, findLink, linkSecrets, parseMail } from './mail.js';
 
 const crlf = (lines: string[]) => lines.join('\r\n');
@@ -81,6 +82,12 @@ test('a mail made to be slow to read is not', () => {
 		['html', '<!--'.repeat(big / 4)],
 		['html', '<a href="'.repeat(big / 9)],
 		['html', '<header'.repeat(big / 7)],
+		['html', `${'<header>'.repeat(big / 20)}</head>`],
+		['html', `${'<scripts>'.repeat(big / 20)}</script>`],
+		['html', `${'<!--x-->'.repeat(big / 20)}`],
+		['plain', `https://a.test/?${'a=/b&'.repeat(big / 10)}`],
+		['html', `<a href="https://a.test/?${'a=/b&'.repeat(big / 10)}">x</a>`],
+		['html', `${'<a href=x>x</a '.repeat(big / 30)}`],
 		['plain', 'a'.repeat(big)],
 		['plain', 'code 1 '.repeat(big / 7)],
 		['plain', '482913 '.repeat(big / 7)],
@@ -94,7 +101,17 @@ test('a mail made to be slow to read is not', () => {
 		findLink(mail, () => true);
 	}
 	expect(Date.now() - started).toBeLessThan(10_000);
-}, 30_000);
+}, 120_000);
+
+test('the time to read a mail grows with its size, not with the square of it', () => {
+	const html = `Content-Type: text/html\r\n\r\n${'<header>'.repeat(100_000)}</head>`;
+	const started = Date.now();
+	expect(parseMail(html).links).toEqual([]);
+	expect(Date.now() - started).toBeLessThan(1500);
+	// ... and what stands around them is still read
+	const mail = parseMail('Content-Type: text/html\r\n\r\n<head>a</head><header>b</header><HEAD>c</HEAD>d<headers>e');
+	expect(mail.text).toBe('bde');
+}, 60_000);
 
 test.each([
 	['Your code is 482913.', '482913'],
@@ -146,6 +163,46 @@ test('the sign-in link is the one that carries a token, on a page the app may op
 	);
 });
 
+test.each([
+	'signup=true',
+	'keyword=coffee',
+	'c=login',
+	'country_code=staff',
+	'code=staff',
+	'key=settings',
+	'author=samuel&token=true',
+	'utm_campaign=december_newsletter_2026',
+	'utm_content=WelcomeMailSeries2026',
+	'next=/projects/settings/members',
+	'email=staff%40example.test',
+	'topics=coffee,tea,milk,sugar',
+])('ordinary words in a link (%s) are not secrets', (query) => {
+	expect(linkSecrets(`https://app.test/notes?${query}`)).toEqual([]);
+	expect(linkSecrets(`https://app.test/notes#${query}`)).toEqual([]);
+	// beside a token they are hidden with the address as a whole, and not on their own
+	const secrets = linkSecrets(`https://app.test/notes?${query}&token=q7Vd3xT0a9LmZk2B`);
+	expect(secrets).toHaveLength(3);
+	expect(secrets).toContain('q7Vd3xT0a9LmZk2B');
+});
+
+test('what only might be a token is hidden on its own once the link is used', () => {
+	expect(linkSecrets('https://app.test/in?code=2026')).toEqual(['https://app.test/in?code=2026']);
+	const link = 'https://app.test/in?id=482913';
+	expect(findLink(parseMail(`\r\n${link}`), () => true)).toBe(link);
+	expect(linkSecrets(link)).toEqual([link]);
+	expect(linkSecrets(link, true)).toEqual([link, '/in?id=482913', '482913']);
+});
+
+test('half of a character in a link does not break what hides it', () => {
+	const mail = parseMail(
+		'Content-Type: text/html\r\n\r\n<a href="https://app.test/in?token=q7Vd3xT0a9Lm&#xD800;Zk2B&#55357;">x</a>',
+	);
+	const secrets = mail.links.flatMap(({ url }) => linkSecrets(url));
+	expect(takeOut('a page', secrets)).toBe('a page');
+	expect(takeOut('typed a\ud800b here', ['a\ud800b'])).toBe('typed ••• here');
+	expect(takeOut('/x?p=a%EF%BF%BDb', ['a\ud800b'])).toBe('/x?p=•••');
+});
+
 test('the secrets of a link are its tokens and every form of the whole of it', () => {
 	const secrets = linkSecrets('https://app.test/auth/cb?email=sam%40app.test&next=%2Fnotes&token=a%2Bb1#code=4829');
 	expect(secrets).toEqual([
@@ -157,5 +214,11 @@ test('the secrets of a link are its tokens and every form of the whole of it', (
 		'4829',
 	]);
 	expect(linkSecrets('https://app.test/help/how-to-sign-in-2')).toEqual([]);
+	const token = 'q7Vd3xT0a9LmZk2B';
+	for (const name of ['token', 'access_token', 'magic-link', 'x']) {
+		expect(linkSecrets(`https://app.test/in?${name}=${token}`)).toContain(token);
+	}
+	expect(linkSecrets(`https://app.test/in?next=https%3A%2F%2Fapp.test%2Fa%3Fcode%3D482913`)).toContain('482913');
+	expect(linkSecrets('https://app.test/verify/482913')).toContain('482913');
 	expect(linkSecrets('not a link')).toEqual([]);
 });

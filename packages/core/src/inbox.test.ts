@@ -101,6 +101,21 @@ test('a code is taken from the mail to the address, received after the login beg
 	expect(await listens(port)).toBe(false);
 });
 
+test('the words of a link that was used are hidden with it, and those of other links are not', async () => {
+	const pool = new InboxPool();
+	const port = await freePort();
+	const box = await pool.open({ port, address: 'sam@example.test' });
+	await send(port, 'sam@example.test', 'News: https://app.test/shop?keyword=coffee&signup=true');
+	await send(port, 'sam@example.test', 'Sign in: https://app.test/login?id=482913');
+	const found = await box.link(() => true, quick);
+	expect(box.secrets).toEqual(['https://app.test/login?id=482913']);
+	if (found.value) found.use();
+	expect(box.secrets).toContain('482913');
+	expect(box.secrets).not.toContain('coffee');
+	expect(box.secrets).not.toContain('true');
+	await box.close();
+});
+
 test('two logins of one address take turns, and other addresses do not wait', async () => {
 	const pool = new InboxPool();
 	const port = await freePort();

@@ -10,10 +10,11 @@ import {
 	type Usage,
 	type StepResult,
 } from '@qa-gard/core';
-import { type Browser, chromium } from 'playwright';
+import type { Browser } from 'playwright';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
 import { PlaywrightBrowser, VIEWPORT } from './driver.js';
 import { Environment } from './environment.js';
+import { launch } from './launch.js';
 import { logIn } from './login.js';
 import { testerSystem } from './prompt.js';
 import { redactInput } from './redact.js';
@@ -147,7 +148,7 @@ export class ClaudeExecutor implements Executor {
 		this.#baseUrl = context.baseUrl;
 		this.#context.role = context.role;
 		const host = new URL(context.baseUrl).host;
-		this.#chromium = await chromium.launch({ headless: !this.#options.headed });
+		this.#chromium = await launch(context.signal, this.#options.headed);
 		// a fresh profile for every run: no cookies, nothing signed in
 		const browserContext = await this.#chromium.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
 		this.#browser = await PlaywrightBrowser.create(browserContext, {
@@ -170,7 +171,8 @@ export class ClaudeExecutor implements Executor {
 				model: this.#options.models.steps,
 				baseUrl: this.#baseUrl,
 				language: this.#options.language,
-				knowledge: this.#options.knowledge,
+				// a fact may name the account's password: a demo account in a README, for one
+				knowledge: this.#options.knowledge?.map(login.redact),
 				signal: this.#signal,
 				onUsage: this.#options.onUsage,
 			});
@@ -241,7 +243,7 @@ export class ClaudeExecutor implements Executor {
 			client: this.#client,
 			browser: this.#browser,
 			model,
-			system: testerSystem(this.#baseUrl, this.#options.language ?? 'en', this.#options.knowledge ?? []),
+			system: testerSystem(this.#baseUrl, this.#options.language ?? 'en', this.#clean(this.#options.knowledge ?? [])),
 			task,
 			tools: [report],
 			onTool: (_name, input) => ({ done: this.#clean(input) }),
