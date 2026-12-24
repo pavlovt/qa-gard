@@ -199,12 +199,7 @@ async function hunt(options: Common, task: TaskContext, turns: number, ground: G
 		const context = await chromiumBrowser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
 		const browser = await PlaywrightBrowser.create(context, { allowedHosts: [new URL(options.baseUrl).host] });
 		const environment = await Environment.create(context, () => browser.page);
-		await browser.page.goto(options.baseUrl, { waitUntil: 'domcontentloaded' }).catch((error) => {
-			throw new CodedError('app_unreachable', {
-				url: options.baseUrl,
-				detail: String(error.message).split('\n')[0] ?? '',
-			});
-		});
+		await browser.openApp(options.baseUrl);
 
 		let redact = (text: string) => text;
 		if (options.login) {

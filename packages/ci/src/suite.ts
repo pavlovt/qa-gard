@@ -28,6 +28,7 @@ import {
 	RunControl,
 	runFlow,
 	totalCost,
+	WebUrl,
 	unpricedModel,
 	type Usage,
 	variantFlow,
@@ -66,7 +67,7 @@ export function loadSuite(
 	if (!existsSync(join(root, layout.config))) throw new Error(`${join(root, layout.config)} does not exist`);
 	const config = parseProjectConfig(read(layout.config));
 	if (options.baseUrl) {
-		config.baseUrl = new URL(options.baseUrl).toString().replace(/\/$/, '');
+		config.baseUrl = WebUrl.parse(options.baseUrl).replace(/\/$/, '');
 		// someone else runs the app at that address
 		delete config.start;
 	}

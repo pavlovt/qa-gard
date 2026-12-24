@@ -58,11 +58,16 @@ file as it is read.
 
 What the scan cannot see:
 
-- anything outside the repository's folder;
-- dependencies, build output and version control (`node_modules`, `dist`, `.git`…);
-- **files that may hold secrets**: `.env` and `.env.*` (but `.env.example` is read),
-  keys and certificates (`.pem`, `.key`, `id_rsa`…), `.npmrc`, `.netrc`, and data files
-  with `secret` or `credential` in their name.
+- anything outside the repository's folder, also through a link that leads out of it;
+- dependencies, build output and version control (`node_modules`, `dist`, `.git`…), and
+  the folders tools keep keys in (`.ssh`, `.aws`, `.kube`, `.gnupg`);
+- **files that may hold secrets**: `.env`, `.env.*` and `*.env` (but `.env.example` is
+  read), `.envrc`, keys and certificates (`.pem`, `.key`, `id_rsa`…), `.npmrc`, `.netrc`,
+  `.pypirc`, `.pgpass`, `.htpasswd`, Terraform variables and state, `kubeconfig`,
+  `credentials`, and data files with `secret` or `credential` in their name.
+
+A search that takes longer than two seconds is cut off: a pattern can be written so that
+matching it never ends.
 
 What it reads is sent to the model provider, as with any coding assistant. See
 [Security](security.md).

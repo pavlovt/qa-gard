@@ -18,7 +18,7 @@ export function firstConfig(scan: ScanResult): string | null {
 	const lines = [
 		'# Written by the scan, from what it read in the repository. It did not run the app:',
 		'# check every line.',
-		`baseUrl: ${scan.baseUrl}`,
+		`baseUrl: ${text(scan.baseUrl)}`,
 	];
 	if (scan.start) {
 		lines.push(
@@ -26,7 +26,11 @@ export function firstConfig(scan: ScanResult): string | null {
 			'# How the scan thinks the app is started. With the "#" taken off these lines, qa-gard',
 			'# starts the app itself before a run, and ends it afterwards. Read the command first:',
 			'# it runs on this machine.',
-			...off(['start:', `  command: ${text(scan.start)}`, ...(scan.readyUrl ? [`  readyUrl: ${scan.readyUrl}`] : [])]),
+			...off([
+				'start:',
+				`  command: ${text(scan.start)}`,
+				...(scan.readyUrl ? [`  readyUrl: ${text(scan.readyUrl)}`] : []),
+			]),
 		);
 	}
 	if (scan.reset) {
@@ -54,7 +58,13 @@ export function firstConfig(scan: ScanResult): string | null {
 		parseProjectConfig(whole);
 		return whole;
 	} catch {
-		// something the scan said does not fit a config: the address alone always does
-		return `${lines.slice(0, 3).join('\n')}\n`;
+		// something the scan said does not fit a config: the address alone does, or nothing is written
+		const least = `${lines.slice(0, 3).join('\n')}\n`;
+		try {
+			parseProjectConfig(least);
+			return least;
+		} catch {
+			return null;
+		}
 	}
 }

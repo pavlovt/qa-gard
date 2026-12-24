@@ -221,12 +221,7 @@ export async function exploreApp(options: ExploreOptions, task: TaskContext): Pr
 		const context = await chromiumBrowser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
 		try {
 			const browser = await PlaywrightBrowser.create(context, { allowedHosts: [new URL(options.baseUrl).host] });
-			await browser.page.goto(options.baseUrl, { waitUntil: 'domcontentloaded' }).catch((error) => {
-				throw new CodedError('app_unreachable', {
-					url: options.baseUrl,
-					detail: String(error.message).split('\n')[0] ?? '',
-				});
-			});
+			await browser.openApp(options.baseUrl);
 
 			let redact = hide;
 			if (login) {

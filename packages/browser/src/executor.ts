@@ -224,12 +224,7 @@ export class ClaudeExecutor implements Executor {
 			device === 'phone' ? screens.phone.width : null,
 		);
 		context.signal.addEventListener('abort', () => void this.close(), { once: true });
-		await this.#browser.page.goto(context.baseUrl, { waitUntil: 'domcontentloaded' }).catch((error) => {
-			throw new CodedError('app_unreachable', {
-				url: context.baseUrl,
-				detail: String(error.message).split('\n')[0] ?? '',
-			});
-		});
+		await this.#browser.openApp(context.baseUrl);
 		if (context.login) {
 			const { login } = context;
 			this.#redact = await logIn({

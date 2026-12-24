@@ -23,7 +23,7 @@ test('the first config says where the app is and how to log in, and leaves every
 	expect(config.start).toBeUndefined();
 	expect(config.reset).toBeUndefined();
 	expect(text).toContain(
-		'# start:\n#   command: "npm run dev -- --port 3000"\n#   readyUrl: http://localhost:3000/health',
+		'# start:\n#   command: "npm run dev -- --port 3000"\n#   readyUrl: "http://localhost:3000/health"',
 	);
 	expect(text).toContain('# reset:\n#   command: "npm run db:seed"');
 	// with the "#" taken off, it is a config that starts and resets the app

@@ -187,6 +187,16 @@ test('only http and https pages on the app hosts are allowed', () => {
 	expect(isAllowedUrl('file:///etc/passwd', hosts)).toBe(false);
 	expect(isAllowedUrl('javascript:alert(1)', hosts)).toBe(false);
 	expect(isAllowedUrl('http://localhost:4000@example.com/', hosts)).toBe(false);
+	expect(isAllowedUrl('http://LOCALHOST:4000/', hosts)).toBe(true);
+});
+
+test('an app on the port its scheme has by itself does not open the other ports of its host', () => {
+	const hosts = [new URL('http://localhost/').host];
+	expect(isAllowedUrl('http://localhost/admin', hosts)).toBe(true);
+	expect(isAllowedUrl('http://localhost:80/admin', hosts)).toBe(true);
+	expect(isAllowedUrl('https://localhost/', hosts)).toBe(true);
+	expect(isAllowedUrl('http://localhost:4310/api/projects', hosts)).toBe(false);
+	expect(isAllowedUrl('http://localhost:25/', hosts)).toBe(false);
 });
 
 test('a check is told what the app announced during the steps, and each action in the browser is reported', async () => {

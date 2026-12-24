@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import {
 	BetaAbstractBrowserToolset20260801,
@@ -34,7 +34,7 @@ import type {
 	BetaBrowserTypeInput,
 	BetaBrowserWaitInput,
 } from '@anthropic-ai/sdk/resources/beta';
-import { type Device, screens } from '@qa-gard/core';
+import { CodedError, type Device, screens } from '@qa-gard/core';
 import type { BrowserContext, ElementHandle, Page, Request } from 'playwright';
 import { elementOf, hideChangedFields, pageText, rememberFields, snapshot } from './page-script.js';
 
@@ -71,13 +71,15 @@ const withScheme = (url: string) => (SCHEME.test(url) && !HOST_AND_PORT.test(url
 /**
  * Whether a URL may be opened as a page: http or https, on one of the hosts. The same rule
  * is used for what the model asks to open and for where a click or a redirect leads.
+ * A host is a name with its port, as `URL.host` gives it: `localhost:4000`, or `localhost`
+ * for the port the scheme has by itself. Another port of the same name is another app.
  */
 export function isAllowedUrl(url: string, hosts: readonly string[]): boolean {
 	if (url.toLowerCase() === 'about:blank') return true;
 	// a browser reads "\" as "/" in a web URL
 	const parsed = URL.parse(withScheme(url).replaceAll('\\', '/'));
 	if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return false;
-	return hosts.includes(parsed.host) || hosts.includes(parsed.hostname);
+	return hosts.some((host) => host.toLowerCase() === parsed.host);
 }
 
 const keyNames: Record<string, string> = {
@@ -138,7 +140,8 @@ export function uploadPolicy(dir: string): BetaFilePolicy {
 					const root = realpathSync(dir);
 					const file = realpathSync(resolve(root, name));
 					const inside = relative(root, file);
-					return inside && !inside.startsWith('..') && !isAbsolute(inside) ? file : refuse(name);
+					const within = inside && !inside.startsWith('..') && !isAbsolute(inside);
+					return within && statSync(file).isFile() ? file : refuse(name);
 				} catch {
 					return refuse(name);
 				}
@@ -289,6 +292,16 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 		return Promise.all([...this.#tabs].map(([id, page]) => this.#entry(id, page)));
 	}
 
+	/** Opens the tested app in the tab the user is on. Its address is the config's, and is still not taken on trust. */
+	async openApp(baseUrl: string) {
+		if (!this.allows(baseUrl)) {
+			throw new CodedError('app_unreachable', { url: baseUrl, detail: 'Only an http or https address is opened' });
+		}
+		await this.page.goto(baseUrl, { waitUntil: 'domcontentloaded' }).catch((error) => {
+			throw new CodedError('app_unreachable', { url: baseUrl, detail: String(error.message).split('\n')[0] ?? '' });
+		});
+	}
+
 	/** Whether an address is a page of the tested app. */
 	allows(url: string) {
 		return isAllowedUrl(url, this.#hosts);
@@ -410,7 +423,7 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 				.selectOption({ value }, timeout)
 				.catch(() => element.selectOption({ label: value }, timeout).catch(failed('select in')));
 		} else if (kind === 'check') {
-			await element.setChecked(Boolean(input.value), timeout).catch(failed('set'));
+			await element.setChecked(isOn(input.value), timeout).catch(failed('set'));
 		} else {
 			await element.fill(String(input.value), timeout).catch(failed('fill in'));
 		}
@@ -530,9 +543,17 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 				else await (await this.#element(page, target.ref)).tap({ timeout: 5000 }).catch(failed('tap'));
 			}
 		} else if (target.type === 'coordinate') {
-			for (const key of options.modifiers) await page.keyboard.down(key);
-			await page.mouse.click(target.x, target.y, { clickCount: options.clickCount ?? 1 });
-			for (const key of options.modifiers) await page.keyboard.up(key);
+			const held: Modifier[] = [];
+			try {
+				for (const key of options.modifiers) {
+					await page.keyboard.down(key);
+					held.push(key);
+				}
+				await page.mouse.click(target.x, target.y, { clickCount: options.clickCount ?? 1 });
+			} finally {
+				// a key that stayed down would change every click and key after this one
+				for (const key of held) await page.keyboard.up(key).catch(() => {});
+			}
 		} else {
 			const element = await this.#element(page, target.ref);
 			await element.click({ ...options, timeout: 5000 }).catch(failed('click'));
@@ -562,6 +583,10 @@ function topLevel(request: Request) {
 		return true;
 	}
 }
+
+/** What the model gave for a checkbox: it may write the word where a boolean is meant. */
+const isOn = (value: unknown) =>
+	typeof value === 'string' ? !/^(false|0|off|no|unchecked|)$/i.test(value.trim()) : Boolean(value);
 
 const firstLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n')[0];
 

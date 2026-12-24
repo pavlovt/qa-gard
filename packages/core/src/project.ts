@@ -37,15 +37,18 @@ export const Models = z.object({
 });
 export type Models = z.infer<typeof Models>;
 
+/** An address of a web app: a browser would open a `file:` one as a file of this machine. */
+export const WebUrl = z.url({ protocol: /^https?$/ });
+
 /** `.qa-gard/config.yml`. Secrets are never in it: they come from the environment. */
 export const ProjectConfig = z.object({
 	/** Where the tested app answers. */
-	baseUrl: z.url(),
+	baseUrl: WebUrl,
 	/** How to start the tested app, when qa-gard should do that itself. */
 	start: z
 		.object({
 			command: z.string().min(1),
-			readyUrl: z.url().optional(),
+			readyUrl: WebUrl.optional(),
 			/** Prepares a checkout qa-gard made itself, before `command` can work there: `pnpm install`. */
 			setup: z.string().min(1).optional(),
 		})

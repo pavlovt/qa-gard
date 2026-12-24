@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { CodedError, Fact, message, Question, type TaskContext, type Usage } from '@qa-gard/core';
+import { CodedError, Fact, message, Question, type TaskContext, type Usage, WebUrl } from '@qa-gard/core';
 import { z } from 'zod';
 import { defaultClient, problems, runAgent, type ScanClient, topics } from './agent.js';
 import { Repository } from './repository.js';
@@ -9,11 +9,11 @@ export const ScanResult = z.object({
 	facts: z.array(Fact),
 	questions: z.array(Question.omit({ answer: true })),
 	/** Where the app answers when it runs locally, if the repository says. */
-	baseUrl: z.url().optional(),
+	baseUrl: WebUrl.optional(),
 	/** The command that starts the app, if the repository says. */
 	start: z.string().min(1).optional(),
 	/** An address that answers once the app is up, when that is not `baseUrl`: a health route. */
-	readyUrl: z.url().optional(),
+	readyUrl: WebUrl.optional(),
 	/** The command that puts the test data back (a seed or reset script), if the repository has one. */
 	reset: z.string().min(1).optional(),
 	/** How a user logs in, as far as the repository says. Never an account. */

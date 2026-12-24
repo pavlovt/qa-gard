@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -58,6 +58,75 @@ test('what may hold a secret is recognised by its name', () => {
 	for (const path of ['.env.example', 'src/env.ts', 'docs/secrets.md', 'src/credentials.ts']) {
 		expect(isSecret(path), path).toBe(false);
 	}
+});
+
+test('more names that may hold a secret', () => {
+	for (const path of [
+		'prod.env',
+		'.envrc',
+		'.pypirc',
+		'.pgpass',
+		'infra/prod.tfvars',
+		'infra/terraform.tfstate',
+		'infra/terraform.tfstate.backup',
+		'kubeconfig',
+		'.aws/credentials',
+		'config/secrets.ini',
+		'.git-credentials',
+	]) {
+		expect(isSecret(path), path).toBe(true);
+	}
+	for (const path of ['example.env', 'src/environment.ts', 'docs/kubeconfig.md']) {
+		expect(isSecret(path), path).toBe(false);
+	}
+});
+
+test('another spelling of a name does not get past a refusal', () => {
+	const repository = new Repository(root);
+	for (const path of ['NODE_MODULES/left-pad/index.js', '.GIT/config', 'Node_Modules', 'src/\0.ts']) {
+		expect(() => repository.read(path), path).toThrow(Refused);
+	}
+	expect(() => repository.list('NODE_MODULES')).toThrow(Refused);
+	if (process.platform === 'win32') {
+		for (const path of ['.env::$DATA', '.env.', '.env ', '.ENV', 'config/secrets.json::$DATA']) {
+			expect(() => repository.read(path), path).toThrow(Refused);
+		}
+	}
+});
+
+test('a link is not followed out of the repository, nor to a secret', () => {
+	const outside = mkdtempSync(join(tmpdir(), 'qa-gard-outside-'));
+	try {
+		writeFileSync(join(outside, 'passwd.txt'), 'root:x\n');
+		try {
+			symlinkSync(join(outside, 'passwd.txt'), join(root, 'note.txt'), 'file');
+			symlinkSync(outside, join(root, 'elsewhere'), 'junction');
+			symlinkSync(join(root, '.env'), join(root, 'settings.txt'), 'file');
+		} catch {
+			// this machine does not let this user make a link: nothing to test
+			return;
+		}
+		const repository = new Repository(root);
+		expect(() => repository.read('note.txt')).toThrow(Refused);
+		expect(() => repository.read('elsewhere/passwd.txt')).toThrow(Refused);
+		expect(() => repository.list('elsewhere')).toThrow(Refused);
+		expect(() => repository.search('root', 'elsewhere')).toThrow(Refused);
+		expect(() => repository.read('settings.txt')).toThrow(Refused);
+		expect(repository.list()).not.toContain('note.txt');
+	} finally {
+		for (const name of ['note.txt', 'elsewhere', 'settings.txt']) rmSync(join(root, name), { force: true });
+		rmSync(outside, { recursive: true, force: true });
+	}
+});
+
+test('a pattern that never ends is cut off', () => {
+	file('long.txt', `${'a'.repeat(40)}!\n`);
+	const repository = new Repository(root);
+	const began = Date.now();
+	expect(() => repository.search('^(a+)+$')).toThrow(/took too long/);
+	expect(Date.now() - began).toBeLessThan(10_000);
+	rmSync(join(root, 'long.txt'));
+	expect(() => repository.search('a'.repeat(501))).toThrow(Refused);
 });
 
 type Call = { name: string; input: unknown };

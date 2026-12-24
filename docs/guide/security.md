@@ -62,7 +62,9 @@ rights than the tests need.
 ## What the browser may open
 
 - A run may open pages only on the host and port of `baseUrl`, over http or https. This
-  holds for a URL the model asks for, for a link it clicks, and for a redirect.
+  holds for a URL the model asks for, for a link it clicks, and for a redirect. Another
+  port of the same host is another app, and is not opened. `baseUrl` itself has to be an
+  http or https address.
 - A run may have up to four tabs. A link that opens a new tab is followed there, and the
   same rule about hosts holds in every tab.
 - Native dialogs (alert, confirm) are dismissed, and the model is told.
