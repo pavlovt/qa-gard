@@ -162,7 +162,7 @@ export const api = (fetcher: Fetch = fetch) => ({
 		/** Signs someone out everywhere. */
 		signOut: (id: string) => call<void>(fetcher, at`/users/${id}/sessions`, { method: 'DELETE' }),
 		/** What was changed lately, and by whom: the newest first. */
-		audit: (limit = 100) => call<AuditEntry[]>(fetcher, `/audit?limit=${limit}`),
+		audit: async (limit = 100) => (await call<{ entries: AuditEntry[] }>(fetcher, `/audit?limit=${limit}`)).entries,
 	},
 	projects: {
 		list: () => call<Project[]>(fetcher, '/projects'),
