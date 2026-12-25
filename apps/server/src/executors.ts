@@ -110,6 +110,7 @@ export class Executors {
 			language: config.language,
 			knowledge,
 			headed: this.env.QA_GARD_HEADED,
+			...(config.browser ? { browser: config.browser } : {}),
 			...(uploads ? { uploads } : {}),
 			onUsage: (usage) => emit({ type: 'usage', ...usage }),
 			onAction: (action) => emit({ type: 'action', action }),

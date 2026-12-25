@@ -90,6 +90,7 @@ const runs = await measureSuite({
 		new ClaudeExecutor({
 			models,
 			language: suite.config.language,
+			...(suite.config.browser ? { browser: suite.config.browser } : {}),
 			knowledge: factLines(suite.facts),
 			// as a run of the suite has them: a flow that attaches a file would fail here for no reason of the app
 			uploads: join(suite.root, layout.files),

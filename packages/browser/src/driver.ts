@@ -34,7 +34,7 @@ import type {
 	BetaBrowserTypeInput,
 	BetaBrowserWaitInput,
 } from '@anthropic-ai/sdk/resources/beta';
-import { CodedError, type Device, screens } from '@qa-gard/core';
+import { type BrowserSettings, CodedError, type Device, screens } from '@qa-gard/core';
 import type { BrowserContext, ElementHandle, Page, Request } from 'playwright';
 import { elementOf, hideChangedFields, pageText, rememberFields, snapshot } from './page-script.js';
 
@@ -48,11 +48,12 @@ export const VIEWPORT = { width: screens.desktop.width, height: screens.desktop.
  * that where the model points is where the click lands. A phone is told it is one: the page
  * honours its viewport tag, gets touch events, and reads a phone's browser name.
  */
-export const contextOf = (device: Device = 'desktop') => {
+export const contextOf = (device: Device = 'desktop', settings?: Partial<BrowserSettings>) => {
 	const { width, height, touch, userAgent } = screens[device];
 	return {
 		viewport: { width, height },
 		deviceScaleFactor: 1,
+		...(settings?.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),
 		...(touch ? { isMobile: true, hasTouch: true } : {}),
 		...(userAgent ? { userAgent } : {}),
 	};
@@ -162,6 +163,8 @@ export type PlaywrightBrowserOptions = {
 	touch?: boolean;
 	/** A folder whose files the model may upload, by their name. Without it there are no uploads. */
 	uploads?: string;
+	/** What is answered to a dialog of the browser itself. Dismissed by default. */
+	dialogs?: BrowserSettings['dialogs'];
 	configs?: BetaBrowserToolsetOptions['configs'];
 };
 
@@ -180,7 +183,10 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 	/** While the driver opens a tab itself: it is not one the app opened. */
 	#opening = false;
 	#changes: StateChange[] = [];
+	/** The dialogs that were said OK to since the model was last told. */
+	#accepted: { kind: string; message: string }[] = [];
 	#hosts: readonly string[];
+	#dialogs: BrowserSettings['dialogs'];
 	#onScreenshot: ((jpeg: Buffer) => void) | undefined;
 	#touch: boolean;
 
@@ -202,6 +208,7 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 		});
 		this.#context = context;
 		this.#hosts = options.allowedHosts;
+		this.#dialogs = options.dialogs ?? 'dismiss';
 		this.#onScreenshot = options.onScreenshot;
 		this.#touch = options.touch === true;
 	}
@@ -253,17 +260,45 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 		}
 	}
 
+	/** The answer to a call, with the dialogs that were accepted meanwhile: the model has to know what it confirmed. */
+	override async toolResult(...args: Parameters<BetaAbstractBrowserToolset20260801['toolResult']>) {
+		const result = await super.toolResult(...args);
+		// a page can open dialogs in a loop
+		const accepted = this.#accepted.splice(0);
+		const lines = accepted.slice(0, 3).map(({ kind, message }) => {
+			const said = message.replace(/\s+/g, ' ').trim();
+			const shown = said.length > 200 ? `${said.slice(0, 200)}…` : said;
+			return `A ${kind.replace(/[^a-z]/gi, '').slice(0, 20) || 'browser'} dialog${shown ? ` ${JSON.stringify(shown)}` : ''} was answered with OK.`;
+		});
+		if (accepted.length > 3) lines.push(`${accepted.length - 3} more dialogs were answered with OK.`);
+		if (lines.length && Array.isArray(result.content)) {
+			// before the state of the browser, which closes an answer
+			const state = result.content.findIndex((block) => (block as { type: string }).type === 'browser_state');
+			const blocks = lines.map((text) => ({ type: 'text' as const, text }));
+			result.content.splice(state < 0 ? result.content.length : state, 0, ...(blocks as never[]));
+		}
+		return result;
+	}
+
 	#adopt(page: Page) {
 		const id = `tab-${++this.#opened}`;
 		this.#tabs.set(id, page);
 		// a native dialog would block the page until someone answers it
 		page.on('dialog', (dialog) => {
-			this.#changes.push({
-				type: 'dialog_dismissed',
-				kind: dialog.type(),
-				message: dialog.message(),
-			} as StateChange);
-			dialog.dismiss().catch(() => {});
+			const accept = this.#dialogs === 'accept';
+			// the toolset has words only for a dialog that was dismissed: an accepted one is said here
+			if (accept) this.#accepted.push({ kind: dialog.type(), message: dialog.message() });
+			else {
+				this.#changes.push({
+					type: 'dialog_dismissed',
+					kind: dialog.type(),
+					message: dialog.message(),
+				} as StateChange);
+			}
+			// a prompt is answered with what it suggests: nobody is there to type
+			(accept ? dialog.accept(dialog.type() === 'prompt' ? dialog.defaultValue() : undefined) : dialog.dismiss()).catch(
+				() => {},
+			);
 		});
 		// a tab the app closed itself: the user is back on the one opened before it
 		page.on('close', () => {

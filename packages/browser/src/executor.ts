@@ -10,6 +10,7 @@ import {
 	type Step,
 	type Usage,
 	type StepResult,
+	type BrowserSettings,
 } from '@qa-gard/core';
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -33,8 +34,8 @@ export type ClaudeExecutorOptions = {
 	knowledge?: readonly string[];
 	/** By default a client that reads ANTHROPIC_API_KEY from the environment. */
 	client?: ModelClient;
-	/** Hosts of the tested app besides the base URL's own. */
-	allowedHosts?: readonly string[];
+	/** What is particular about the browser of this project: more hosts, an untrusted certificate, dialogs. */
+	browser?: Partial<BrowserSettings>;
 	/** Show the browser window. Off by default. */
 	headed?: boolean;
 	/** Keeps a screenshot as evidence and returns the name it can be asked for by. */
@@ -206,16 +207,18 @@ export class ClaudeExecutor implements Executor {
 		// a fresh profile for every run: no cookies, nothing signed in
 		// with a login kept from an earlier run of the set: its cookies and storage, and nothing else
 		const kept = context.login ? context.session : undefined;
-		const fresh = () => chromiumBrowser.newContext(contextOf(device));
+		const settings = this.#options.browser;
+		const fresh = () => chromiumBrowser.newContext(contextOf(device, settings));
 		const chromiumBrowser = this.#chromium;
 		const browserContext = kept?.state
 			? await chromiumBrowser
-					.newContext({ ...contextOf(device), storageState: kept.state as StorageState })
+					.newContext({ ...contextOf(device, settings), storageState: kept.state as StorageState })
 					.catch(fresh)
 			: await fresh();
 		this.#files = uploadable(this.#options.uploads);
 		const browser = await PlaywrightBrowser.create(browserContext, {
-			allowedHosts: [host, ...(this.#options.allowedHosts ?? [])],
+			allowedHosts: [host, ...(settings?.allowedHosts ?? [])],
+			...(settings?.dialogs ? { dialogs: settings.dialogs } : {}),
 			touch: screens[device].touch,
 			...(this.#options.uploads && this.#files.length ? { uploads: this.#options.uploads } : {}),
 		});

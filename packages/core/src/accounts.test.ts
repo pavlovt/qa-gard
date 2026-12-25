@@ -5,6 +5,7 @@ import {
 	accountProblem,
 	loginFor,
 	parseProjectConfig,
+	parseTotp,
 	seenAt,
 	seenBy,
 	takeOut,
@@ -70,4 +71,28 @@ test('a secret is taken out in lower-case escapes and as the source of a page wr
 	const secret = 'p/ss&"w<rd';
 	expect(takeOut(`a=${encodeURIComponent(secret).toLowerCase()}`, [secret])).toBe('a=•••');
 	expect(takeOut('value="p/ss&amp;&quot;w&lt;rd"', [secret])).toBe('value="•••"');
+});
+
+test('an authenticator is given as its secret or as the link of its QR code', async () => {
+	const secret = 'JBSWY3DPEHPK3PXP';
+	expect(parseTotp(secret)).toEqual({ secret, digits: 6, period: 30, algorithm: 'sha1' });
+	const link = `otpauth://totp/Shop:ana%40example.test?secret=${secret}&issuer=Shop&digits=8&period=60&algorithm=SHA256`;
+	expect(parseTotp(link)).toEqual({ secret, digits: 8, period: 60, algorithm: 'sha256' });
+	expect(() => parseTotp('otpauth://hotp/Shop?secret=JBSWY3DPEHPK3PXP')).toThrow();
+	expect(() => parseTotp(`otpauth://totp/Shop?secret=${secret}&digits=12`)).toThrow();
+	expect(Account.safeParse({ username: 'ana', password: 'pw', totp: link }).success).toBe(true);
+	expect(Account.safeParse({ username: 'ana', password: 'pw', totp: 'otpauth://totp/Shop' }).success).toBe(false);
+	// the code is made the way the link says: eight digits
+	const login = loginFor(config, 'staff', { username: 'ana', password: 'pw', totp: link });
+	// the browser of a project: more hosts by name, never an address with a path
+	expect(
+		parseProjectConfig('baseUrl: http://x.test\nbrowser:\n  allowedHosts: [auth.x.test:8443]\n  dialogs: accept')
+			.browser,
+	).toEqual({ allowedHosts: ['auth.x.test:8443'], ignoreHTTPSErrors: false, dialogs: 'accept' });
+	expect(() =>
+		parseProjectConfig('baseUrl: http://x.test\nbrowser:\n  allowedHosts: ["http://auth.x.test/"]'),
+	).toThrow();
+	expect(await login?.secret('totp')).toMatch(/^\d{8}$/);
+	// ... and the secret inside the link is what is taken out of a text
+	expect(login?.redact(`Your key is ${secret}.`)).not.toContain(secret);
 });

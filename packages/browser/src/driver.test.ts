@@ -13,6 +13,8 @@ const pages: Record<string, string> = {
 	'/help': '<title>Help</title><h1>Help</h1><script>setTimeout(() => { throw new Error("help is broken") })</script>',
 	'/upload':
 		'<title>Upload</title><label for="file">Invoice</label><input type="file" id="file" style="display:none" onchange="out.textContent = this.files[0].name + \' \' + this.files[0].size"></label><button>Choose</button><p id="out"></p>',
+	'/ask':
+		"<title>Ask</title><h1>Ask</h1><button onclick=\"out.textContent = confirm('Delete it?') ? 'deleted' : 'kept'\">Delete</button><p id=\"out\"></p>",
 	'/account':
 		'<title>Account</title><h1>Account</h1><button onclick="save()">Save</button><p id="out"></p><script>window.save = () => fetch("/api/me").then(r => r.text()).then(t => out.textContent = t)</script>',
 };
@@ -161,4 +163,20 @@ test('a session that ends at a step leaves the page as it is, and the app withou
 	expect(await browser.page.textContent('h1')).toBe('Account');
 	expect(await save()).toBe('Please log in again');
 	await context.close();
+});
+
+test('a dialog of the browser is cancelled, or said OK to when the project says so', async () => {
+	for (const [dialogs, outcome, told] of [
+		[undefined, 'kept', 'was dismissed'],
+		['accept', 'deleted', 'was answered with OK'],
+	] as const) {
+		const { browser, call, refOf, context } = await open(dialogs ? { dialogs } : {});
+		await call('navigate', { url: `${baseUrl}/ask` });
+		const clicked = await call('left_click', { target: { type: 'ref', ref: await refOf('Delete') } });
+		// the model is told that there was a dialog, and what became of it
+		expect(clicked).toContain(told);
+		expect(clicked).toContain('Delete it?');
+		expect(await browser.page.locator('#out').textContent()).toBe(outcome);
+		await context.close();
+	}
 });

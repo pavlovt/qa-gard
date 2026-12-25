@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ProjectConfig } from './project.js';
-import { base32, totp, totpRemaining } from './totp.js';
+import { parseTotp, totp, totpRemaining } from './totp.js';
 
 /**
  * A test account of the tested app, for one role. It is a secret: it is kept beside the
@@ -11,18 +11,22 @@ export const Account = z.object({
 	username: z.string().min(1),
 	/** Left out when the account logs in with a code or a link sent by e-mail, which takes a test inbox. */
 	password: z.string().min(1).optional(),
-	/** The base32 secret of the account's authenticator, when it logs in with a one-time code. */
+	/**
+	 * The secret of the account's authenticator, when it logs in with a one-time code: in
+	 * base32, or as the `otpauth://totp/...` link of the QR code.
+	 */
 	totp: z
 		.string()
 		.optional()
 		.refine((secret) => {
 			if (!secret) return true;
 			try {
-				return base32(secret).length > 0;
+				parseTotp(secret);
+				return true;
 			} catch {
 				return false;
 			}
-		}, 'The TOTP secret is not base32'),
+		}, 'The TOTP secret is not base32, nor an otpauth://totp/ link'),
 	/** Where the app sends this account's mail, when the user name is not that address. */
 	email: z
 		.string()
@@ -127,7 +131,7 @@ export function takeOut(text: string, secrets: readonly string[]): string {
 /** Takes the password and the TOTP secret of an account out of a text. */
 function redactor({ password, totp }: Account) {
 	// an app shows the key in groups, and in either case: "jbsw y3dp"
-	const key = totp?.replace(/[^a-z2-7]/gi, '');
+	const key = totp ? parseTotp(totp).secret.replace(/[^a-z2-7]/gi, '') : undefined;
 	const grouped = key ? new RegExp([...key].join('[\\s-]*'), 'gi') : null;
 	return (text: string) => {
 		const clean = password ? takeOut(text, [password]) : text;
@@ -193,11 +197,12 @@ export function loginFor(config: ProjectConfig, role: string | undefined, accoun
 			if (!account.totp) throw new Error('This account has no TOTP secret');
 			// A code about to expire could be refused by the time it is submitted, and one that
 			// was typed already is refused the second time: wait for the next one.
-			const left = totpRemaining();
-			if (left < 4000 || totp(account.totp) === lastCode) {
+			const { secret, ...how } = parseTotp(account.totp);
+			const left = totpRemaining(Date.now(), how.period);
+			if (left < 4000 || totp(secret, Date.now(), how) === lastCode) {
 				await wait(left + 200, signal);
 			}
-			lastCode = totp(account.totp);
+			lastCode = totp(secret, Date.now(), how);
 			return lastCode;
 		},
 		redact: redactor(account),

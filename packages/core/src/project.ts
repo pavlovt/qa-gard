@@ -40,6 +40,26 @@ export type Models = z.infer<typeof Models>;
 /** An address of a web app: a browser would open a `file:` one as a file of this machine. */
 export const WebUrl = z.url({ protocol: /^https?$/ });
 
+/** What is particular about the browser of this project's runs. */
+export const BrowserSettings = z.object({
+	/**
+	 * Hosts besides the one of `baseUrl` whose pages a run may open, each as `host` or
+	 * `host:port`: where the app's sign-in or its payment sandbox lives.
+	 */
+	allowedHosts: z
+		.array(z.string().regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i))
+		.max(20)
+		.default([]),
+	/** Opens pages whose certificate is not trusted, as a test environment with one of its own has. */
+	ignoreHTTPSErrors: z.boolean().default(false),
+	/**
+	 * What is answered to a dialog of the browser itself (`confirm`, `prompt`, `alert`). A run
+	 * cannot see or press one. `dismiss` cancels it; `accept` says OK, a prompt with what it suggests.
+	 */
+	dialogs: z.enum(['dismiss', 'accept']).default('dismiss'),
+});
+export type BrowserSettings = z.infer<typeof BrowserSettings>;
+
 /** `.qa-gard/config.yml`. Secrets are never in it: they come from the environment. */
 export const ProjectConfig = z.object({
 	/** Where the tested app answers. */
@@ -108,6 +128,7 @@ export const ProjectConfig = z.object({
 		.string()
 		.regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/)
 		.default('en'),
+	browser: BrowserSettings.optional(),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 

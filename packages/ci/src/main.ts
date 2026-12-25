@@ -92,6 +92,7 @@ const results = await runSuite(suite, {
 		return new ClaudeExecutor({
 			models: suite.config.models,
 			language: suite.config.language,
+			...(suite.config.browser ? { browser: suite.config.browser } : {}),
 			knowledge: factLines(suite.facts),
 			uploads: join(suite.root, layout.files),
 			onUsage,

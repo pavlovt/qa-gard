@@ -10,9 +10,10 @@ import {
 	type TaskContext,
 	type Usage,
 	Variant,
+	type BrowserSettings,
 } from '@qa-gard/core';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
-import { PlaywrightBrowser, VIEWPORT } from './driver.js';
+import { contextOf, PlaywrightBrowser } from './driver.js';
 import { Environment } from './environment.js';
 import { launch } from './launch.js';
 import { logIn } from './login.js';
@@ -30,6 +31,8 @@ type Common = {
 	maxTurns?: number;
 	client?: ModelClient;
 	headed?: boolean;
+	/** What is particular about the browser of this project: more hosts, an untrusted certificate, dialogs. */
+	browser?: Partial<BrowserSettings>;
 	onUsage?: (usage: Usage) => void;
 };
 
@@ -195,8 +198,11 @@ async function hunt(options: Common, task: TaskContext, turns: number, ground: G
 	const chromiumBrowser = await launch(task.signal, options.headed);
 	const end = () => chromiumBrowser.close().catch(() => {});
 	try {
-		const context = await chromiumBrowser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
-		const browser = await PlaywrightBrowser.create(context, { allowedHosts: [new URL(options.baseUrl).host] });
+		const context = await chromiumBrowser.newContext(contextOf('desktop', options.browser));
+		const browser = await PlaywrightBrowser.create(context, {
+			allowedHosts: [new URL(options.baseUrl).host, ...(options.browser?.allowedHosts ?? [])],
+			...(options.browser?.dialogs ? { dialogs: options.browser.dialogs } : {}),
+		});
 		const environment = await Environment.create(context, () => browser.page);
 		await browser.openApp(options.baseUrl);
 

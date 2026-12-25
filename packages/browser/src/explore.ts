@@ -12,9 +12,10 @@ import {
 	type Usage,
 	claimProblem,
 	claimsProperty,
+	type BrowserSettings,
 } from '@qa-gard/core';
 import { converse, type ModelClient, type OwnTool } from './conversation.js';
-import { PlaywrightBrowser, VIEWPORT } from './driver.js';
+import { contextOf, PlaywrightBrowser } from './driver.js';
 import { launch } from './launch.js';
 import { logIn } from './login.js';
 import { redactInput } from './redact.js';
@@ -34,6 +35,8 @@ export type ExploreOptions = {
 	language?: string;
 	client?: ModelClient;
 	headed?: boolean;
+	/** What is particular about the browser of this project: more hosts, an untrusted certificate, dialogs. */
+	browser?: Partial<BrowserSettings>;
 	onUsage?: (usage: Usage) => void;
 	/** How many turns of the model each walk may take. */
 	maxTurns?: number;
@@ -218,9 +221,12 @@ export async function exploreApp(options: ExploreOptions, task: TaskContext): Pr
 	const walk = async (login?: Login) => {
 		const role = login?.role;
 		// a fresh profile for every walk: nothing of the one before is still signed in
-		const context = await chromiumBrowser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+		const context = await chromiumBrowser.newContext(contextOf('desktop', options.browser));
 		try {
-			const browser = await PlaywrightBrowser.create(context, { allowedHosts: [new URL(options.baseUrl).host] });
+			const browser = await PlaywrightBrowser.create(context, {
+				allowedHosts: [new URL(options.baseUrl).host, ...(options.browser?.allowedHosts ?? [])],
+				...(options.browser?.dialogs ? { dialogs: options.browser.dialogs } : {}),
+			});
 			await browser.openApp(options.baseUrl);
 
 			let redact = hide;
