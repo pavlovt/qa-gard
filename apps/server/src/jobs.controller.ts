@@ -17,6 +17,9 @@ const reword = {
 };
 const follow = { ...byId, query: z.object({ after: z.coerce.number().int().min(0).default(0) }) };
 
+/** How long a stream of events may say nothing before it says that it is still there. */
+const KEEP_ALIVE = 25_000;
+
 @Controller('jobs')
 export class JobController {
 	private jobs = inject(JobService);
@@ -38,8 +41,27 @@ export class JobController {
 		// a browser that lost the connection says the last event it got: it is not sent those again
 		const last = Number(c.req.header('last-event-id'));
 		const after = Number.isSafeInteger(last) && last > query.after ? last : query.after;
-		for await (const event of this.jobs.follow(params.id, after, signal)) {
-			yield sse({ id: event.seq, data: event });
+		const events = this.jobs.follow(params.id, after, signal)[Symbol.asyncIterator]();
+		try {
+			let next = events.next();
+			for (;;) {
+				let timer: NodeJS.Timeout | undefined;
+				const quiet = new Promise<'quiet'>((resolve) => {
+					timer = setTimeout(() => resolve('quiet'), KEEP_ALIVE);
+				});
+				const got = await Promise.race([next, quiet]).finally(() => clearTimeout(timer));
+				if (got === 'quiet') {
+					// a proxy ends a connection that says nothing for a while: a long step says nothing
+					yield sse({ event: 'ping', data: {} });
+					continue;
+				}
+				if (got.done) break;
+				yield sse({ id: got.value.seq, data: got.value });
+				next = events.next();
+			}
+		} finally {
+			// not waited for: it ends when the signal does
+			void events.return?.(undefined);
 		}
 		// only a job that ended: a reader that went away was not told so
 		if (!signal.aborted) yield sse({ event: 'end', data: {} });

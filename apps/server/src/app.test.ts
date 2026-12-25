@@ -770,6 +770,12 @@ test('with a test inbox an account needs no password, and the inbox listens for 
 			source: 'stored',
 		},
 	]);
+	// a password that was stored stays when none is sent, and goes only when that is asked for
+	expect((await json(await save({ username: 'staff', password: 'kept-1234' })))[0]).toMatchObject({
+		hasPassword: true,
+	});
+	expect((await json(await save({ username: 'staff' })))[0]).toMatchObject({ hasPassword: true });
+	expect((await json(await save({ username: 'staff', password: null })))[0]).toMatchObject({ hasPassword: false });
 	const done = await ended_(api, (await json(await run())).id);
 	expect(done.job.status).toBe('passed');
 	expect(given).toEqual([['staff', false, { port, address: 'staff@example.test' }]]);

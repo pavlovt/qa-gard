@@ -59,7 +59,8 @@ const saveAccount = {
 	...account,
 	body: z.object({
 		username: z.string().trim().min(1).max(200),
-		password: z.string().max(1000).optional(),
+		/** Left out or empty: the stored one stays. `null`: it is removed, for an account that logs in by mail alone. */
+		password: z.string().max(1000).nullable().optional(),
 		totp: z.string().max(200).optional(),
 		email: z.string().max(320).optional(),
 	}),
@@ -276,7 +277,7 @@ export class ProjectController {
 		const config = this.projects.files(project).config;
 		this.accounts.save(project, config, params.role, {
 			username: body.username,
-			...(body.password ? { password: body.password } : {}),
+			...(body.password === null ? { password: null } : body.password ? { password: body.password } : {}),
 			...(body.totp === undefined ? {} : { totp: body.totp }),
 			...(body.email === undefined ? {} : { email: body.email }),
 		});

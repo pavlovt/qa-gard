@@ -71,7 +71,7 @@ export class AccountService {
 		project: Project,
 		config: ProjectConfig | null,
 		role: string,
-		input: { username: string; password?: string; totp?: string; email?: string },
+		input: { username: string; password?: string | null; totp?: string; email?: string },
 	) {
 		if (!config || !loginRoles(config).includes(role)) {
 			throw badRequest('role_not_declared', `The config does not log in for the role '${role}'`, { role });
@@ -79,7 +79,7 @@ export class AccountService {
 		const before = this.stored(ownerOf(project), role);
 		const secret = input.totp === undefined ? before?.totp : input.totp.trim() || undefined;
 		const email = input.email === undefined ? before?.email : input.email.trim() || undefined;
-		const password = input.password || before?.password;
+		const password = input.password === null ? undefined : input.password || before?.password;
 		const account = Account.safeParse({
 			username: input.username,
 			...(password ? { password } : {}),
