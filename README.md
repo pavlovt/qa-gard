@@ -23,7 +23,7 @@ pass or fail with evidence. A dashboard starts, follows, pauses, resumes and sto
 | `packages/ci` | `pnpm suite`: runs the flows without the dashboard, for a pipeline. |
 | `packages/mcp` | `pnpm mcp`: the MCP server, so that a model such as Claude Code drives a running qa-gard server: it adds a repository, writes and runs flows, and reads what failed. |
 | `examples/sample` | A folder with a `.qa-gard` directory, to try the dashboard with. |
-| `vendor` | Hino as a packed tarball, until it is on npm. |
+| `vendor` | Hino and brace-auth as packed tarballs, until they are on npm. Their checksums are in `vendor/README.md`. |
 
 ## What lives where
 

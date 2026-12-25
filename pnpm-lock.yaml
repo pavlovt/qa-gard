@@ -196,7 +196,7 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
       tsx:
-        specifier: ^4.20.0
+        specifier: ^4.23.16
         version: 4.23.16
       tw-animate-css:
         specifier: ^1.4.0
@@ -246,7 +246,7 @@ importers:
         specifier: ^26.6.12
         version: 26.6.12
       tsx:
-        specifier: ^4.20.0
+        specifier: ^4.23.16
         version: 4.23.16
       typescript:
         specifier: ^6.0.3
@@ -290,7 +290,7 @@ importers:
         specifier: ^26.6.12
         version: 26.6.12
       tsx:
-        specifier: ^4.20.0
+        specifier: ^4.23.16
         version: 4.23.16
       typescript:
         specifier: ^6.0.3
@@ -315,7 +315,7 @@ importers:
         specifier: ^26.6.12
         version: 26.6.12
       tsx:
-        specifier: ^4.20.0
+        specifier: ^4.23.16
         version: 4.23.16
       typescript:
         specifier: ^6.0.3
