@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.20.1
+
+A second review of the whole code base: what it found, fixed.
+
+**Security**
+
+- **A redirect no longer takes a run out of the tested app.** The browser follows a redirect
+  without asking again, so an allowed address that answered with one (an open redirect of the
+  app, a hand-off to another site) put the tab on a page the model could read and use. A tab
+  that lands outside the allowed hosts is now taken back to an empty page, and nothing is read
+  or done there in the meantime.
+- A password or a one-time code is not typed when the click before it failed in the same turn:
+  it would have gone into whatever field had the focus, and a mailed code would have been spent.
+- A scan reads fewer files that may hold secrets: `.yarnrc.yml`, `auth.json`, `*.ppk`,
+  `.vault_pass`, the key files of cloud service accounts, and the folders `secrets`, `.secrets`
+  and `.docker`.
+- In the CI report, what a page said makes no link from a bare `www.` address, mentions nobody
+  and refers to no issue; the name of a flow file that cannot be read stays inside its code.
+
+**Fixed**
+
+- `pnpm mcp-token <email>` without `--days` printed its usage and no token.
+- `pnpm suite` ends with 2, not with the 1 of a failed check, when the runner itself broke
+  down or the report could not be written; `pnpm measure` does the same for a config or a
+  `measure.yml` it cannot read, and refuses a `--repeat` that is no whole number.
+- A file that cannot be opened (held by the running app, or another account's) no longer ends
+  a scan or a proposal: it is skipped in a search, and said to the model when it is read.
+- Marking a flow as reviewed, or saving a draft for a goal, no longer writes over `review.yml`
+  or `goals.yml` while the app model cannot be read.
+- A hunt is told each server error and page error once, with how often, not thousands of lines.
+- The spending of a project with many thousands of model calls is added up without copying
+  the day's list for every call.
+- The dashboard: a link of an invite is said to be used up only when the server says so, not
+  when the server is down or busy; a tab shown again while a refresh is under way starts no
+  second one beside it.
+- MCP: `get_project` says when the test accounts could not be read, where it showed an empty
+  list; an answer that is no JSON is said as a wrong `QA_GARD_URL`; the ids of a question and
+  of a step are checked like the others.
+
 ## 0.20.0
 
 A review of the whole code base (`docs/audit.md`): its bugs fixed, and what it found missing added.

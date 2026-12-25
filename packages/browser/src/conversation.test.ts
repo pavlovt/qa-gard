@@ -29,6 +29,7 @@ test('a report sent in the same turn as an action that failed is not taken', asy
 		}),
 	} as unknown as PlaywrightBrowser;
 	const reports: unknown[] = [];
+	const failedBefore: boolean[] = [];
 
 	const answer = await converse<{ ok: unknown }>({
 		client,
@@ -37,8 +38,9 @@ test('a report sent in the same turn as an action that failed is not taken', asy
 		system: '',
 		task: 'Click it.',
 		tools: [{ name: 'report_step', description: '', input_schema: { type: 'object' } }],
-		onTool: (_name, input) => {
+		onTool: (_name, input, turn) => {
 			reports.push(input);
+			failedBefore.push(turn.failed);
 			return { done: { ok: input.ok } };
 		},
 		nudge: 'Call a tool.',
@@ -47,6 +49,8 @@ test('a report sent in the same turn as an action that failed is not taken', asy
 
 	// the first report was heard and not taken
 	expect(reports).toEqual([{ ok: true }, { ok: false }]);
+	// a tool that acts on the page is told that the action before it failed, and can say no
+	expect(failedBefore).toEqual([true, false]);
 	expect(answer).toEqual({ ok: false });
 	expect(sent[1]).toMatchObject({
 		content: [

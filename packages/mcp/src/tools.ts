@@ -268,7 +268,14 @@ export const tools: Tool[] = [
 			const id = await projectId(client, ref);
 			const { project: found, files, jobs, suite, group, history } = await client.projects.get(id);
 			const unstable = Object.entries(history ?? {}).flatMap(([flow, past]) => (past.unstable ? [flow] : []));
-			const accounts = files.config ? await client.projects.accounts(id).catch(() => []) : [];
+			// a list that could not be read is said as that: an empty one would read as "no role has an account"
+			const accountsError: { message?: string } = {};
+			const accounts = files.config
+				? await client.projects.accounts(id).catch((error: unknown) => {
+						accountsError.message = error instanceof Error ? error.message : String(error);
+						return [];
+					})
+				: [];
 			return {
 				project: found,
 				initialized: files.initialized,
@@ -286,6 +293,7 @@ export const tools: Tool[] = [
 				goals: files.goals,
 				review: files.review,
 				accounts,
+				...(accountsError.message ? { accountsError: accountsError.message } : {}),
 				...(files.modelError ? { modelError: files.modelError } : {}),
 				...(facts ? { facts: files.facts } : { factCount: files.facts.length }),
 				commit: files.commit,
@@ -347,7 +355,10 @@ export const tools: Tool[] = [
 			'Answers one of the open questions of get_project, so that flows can rest on it. Only answer what the user told you or what a document of the repository states: an answer is taken as the rule the app must follow, so never guess one from how the code happens to behave.',
 		input: {
 			project,
-			question: z.string().min(1).describe('The id of the question'),
+			question: z
+				.string()
+				.regex(/^[a-z0-9][a-z0-9-]*$/)
+				.describe('The id of the question'),
 			answer: z.string().trim().min(1).max(4000),
 		},
 		run: async ({ project: ref, question, answer }, { client }) => {
@@ -397,7 +408,10 @@ export const tools: Tool[] = [
 			'Gives new words to the step a try of a draft is waiting on, saves them in the draft, and goes on with the try. For a step that was worded badly, not for one the app cannot do: that is a finding to report.',
 		input: {
 			job: jobId,
-			step: z.string().min(1).describe('The id of the step, as `waitingOnStep` gave it'),
+			step: z
+				.string()
+				.regex(/^[a-z0-9][a-z0-9-]*$/)
+				.describe('The id of the step, as `waitingOnStep` gave it'),
 			do: z.string().trim().min(1).max(2000).describe('The new words of the step'),
 			wait,
 		},

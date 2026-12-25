@@ -28,7 +28,15 @@ export type Conversation<T> = {
 	task: string;
 	/** The caller's tools, beside the browser. One of them ends the conversation by answering `done`. */
 	tools: OwnTool[];
-	onTool: (name: string, input: Record<string, unknown>) => ToolAnswer<T> | Promise<ToolAnswer<T>>;
+	/**
+	 * `turn.failed`: an action of the browser failed earlier in the same turn, so the page is
+	 * not as the model took it to be when it wrote this call. A tool that acts on the page says no then.
+	 */
+	onTool: (
+		name: string,
+		input: Record<string, unknown>,
+		turn: { failed: boolean },
+	) => ToolAnswer<T> | Promise<ToolAnswer<T>>;
 	/** What to say when the model answers without calling a tool. */
 	nudge: string;
 	maxTurns: number;
@@ -161,7 +169,7 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 					results.push(options.redact ? redacted(result, options.redact) : result);
 				}
 			} else if (options.tools.some((tool) => tool.name === call.name)) {
-				const answer = await options.onTool(call.name, (call.input ?? {}) as Record<string, unknown>);
+				const answer = await options.onTool(call.name, (call.input ?? {}) as Record<string, unknown>, { failed });
 				if ('done' in answer) {
 					if (!failed) return answer.done;
 					// A report sent along with an action is written before the action's result is

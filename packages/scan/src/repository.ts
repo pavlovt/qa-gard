@@ -28,6 +28,9 @@ const SKIPPED_DIRS = new Set([
 	'.gnupg',
 	'.aws',
 	'.kube',
+	'.docker',
+	'secrets',
+	'.secrets',
 ]);
 const skipped = (name: string) => SKIPPED_DIRS.has(name.toLowerCase());
 
@@ -44,6 +47,9 @@ const SECRET_NAMES = [
 	String.raw`.*\.tfstate(\..+)?`,
 	String.raw`id_(rsa|dsa|ecdsa|ed25519)(\.pub)?`,
 	String.raw`\.npmrc|\.netrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|\.dockercfg`,
+	// the tokens of yarn and of Composer, a PuTTY key, the password of an Ansible vault, the key of a cloud account
+	String.raw`\.yarnrc\.ya?ml|auth\.json|.*\.ppk|\.vault[-_](pass|token)(\..+)?`,
+	String.raw`service[-_]?account.*\.json|.*-adminsdk-.*\.json`,
 	String.raw`kubeconfig(\.(ya?ml|json))?`,
 	'credentials',
 	String.raw`.*(secret|credential)s?.*\.(json|ya?ml|txt|toml|ini|properties|env|cfg|conf|sh)`,
@@ -68,6 +74,15 @@ const real = (path: string) => {
 		return realpathSync.native(path);
 	} catch {
 		return null;
+	}
+};
+
+/** What is at a path, or nothing: also when it may not be looked at. */
+const stat = (path: string) => {
+	try {
+		return statSync(path, { throwIfNoEntry: false });
+	} catch {
+		return undefined;
 	}
 };
 
@@ -149,7 +164,7 @@ export class Repository {
 	/** The files under a folder. A large folder is cut, and says so. */
 	list(dir = '.', limit = 400): string {
 		const full = this.#inside(dir);
-		if (!statSync(full, { throwIfNoEntry: false })?.isDirectory()) throw new Refused(`${dir} is not a folder`);
+		if (!stat(full)?.isDirectory()) throw new Refused(`${dir} is not a folder`);
 		const found: string[] = [];
 		this.#walk(full, found, limit + 1);
 		if (found.length === 0) return '(no files)';
@@ -160,11 +175,17 @@ export class Repository {
 	/** Lines of a text file, numbered. */
 	read(path: string, from = 1, lines = 300): string {
 		const full = this.#inside(path);
-		const stat = statSync(full, { throwIfNoEntry: false });
-		if (!stat?.isFile()) throw new Refused(`${path} is not a file`);
+		const found = stat(full);
+		if (!found?.isFile()) throw new Refused(`${path} is not a file`);
 		if (BINARY.test(path) || BINARY.test(full)) throw new Refused(`${path} is not a text file`);
-		if (stat.size > MAX_FILE) throw new Refused(`${path} is larger than ${MAX_FILE / 1024} kB: search it instead`);
-		const all = readFileSync(full, 'utf8').split(/\r?\n/);
+		if (found.size > MAX_FILE) throw new Refused(`${path} is larger than ${MAX_FILE / 1024} kB: search it instead`);
+		let all: string[];
+		try {
+			all = readFileSync(full, 'utf8').split(/\r?\n/);
+		} catch {
+			// held by the running app, or another account's: said to the model, which reads on elsewhere
+			throw new Refused(`${path} cannot be read`);
+		}
 		const start = Math.max(1, Math.floor(from));
 		const count = Math.min(Math.max(1, Math.floor(lines)), 400);
 		const part = all.slice(start - 1, start - 1 + count);
@@ -189,8 +210,14 @@ export class Repository {
 		for (const file of files) {
 			if (BINARY.test(file)) continue;
 			const full = join(this.root, file);
-			if ((statSync(full, { throwIfNoEntry: false })?.size ?? MAX_FILE + 1) > MAX_FILE) continue;
-			const lines = readFileSync(full, 'utf8').split(/\r?\n/);
+			let lines: string[];
+			try {
+				if ((statSync(full, { throwIfNoEntry: false })?.size ?? MAX_FILE + 1) > MAX_FILE) continue;
+				lines = readFileSync(full, 'utf8').split(/\r?\n/);
+			} catch {
+				// one file that cannot be opened must not end the search of all the others
+				continue;
+			}
 			const left = until - Date.now();
 			let hits: boolean[];
 			try {

@@ -32,6 +32,9 @@ beforeAll(async () => {
 			const known = request.headers.cookie?.includes('session=abc');
 			return response.writeHead(known ? 200 : 401).end(known ? 'saved' : 'Please log in again');
 		}
+		if (request.url?.startsWith('/go?to=')) {
+			return response.writeHead(302, { location: decodeURIComponent(request.url.slice('/go?to='.length)) }).end();
+		}
 		if (request.url === '/account') response.setHeader('set-cookie', 'session=abc; Path=/');
 		response.setHeader('content-type', 'text/html').end(pages[request.url ?? '/'] ?? pages['/']);
 	});
@@ -193,4 +196,35 @@ test('what is in a frame of the app is read and pressed like the rest of the pag
 	await call('left_click', { target: { type: 'ref', ref: await refOf('Pay now') } });
 	expect(await browser.page.locator('#out').textContent()).toBe('paid');
 	await context.close();
+});
+
+test('a redirect of the app to another site does not take the tab there', async () => {
+	// another port of this machine is another app
+	const outside = createServer((_request, response) => {
+		response.setHeader('content-type', 'text/html').end('<title>Elsewhere</title><h1>Not the tested app</h1>');
+	});
+	await new Promise<void>((resolve) => outside.listen(0, '127.0.0.1', resolve));
+	const elsewhere = `http://127.0.0.1:${(outside.address() as AddressInfo).port}/`;
+	const { browser, call, refOf, context } = await open();
+	try {
+		// asked for by the model, as an open redirect of the app would be used
+		const went = await call('navigate', { url: `${baseUrl}/go?to=${encodeURIComponent(elsewhere)}` });
+		await expect.poll(() => browser.page.url()).toBe('about:blank');
+		const read = await call('get_page_text');
+		expect(read).not.toContain('Not the tested app');
+		// the model is told, with whichever answer comes after the tab was taken back
+		expect(went + read).toContain('A navigation was refused');
+
+		// and by a link of a page, which the app answers with a redirect
+		await browser.page.goto(`${baseUrl}/`);
+		await browser.page.evaluate((to) => {
+			document.body.insertAdjacentHTML('beforeend', `<a href="/go?to=${encodeURIComponent(to)}">Partner</a>`);
+		}, elsewhere);
+		await call('left_click', { target: { type: 'ref', ref: await refOf('Partner') } });
+		await expect.poll(() => browser.page.url()).toBe('about:blank');
+		expect(await call('get_page_text')).not.toContain('Not the tested app');
+	} finally {
+		await context.close();
+		outside.close();
+	}
 });

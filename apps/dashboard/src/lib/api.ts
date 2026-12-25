@@ -39,12 +39,14 @@ async function call<T>(fetcher: Fetch, path: string, init?: RequestInit): Promis
 
 /**
  * A path of the API with every value in it made safe for a path: a name with a slash, a
- * question mark or a `..` in it stays one segment. A value that starts with `?` is a query
+ * question mark in it stays one segment, and `..` is refused. A value that starts with `?` is a query
  * that was written here, and is left as it is.
  */
 export const at = (parts: TemplateStringsArray, ...values: (string | number)[]) =>
 	parts.reduce((path, part, index) => {
 		const value = String(values[index - 1]);
+		// however it is written, a URL takes a segment of dots for "the folder above": no id is one
+		if (value === '.' || value === '..') throw new RangeError(`'${value}' is not an id`);
 		return `${path}${value.startsWith('?') || value === '' ? value : encodeURIComponent(value)}${part}`;
 	});
 

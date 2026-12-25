@@ -75,12 +75,26 @@ export function inert(text: string, most = 600) {
 	const cut = line.length > most ? `${line.slice(0, most)}…` : line;
 	return (
 		cut
-			.replace(/[\\`*_[\]<>|#~&@]/g, (character) => `&#${character.charCodeAt(0)};`)
-			// an address is not made into a link
+			// GitHub looks for `@name` and `#12` in the text it has drawn, where `&#64;` is an `@`
+			// again: what follows is parted from it by a space that has no width
+			.replace(/[\\`*_[\]<>|#~&@]/g, (character) =>
+				character === '@' || character === '#'
+					? `&#${character.charCodeAt(0)};&#8203;`
+					: `&#${character.charCodeAt(0)};`,
+			)
+			// an address is not made into a link, with its scheme or as a bare `www.`
 			.replace(/:\/\//g, '&#58;//')
+			.replace(/\bwww\./gi, (www) => `${www.slice(0, 3)}&#46;`)
+			// nor is `GH-12` made into a reference to an issue
+			.replace(/\bGH-(?=\d)/gi, (gh) => `${gh}&#8203;`)
 	);
 }
 const cell = inert;
+/**
+ * An id between backticks. The name of a flow file that could not be read was checked by
+ * nobody: a backtick in it would end the code, and a bar the cell of the table.
+ */
+const ticked = (id: string) => `\`${id.replace(/[`|\s]+/g, ' ').slice(0, 200)}\``;
 const money = (cost: number | null) => (cost === null ? '?' : `$${cost.toFixed(2)}`);
 
 /** The report as Markdown, short enough for a comment on a pull request. */
@@ -107,7 +121,7 @@ export function markdown(results: SuiteResult[], options: { baseUrl: string }): 
 		'|---|---|---|---|---|',
 		...results.map(
 			(result) =>
-				`| ${mark(result)} | ${cell(result.title)}${result.variant ? ` (break attempt on \`${result.flow}\`)` : ` (\`${result.flow}\`)`} | ${word(result)} | ${Math.round(result.seconds)} s | ${money(result.cost)} |`,
+				`| ${mark(result)} | ${cell(result.title)}${result.variant ? ` (break attempt on ${ticked(result.flow)})` : ` (${ticked(result.flow)})`} | ${word(result)} | ${Math.round(result.seconds)} s | ${money(result.cost)} |`,
 		),
 	];
 	const details = results.filter((result) => !good(result));
@@ -115,11 +129,12 @@ export function markdown(results: SuiteResult[], options: { baseUrl: string }): 
 	for (const result of details) {
 		lines.push(
 			'',
-			`**${inert(result.title)}**${result.variant ? ` (\`${result.flow}\` / \`${result.variant}\`)` : ` (\`${result.flow}\`)`}`,
+			`**${inert(result.title)}**${result.variant ? ` (${ticked(result.flow)} / ${ticked(result.variant)})` : ` (${ticked(result.flow)})`}`,
 			'',
 		);
 		if (result.reason) lines.push(`- No verdict: ${inert(result.reason)}`);
-		if (result.stopped) lines.push(`- Stopped at the step \`${result.stopped.step}\`: ${inert(result.stopped.note)}`);
+		if (result.stopped)
+			lines.push(`- Stopped at the step ${ticked(result.stopped.step)}: ${inert(result.stopped.note)}`);
 		for (const check of result.failed) {
 			const label = check.kind === 'never' ? 'Never: ' : check.kind === 'oracle' ? 'Always: ' : '';
 			lines.push(`- ${label}${inert(check.expect)}`, `  - ${inert(check.evidence)}`);

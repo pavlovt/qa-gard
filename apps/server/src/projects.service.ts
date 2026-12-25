@@ -422,7 +422,10 @@ export class ProjectService {
 
 	/** The flow has been looked at after a change. */
 	reviewed(project: Project, flowId: string) {
-		const review = this.files(project).review.filter((item) => item.flow !== flowId);
+		const files = this.files(project);
+		// a list that could not be read is taken for empty: it must not be written over as such
+		this.readable(project, files);
+		const review = files.review.filter((item) => item.flow !== flowId);
 		write(project, layout.review, toYaml({ review }));
 	}
 
@@ -457,6 +460,9 @@ export class ProjectService {
 	/** Writes a draft: a flow that is not part of the suite yet. */
 	writeDraft(project: Project, data: unknown, goalId?: string): Flow {
 		const flow = this.valid(data);
+		// before the draft is written: goals that could not be read are taken for none, and
+		// recording the cover would write them over as such
+		if (goalId) this.readable(project, this.files(project));
 		if (this.flowFile(project, layout.flows, flow.id)) {
 			throw conflict('flow_exists', `${project.name} already has a flow '${flow.id}'`, { flow: flow.id });
 		}

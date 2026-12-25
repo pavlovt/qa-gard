@@ -190,8 +190,17 @@ export async function logIn({ login, browser, ...options }: LogInOptions): Promi
 			system: testerSystem(options.baseUrl, options.language ?? 'en', options.knowledge ?? [], options.device),
 			task: loginTask(login, options.resumed),
 			tools: [typeSecret(login), ...(mailbox ? [openEmailLink] : []), reportLogin],
-			onTool: async (name, input) => {
+			onTool: async (name, input, turn) => {
 				if (name === 'report_login') return { done: input };
+				// The click that was to give a field the focus failed: a secret typed now would go
+				// into whatever has it, a user name or a search box, and a mailed code would be spent.
+				if (turn.failed) {
+					return {
+						content:
+							'Not done: an earlier action in this turn failed, so the focus may not be where you meant it. Look at the page, then call this again.',
+						isError: true,
+					};
+				}
 				if (name === 'open_email_link') return openLink();
 				if (input.what === 'email_code') return typeCode();
 				const what = input.what === 'totp' ? 'totp' : 'password';

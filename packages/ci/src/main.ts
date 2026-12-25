@@ -107,18 +107,27 @@ const results = await runSuite(suite, {
 				: {}),
 		});
 	},
-});
+	// a runner that broke down is no verdict on the app: 2, not the 1 of a failed check
+}).catch((error: unknown) => fail(`the suite could not be run: ${error instanceof Error ? error.message : error}`));
 
 const report = markdown(results, { baseUrl: suite.config.baseUrl });
 console.log(`\n${report}`);
-if (out) {
-	mkdirSync(out, { recursive: true });
-	writeFileSync(join(out, 'report.md'), report);
-	writeFileSync(
-		join(out, 'report.json'),
-		`${JSON.stringify({ baseUrl: suite.config.baseUrl, results }, null, '\t')}\n`,
-	);
+let written = true;
+try {
+	if (out) {
+		mkdirSync(out, { recursive: true });
+		writeFileSync(join(out, 'report.md'), report);
+		writeFileSync(
+			join(out, 'report.json'),
+			`${JSON.stringify({ baseUrl: suite.config.baseUrl, results }, null, '\t')}\n`,
+		);
+	}
+	// GitHub shows this file on the page of the workflow run
+	if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
+} catch (error) {
+	// the report is above, in the output: a disk that is full says nothing about the app
+	written = false;
+	console.error(`qa-gard: the report could not be written: ${error instanceof Error ? error.message : error}`);
 }
-// GitHub shows this file on the page of the workflow run
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
-process.exit(exitCode(results));
+// a suite that passed and left no report where one was asked for has not done what was asked
+process.exit(exitCode(results) || (written ? 0 : 2));

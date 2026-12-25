@@ -1211,7 +1211,10 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		for (const row of rows) {
 			const usage = JSON.parse(row.data) as Usage;
 			const day = dayOf(new Date(row.at));
-			days.set(day, [...(days.get(day) ?? []), usage]);
+			// added to the day's list, not copied into a new one: a project has many thousands of calls
+			const ofDay = days.get(day);
+			if (ofDay) ofDay.push(usage);
+			else days.set(day, [usage]);
 			all.push(usage);
 		}
 		return {

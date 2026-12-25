@@ -15,7 +15,8 @@ const args = process.argv.slice(2);
 const daysAt = args.indexOf('--days');
 const days = daysAt === -1 ? 90 : Number(args[daysAt + 1]);
 const email = args
-	.find((arg, index) => !arg.startsWith('--') && index !== daysAt + 1)
+	// without `--days` nothing is its value: the first argument is then the email
+	.find((arg, index) => !arg.startsWith('--') && (daysAt === -1 || index !== daysAt + 1))
 	?.trim()
 	.toLowerCase();
 if (!email || !Number.isInteger(days) || days < 1 || days > 365) {

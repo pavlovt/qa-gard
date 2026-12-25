@@ -52,10 +52,30 @@ test('a secret file, a dependency and a path outside the repository are refused'
 });
 
 test('what may hold a secret is recognised by its name', () => {
-	for (const path of ['.env', '.env.production', 'deploy/server.pem', 'id_rsa', '.npmrc', 'aws-credentials.json']) {
+	for (const path of [
+		'.env',
+		'.env.production',
+		'deploy/server.pem',
+		'id_rsa',
+		'.npmrc',
+		'aws-credentials.json',
+		'.yarnrc.yml',
+		'auth.json',
+		'keys/deploy.ppk',
+		'.vault_pass',
+		'service-account-prod.json',
+		'app-firebase-adminsdk-x1.json',
+	]) {
 		expect(isSecret(path), path).toBe(true);
 	}
-	for (const path of ['.env.example', 'src/env.ts', 'docs/secrets.md', 'src/credentials.ts']) {
+	for (const path of [
+		'.env.example',
+		'src/env.ts',
+		'docs/secrets.md',
+		'src/credentials.ts',
+		'src/auth.ts',
+		'src/service-account.ts',
+	]) {
 		expect(isSecret(path), path).toBe(false);
 	}
 });

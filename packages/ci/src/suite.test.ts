@@ -447,7 +447,7 @@ test('words from the page stay words in the report: no HTML, no Markdown, no men
 	);
 	expect(report).not.toMatch(/<img|<b>|@octocat|\]\(https/);
 	expect(report.match(/^## /gm)).toHaveLength(1);
-	expect(report).toContain('&#64;octocat');
+	expect(report).toContain('&#64;&#8203;octocat');
 });
 
 test('a suite that is stopped says what it did not run, and never ends with 0', async () => {

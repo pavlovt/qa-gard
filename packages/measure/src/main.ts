@@ -40,16 +40,26 @@ function fail(reason: string): never {
 	process.exit(2);
 }
 
-const suite = loadSuite(root);
+/** What could not be read or started measured nothing: 2, not the 1 of a flow that judged wrongly. */
+const orFail = <T>(work: () => T): T => {
+	try {
+		return work();
+	} catch (error) {
+		return fail(error instanceof Error ? error.message : String(error));
+	}
+};
+
+const suite = orFail(() => loadSuite(root));
 // a measurement with a flow missing would say a bug is not caught when nothing looked for it
 if (suite.broken.length) fail(suite.broken.map((file) => file.reason).join('\n'));
-const measure = parseMeasure(readFileSync(join(root, `${layout.dir}/measure.yml`), 'utf8'));
+const measure = orFail(() => parseMeasure(readFileSync(join(root, `${layout.dir}/measure.yml`), 'utf8')));
 const models = {
 	...suite.config.models,
 	steps: values.steps ?? suite.config.models.steps,
 	checks: values.checks ?? suite.config.models.checks,
 };
-const repeat = Math.max(1, Number(values.repeat) || 1);
+const repeat = Number(values.repeat);
+if (!Number.isInteger(repeat) || repeat < 1) fail('--repeat takes a whole number of runs, 1 or more');
 const account = (role: string) => accountFromEnv(role, process.env);
 
 if (!process.env.ANTHROPIC_API_KEY) fail('ANTHROPIC_API_KEY is not set, in the environment or in apps/server/.env.');
@@ -112,7 +122,7 @@ const runs = await measureSuite({
 			].join(' '),
 		);
 	},
-});
+}).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
 if (stopping.signal.aborted) fail(`Stopped after ${runs.length} of ${total} runs.`);
 
 const summary = summarize(runs, measure);

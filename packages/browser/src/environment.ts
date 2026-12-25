@@ -203,7 +203,16 @@ export class Environment {
 
 	/** The server errors and uncaught page errors seen so far, one per line. */
 	seen() {
-		return [...this.#serverErrors, ...this.#pageErrors.map((error) => `Uncaught: ${error}`)];
+		// An app that fails in a timer says the same thing thousands of times, and every answer
+		// stays in the conversation: each line once, with how often, and no more than the last fifty.
+		const counts = new Map<string, number>();
+		for (const line of [...this.#serverErrors, ...this.#pageErrors.map((error) => `Uncaught: ${error}`)]) {
+			const short = line.slice(0, 300);
+			counts.set(short, (counts.get(short) ?? 0) + 1);
+		}
+		const lines = [...counts].map(([line, count]) => (count > 1 ? `${line} (${count} times)` : line));
+		const most = 50;
+		return lines.length > most ? [`(${lines.length - most} earlier kinds left out)`, ...lines.slice(-most)] : lines;
 	}
 
 	/** What the generic oracles saw in this run. */

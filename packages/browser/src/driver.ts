@@ -83,6 +83,17 @@ export function isAllowedUrl(url: string, hosts: readonly string[]): boolean {
 	return hosts.some((host) => host.toLowerCase() === parsed.host);
 }
 
+/**
+ * Whether a tab stands on a web page outside those hosts. Unlike `isAllowedUrl` this is asked
+ * of where a tab is, not of where it may go: the browser's own pages (a blank one, the one it
+ * shows for an address that was refused) are nobody else's.
+ */
+export function isOutside(url: string, hosts: readonly string[]): boolean {
+	const parsed = URL.parse(url);
+	if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return false;
+	return !hosts.some((host) => host.toLowerCase() === parsed.host);
+}
+
 const keyNames: Record<string, string> = {
 	ctrl: 'Control',
 	control: 'Control',
@@ -218,7 +229,8 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 		// a function passed to page.evaluate may have been compiled with esbuild's name helper
 		await context.addInitScript('globalThis.__name ??= (value) => value');
 		const browser = new PlaywrightBrowser(context, options);
-		// a click, a form or a redirect must not take a tab outside the tested app either
+		// a click or a form must not take a tab outside the tested app either. A redirect is not
+		// seen here: the browser follows it without asking again, so `#adopt` watches where a tab lands.
 		await context.route('**/*', (route) => {
 			const request = route.request();
 			const leaving = request.isNavigationRequest() && topLevel(request);
@@ -245,7 +257,7 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 
 	/** The tab the user is looking at. */
 	get page() {
-		return this.#on(null);
+		return this.#tab(null);
 	}
 
 	/** Opens a tab of the driver's own and turns to it. */
@@ -300,6 +312,13 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 				() => {},
 			);
 		});
+		// A redirect of an allowed address is followed by the browser without another request to
+		// refuse: the tab is taken back as soon as it lands outside the tested app.
+		page.on('framenavigated', (frame) => {
+			if (frame !== page.mainFrame() || !isOutside(frame.url(), this.#hosts)) return;
+			this.#changes.push({ type: 'navigation_refused' });
+			page.goto('about:blank').catch(() => {});
+		});
 		// a tab the app closed itself: the user is back on the one opened before it
 		page.on('close', () => {
 			this.#tabs.delete(id);
@@ -308,8 +327,22 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 		return id;
 	}
 
-	/** The page of a tab the model named, or of the one it is on. */
+	/**
+	 * The page of a tab the model named, or of the one it is on, for the model to read or act
+	 * on. Never one outside the tested app: in the moment before such a tab is taken back,
+	 * nothing of it is read and nothing is done there.
+	 */
 	#on(tab: string | null | undefined): Page {
+		const page = this.#tab(tab);
+		if (isOutside(page.url(), this.#hosts)) {
+			throw new ToolError(
+				`Blocked: this tab was sent to ${URL.parse(page.url())?.host ?? 'another site'}, which is not part of the tested app (${this.#hosts.join(', ')}). It is being taken back to an empty page.`,
+			);
+		}
+		return page;
+	}
+
+	#tab(tab: string | null | undefined): Page {
 		const page = this.#tabs.get(tab ?? this.#active);
 		if (!page) {
 			throw new ToolError(

@@ -10,11 +10,17 @@ export function poll(work: () => Promise<unknown>, everyMs = 2000) {
 	const again = () => {
 		if (!stopped && !document.hidden) timer = setTimeout(turn, everyMs);
 	};
+	let asking = false;
 	const turn = async () => {
+		// a tab shown again while a call is still out starts no second round beside it
+		if (asking) return;
+		asking = true;
 		try {
 			await work();
 		} catch {
 			// the next turn asks again
+		} finally {
+			asking = false;
 		}
 		again();
 	};

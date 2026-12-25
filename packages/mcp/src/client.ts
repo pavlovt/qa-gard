@@ -20,12 +20,14 @@ const on = (device?: Device) => (device && device !== 'desktop' ? `?device=${dev
 
 /**
  * A path of the API with every value in it made safe for a path: a name with a slash, a
- * question mark or a `..` in it stays one segment. A value that starts with `?` is a query
+ * question mark in it stays one segment, and `..` is refused. A value that starts with `?` is a query
  * that was written here, and is left as it is.
  */
 export const at = (parts: TemplateStringsArray, ...values: (string | number)[]) =>
 	parts.reduce((path, part, index) => {
 		const value = String(values[index - 1]);
+		// however it is written, a URL takes a segment of dots for "the folder above": no id is one
+		if (value === '.' || value === '..') throw new RangeError(`'${value}' is not an id`);
 		return `${path}${value.startsWith('?') || value === '' ? value : encodeURIComponent(value)}${part}`;
 	});
 
@@ -119,7 +121,17 @@ export function createClient({ url, token, fetch: fetcher = fetch, timeout = 60_
 
 	async function call<T>(path: string, init?: RequestInit): Promise<T> {
 		const response = await send(path, init);
-		return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+		if (response.status === 204) return undefined as T;
+		try {
+			return (await response.json()) as T;
+		} catch (error) {
+			// a proxy or another program at the address answers with a page, or stops in the middle
+			throw new ApiError(
+				response.status,
+				'bad_answer',
+				`What answers at ${url} did not give the answer of a qa-gard server (${error instanceof Error ? error.message : String(error)}). Check QA_GARD_URL.`,
+			);
+		}
 	}
 
 	const post = (body?: unknown): RequestInit => ({
