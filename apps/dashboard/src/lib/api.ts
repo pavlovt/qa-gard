@@ -90,6 +90,11 @@ export type Permission =
 	| 'runs.start';
 /** Someone who signs in to qa-gard itself. `role` is `admin`, `member`, `viewer` or a role made here. */
 export type Person = { id: string; email: string; role: string };
+/** One place an account is signed in. `current`: the one this request came with. */
+export type SessionInfo = { id: string; expiresAt: string; current: boolean };
+/** A line of the audit log. */
+export type AuditEntry = { at: string; action: string; actor: string; subject?: string; address?: string };
+
 /** A role: a name for a set of permissions. A built-in one cannot be changed. */
 export type RoleInfo = { name: string; permissions: Permission[]; builtIn: boolean; users: number };
 export type RoleList = { permissions: Permission[]; roles: RoleInfo[] };
@@ -148,9 +153,16 @@ export const api = (fetcher: Fetch = fetch) => ({
 		createRole: (name: string, permissions: Permission[]) =>
 			call<RoleInfo>(fetcher, '/roles', post({ name, permissions })),
 		updateRole: (name: string, permissions: Permission[]) =>
-			call<RoleInfo>(fetcher, at`/roles/${encodeURIComponent(name)}`, { ...post({ permissions }), method: 'PUT' }),
-		removeRole: (name: string) => call<void>(fetcher, at`/roles/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+			call<RoleInfo>(fetcher, at`/roles/${name}`, { ...post({ permissions }), method: 'PUT' }),
+		removeRole: (name: string) => call<void>(fetcher, at`/roles/${name}`, { method: 'DELETE' }),
 		revoke: (id: string) => call<void>(fetcher, at`/invites/${id}`, { method: 'DELETE' }),
+		/** Where the caller is signed in: browsers, and tokens of `pnpm mcp-token`. */
+		sessions: () => call<SessionInfo[]>(fetcher, '/sessions'),
+		endSession: (id: string) => call<void>(fetcher, at`/sessions/${id}`, { method: 'DELETE' }),
+		/** Signs someone out everywhere. */
+		signOut: (id: string) => call<void>(fetcher, at`/users/${id}/sessions`, { method: 'DELETE' }),
+		/** What was changed lately, and by whom: the newest first. */
+		audit: (limit = 100) => call<AuditEntry[]>(fetcher, `/audit?limit=${limit}`),
 	},
 	projects: {
 		list: () => call<Project[]>(fetcher, '/projects'),

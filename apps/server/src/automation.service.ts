@@ -107,8 +107,16 @@ export class AutomationService {
 			.run(schedule ? JSON.stringify(Schedule.parse(schedule)) : null, id);
 	}
 
-	setNotify(id: string, notify: Notify | null) {
-		this.row(id);
+	/** Where the end of a set is told. Without an address the one that is kept stays: it is never given back to type again. */
+	setNotify(id: string, notify: Notify | { always: boolean } | null) {
+		const kept = read<Notify>(this.row(id).notify);
+		if (notify && !('url' in notify)) {
+			if (!kept) throw badRequest('notify_no_address', 'There is no address to tell yet: give one');
+			this.sql
+				.prepare('update projects set notify = ? where id = ?')
+				.run(JSON.stringify({ ...kept, always: notify.always }), id);
+			return;
+		}
 		this.sql
 			.prepare('update projects set notify = ?, notify_last = null where id = ?')
 			.run(notify ? JSON.stringify(Notify.parse(notify)) : null, id);

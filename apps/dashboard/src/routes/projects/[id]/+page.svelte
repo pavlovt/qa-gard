@@ -108,6 +108,9 @@
 	// what this person's role lets them do here; with sign-in off, everything
 	let gitManager = $derived(can(data.session, 'git.manage'));
 	let settings = $derived(can(data.session, 'settings.manage'));
+	// a viewer reads: what starts a job or changes a flow is not shown to someone who may not do it
+	let mayRun = $derived(can(data.session, 'runs.start'));
+	let mayEdit = $derived(can(data.session, 'flows.edit'));
 	// in a step of its own: a reload while a set is going must not undo what is being typed
 	let savedLimit = $derived(data.project.limit);
 	let limit = $derived<number | null>(savedLimit);
@@ -321,8 +324,12 @@
 				InfoTip topic=model
 			}
 			div class="flex gap-2" {
-				Button size=sm variant=outline disabled={demo} onclick={() => start('scan')} '{data.files.facts.length ? m.scan_again() : m.scan()}'
-				Button size=sm variant=outline disabled={demo || !data.files.config} onclick={() => start('explore')} '{m.explore()}'
+				if mayRun {
+					Button size=sm variant=outline disabled={demo} onclick={() => start('scan')} '{data.files.facts.length ? m.scan_again() : m.scan()}'
+				}
+				if mayRun {
+					Button size=sm variant=outline disabled={demo || !data.files.config} onclick={() => start('explore')} '{m.explore()}'
+				}
 				if data.files.config?.login?.roles.length {
 					label for=hunt-as class="sr-only" '{m.hunt_app_as()}'
 					select id=hunt-as bind:value={huntAs} title={m.hunt_app_as()} class="rounded-md border bg-background px-2 py-1.5 text-sm" {
@@ -332,7 +339,9 @@
 						}
 					}
 				}
-				Button size=sm variant=outline disabled={demo || !data.files.config} title={m.hunt_app_hint({ turns: huntTurns })} onclick={huntApp} '{m.hunt_app()}'
+				if mayRun {
+					Button size=sm variant=outline disabled={demo || !data.files.config} title={m.hunt_app_hint({ turns: huntTurns })} onclick={huntApp} '{m.hunt_app()}'
+				}
 			}
 		}
 		if demo {
@@ -380,7 +389,9 @@
 							p class="text-sm text-muted-foreground" '{question.why}'
 							textarea id="answer-{question.id}" bind:value={answers[question.id]} required rows=2 class="rounded-md border bg-background px-3 py-2 text-sm"
 							div {
-								Button type=submit size=sm '{m.save_answer()}'
+								if mayEdit {
+									Button type=submit size=sm '{m.save_answer()}'
+								}
 							}
 						}
 					}
@@ -400,9 +411,13 @@
 				InfoTip topic=goals
 			}
 			div class="flex gap-2" {
-				Button size=sm variant=outline disabled={demo || data.files.facts.length == 0} onclick={() => start('propose')} '{m.propose_flows()}'
+				if mayRun {
+					Button size=sm variant=outline disabled={demo || data.files.facts.length == 0} onclick={() => start('propose')} '{m.propose_flows()}'
+				}
 				if data.files.commit {
-					Button size=sm variant=outline disabled={demo} onclick={() => start('changes')} '{m.propose_from_changes()}'
+					if mayRun {
+						Button size=sm variant=outline disabled={demo} onclick={() => start('changes')} '{m.propose_from_changes()}'
+					}
 				}
 			}
 		}
@@ -420,7 +435,9 @@
 							p class="ps-6 text-sm text-muted-foreground" '{goal.covered ? m.covered_by({ flows: goal.titles.join(", ") }) : goal.drafted ? m.goal_drafted() : m.goal_uncovered()}'
 						}
 						if !goal.covered && !goal.drafted {
-							Button size=sm variant=outline href={`${resolve('/projects/[id]/new-flow', { id: data.project.id })}?goal=${goal.id}`} '{m.write_flow()}'
+							if mayEdit {
+								Button size=sm variant=outline href={`${resolve('/projects/[id]/new-flow', { id: data.project.id })}?goal=${goal.id}`} '{m.write_flow()}'
+							}
 						}
 					}
 				}
@@ -446,8 +463,12 @@
 						}
 						div class="flex flex-wrap gap-2" {
 							Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.open()}'
-							Button size=sm disabled={flow.checks.some((check) => check.guess)} onclick={() => change(async () => { await api().projects.accept(data.project.id, flow.id); })} '{m.accept()}'
-							Button size=sm variant=outline onclick={() => reject(flow.id)} '{m.reject()}'
+							if mayEdit {
+								Button size=sm disabled={flow.checks.some((check) => check.guess)} onclick={() => change(async () => { await api().projects.accept(data.project.id, flow.id); })} '{m.accept()}'
+							}
+							if mayEdit {
+								Button size=sm variant=outline onclick={() => reject(flow.id)} '{m.reject()}'
+							}
 						}
 					}
 				}
@@ -466,8 +487,12 @@
 					option value=phone '{m.screen_phone()}'
 					option value=both '{m.screen_both()}'
 				}
-				Button size=sm variant=outline disabled={following || (!data.group && (!data.files.config || data.files.flows.length == 0))} onclick={runAll} '{data.group ? m.start() : m.run_all()}'
-				Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
+				if mayRun {
+					Button size=sm variant=outline disabled={following || (!data.group && (!data.files.config || data.files.flows.length == 0))} onclick={runAll} '{data.group ? m.start() : m.run_all()}'
+				}
+				if mayEdit {
+					Button size=sm href={resolve('/projects/[id]/new-flow', { id: data.project.id })} '{m.new_flow()}'
+				}
 			}
 		}
 		if settings {
@@ -518,11 +543,17 @@
 				if !suite.finished {
 					div class="mt-2 flex gap-2" {
 						if suite.paused {
-							Button size=sm variant=outline onclick={() => control("resume")} '{m.resume()}'
+							if mayRun {
+								Button size=sm variant=outline onclick={() => control("resume")} '{m.resume()}'
+							}
 						} else {
-							Button size=sm variant=outline onclick={() => control("pause")} '{m.pause()}'
+							if mayRun {
+								Button size=sm variant=outline onclick={() => control("pause")} '{m.pause()}'
+							}
 						}
-						Button size=sm variant=outline onclick={() => control("stop")} '{m.stop()}'
+						if mayRun {
+							Button size=sm variant=outline onclick={() => control("stop")} '{m.stop()}'
+						}
 					}
 				}
 			}
@@ -566,14 +597,20 @@
 								}
 								Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]', { id: data.project.id, flowId: flow.id })} '{m.edit()}'
 								Button size=sm variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: data.project.id, flowId: flow.id })} '{m.break_testing()}'
-								Button size=sm variant=outline disabled={following || !data.files.config} title={m.repeat_hint({ times: repeats })} onclick={() => repeat(flow.id)} '{m.repeat({ times: repeats })}'
-								Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
+								if mayRun {
+									Button size=sm variant=outline disabled={following || !data.files.config} title={m.repeat_hint({ times: repeats })} onclick={() => repeat(flow.id)} '{m.repeat({ times: repeats })}'
+								}
+								if mayRun {
+									Button size=sm disabled={!data.files.config} onclick={() => run(flow.id)} '{m.run()}'
+								}
 							}
 						}
 						each data.files.review.filter((item) => item.flow == flow.id) as item (item.flow) {
 							div class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed p-3 text-sm" {
 								p '{m.review_note()} {item.why}'
-								Button size=sm variant=outline onclick={() => change(() => api().projects.reviewed(data.project.id, flow.id))} '{m.looked_at()}'
+								if mayEdit {
+									Button size=sm variant=outline onclick={() => change(() => api().projects.reviewed(data.project.id, flow.id))} '{m.looked_at()}'
+								}
 							}
 						}
 					}

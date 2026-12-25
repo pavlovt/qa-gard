@@ -3,7 +3,7 @@
 	import { isFinal } from '@qa-gard/core/job';
 	import { totalCost } from '@qa-gard/core/prices';
 	import { resolve } from '$app/paths';
-	import { api, follow } from '#lib/api.js';
+	import { api, can, follow } from '#lib/api.js';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import Evidence from '#lib/components/Evidence.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -14,6 +14,8 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	// a viewer reads: what starts a job or changes a flow is not shown to someone who may not do it
+	let mayRun = $derived(can(data.session, 'runs.start'));
 
 	// what the page loaded, then every event the server sends after it
 	let events = $state<JobEvent[]>([]);
@@ -184,13 +186,21 @@
 		if !isFinal(status) {
 			div class="flex gap-2" {
 				if waitingOn {
-					Button variant=outline onclick={() => control('resume')} '{m.try_step_again()}'
+					if mayRun {
+						Button variant=outline onclick={() => control('resume')} '{m.try_step_again()}'
+					}
 				} else if status == 'paused' {
-					Button onclick={() => control('resume')} '{m.resume()}'
+					if mayRun {
+						Button onclick={() => control('resume')} '{m.resume()}'
+					}
 				} else if data.job.kind != 'prepare' {
-					Button variant=outline onclick={() => control('pause')} '{m.pause()}'
+					if mayRun {
+						Button variant=outline onclick={() => control('pause')} '{m.pause()}'
+					}
 				}
-				Button variant=destructive onclick={() => control('stop')} '{m.stop()}'
+				if mayRun {
+					Button variant=destructive onclick={() => control('stop')} '{m.stop()}'
+				}
 			}
 		}
 	}
@@ -245,7 +255,9 @@
 								p class="text-sm text-muted-foreground" '{m.reword_hint()}'
 								textarea id=new-words bind:value={newWords} rows=2 required class="rounded-md border bg-background px-3 py-2 text-sm"
 								div {
-									Button type=submit size=sm '{m.reword_go()}'
+									if mayRun {
+										Button type=submit size=sm '{m.reword_go()}'
+									}
 								}
 							}
 						}

@@ -136,6 +136,7 @@ export const messageCodes = [
 	'no_api_key',
 	// the people who sign in to qa-gard
 	'user_not_found',
+	'notify_no_address',
 	'too_many_starts',
 	'session_not_found',
 	'user_exists',

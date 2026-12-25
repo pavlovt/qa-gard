@@ -24,5 +24,6 @@
 </script>
 
 <template lang="braceml">
-	Badge variant={variants[status]} '{say(word)}'
+	// an attempt that could not be made says nothing against the app: it is not shown as a failure
+	Badge variant={outcome == "stuck" ? "outline" : variants[status]} '{say(word)}'
 </template>

@@ -4,7 +4,8 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api } from '#lib/api.js';
+	import { page } from '$app/state';
+	import { api, can } from '#lib/api.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
@@ -21,6 +22,8 @@
 
 	/** `withProject`: the groups are of several projects, so each row names its own. */
 	let { groups, owner, withProject = false }: { groups: GroupRow[]; owner: boolean; withProject?: boolean } = $props();
+	// a viewer reads: what starts a job or changes a flow is not shown to someone who may not do it
+	let mayRun = $derived(can(page.data.session, 'runs.start'));
 
 	let error = $state('');
 	/** The groups a request is going out for: their buttons wait for the answer. */
@@ -130,13 +133,21 @@
 							div class="flex justify-end gap-2" {
 								if group.suite && !group.suite.finished {
 									if group.suite.paused {
-										Button size=sm variant=outline disabled={waiting.has(group.id)} onclick={() => control(group, "resume")} '{m.resume()}'
+										if mayRun {
+											Button size=sm variant=outline disabled={waiting.has(group.id)} onclick={() => control(group, "resume")} '{m.resume()}'
+										}
 									} else {
-										Button size=sm variant=outline disabled={waiting.has(group.id)} onclick={() => control(group, "pause")} '{m.pause()}'
+										if mayRun {
+											Button size=sm variant=outline disabled={waiting.has(group.id)} onclick={() => control(group, "pause")} '{m.pause()}'
+										}
 									}
-									Button size=sm variant=outline disabled={waiting.has(group.id)} onclick={() => control(group, "stop")} '{m.stop()}'
+									if mayRun {
+										Button size=sm variant=outline disabled={waiting.has(group.id)} onclick={() => control(group, "stop")} '{m.stop()}'
+									}
 								} else {
-									Button size=sm disabled={waiting.has(group.id) || group.state == "preparing"} onclick={() => act(group.id, () => api().projects.runSuite(group.id))} '{m.start()}'
+									if mayRun {
+										Button size=sm disabled={waiting.has(group.id) || group.state == "preparing"} onclick={() => act(group.id, () => api().projects.runSuite(group.id))} '{m.start()}'
+									}
 								}
 								if owner {
 									Button size=sm variant=outline disabled={waiting.has(group.id)} onclick={() => act(group.id, () => removeGroup(group.id, group.name))} '{m.delete_group()}'

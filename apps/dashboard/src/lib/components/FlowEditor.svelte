@@ -2,7 +2,8 @@
 	import type { Flow, Project } from '@qa-gard/core';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api } from '#lib/api.js';
+	import { page } from '$app/state';
+	import { api, can } from '#lib/api.js';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -27,6 +28,9 @@
 		canRun: boolean;
 	};
 	let { project, flow = null, kind, goalId, taken, canDraft, canRun }: Props = $props();
+	// a viewer reads: what starts a job or changes a flow is not shown to someone who may not do it
+	let mayRun = $derived(can(page.data.session, 'runs.start'));
+	let mayEdit = $derived(can(page.data.session, 'flows.edit'));
 
 	type Line = { key: number; id: string; text: string; source?: string | undefined; guess?: boolean };
 	let keys = 0;
@@ -220,7 +224,9 @@
 			Label for=flow-goal '{m.field_goal()}'
 			textarea id=flow-goal bind:value={goal} rows=2 required placeholder={m.field_goal_hint()} class={field}
 			div class="flex flex-wrap items-center gap-3" {
-				Button type=button size=sm variant=outline disabled={!canDraft || goal.trim().length < 3 || busy != ''} onclick={draftWithModel} '{busy == "draft" ? m.drafting() : m.draft_with_model()}'
+				if mayRun {
+					Button type=button size=sm variant=outline disabled={!canDraft || goal.trim().length < 3 || busy != ''} onclick={draftWithModel} '{busy == "draft" ? m.drafting() : m.draft_with_model()}'
+				}
 				if !canDraft {
 					span class="text-sm text-muted-foreground" '{m.needs_key()}'
 				} else if cost !== null {
@@ -343,16 +349,30 @@
 
 		div class="flex flex-wrap items-center gap-2 border-t pt-4" {
 			if kind == 'flow' {
-				Button type=button disabled={busy != ''} onclick={() => act('accept', async () => { await api().projects.saveFlow(project.id, built()); await goto(home(), { invalidateAll: true }); })} '{m.save()}'
-				Button type=button variant=outline disabled={busy != '' || !canRun} onclick={run} '{m.save_and_run()}'
+				if mayEdit {
+					Button type=button disabled={busy != ''} onclick={() => act('accept', async () => { await api().projects.saveFlow(project.id, built()); await goto(home(), { invalidateAll: true }); })} '{m.save()}'
+				}
+				if mayRun && mayEdit {
+					Button type=button variant=outline disabled={busy != '' || !canRun} onclick={run} '{m.save_and_run()}'
+				}
 				Button variant=outline href={resolve('/projects/[id]/flows/[flowId]/breaks', { id: project.id, flowId: id })} '{m.break_testing()}'
-				Button type=button variant=destructive class="ms-auto" disabled={busy != ''} onclick={remove} '{m.delete_flow()}'
+				if mayEdit {
+					Button type=button variant=destructive class="ms-auto" disabled={busy != ''} onclick={remove} '{m.delete_flow()}'
+				}
 			} else {
-				Button type=button disabled={busy != '' || !canRun} onclick={tryIt} '{busy == "try" ? m.starting() : m.try_it()}'
-				Button type=button variant=outline disabled={busy != ''} onclick={saveDraft} '{m.save_draft()}'
-				Button type=button variant=outline disabled={busy != '' || guessCount > 0} onclick={saveFlow} '{m.add_to_suite()}'
+				if mayRun && mayEdit {
+					Button type=button disabled={busy != '' || !canRun} onclick={tryIt} '{busy == "try" ? m.starting() : m.try_it()}'
+				}
+				if mayEdit {
+					Button type=button variant=outline disabled={busy != ''} onclick={saveDraft} '{m.save_draft()}'
+				}
+				if mayEdit {
+					Button type=button variant=outline disabled={busy != '' || guessCount > 0} onclick={saveFlow} '{m.add_to_suite()}'
+				}
 				if kind == 'draft' {
-					Button type=button variant=destructive class="ms-auto" disabled={busy != ''} onclick={reject} '{m.reject()}'
+					if mayEdit {
+						Button type=button variant=destructive class="ms-auto" disabled={busy != ''} onclick={reject} '{m.reject()}'
+					}
 				}
 			}
 			a href={home()} class="text-sm text-muted-foreground underline-offset-4 hover:underline" '{m.cancel()}'

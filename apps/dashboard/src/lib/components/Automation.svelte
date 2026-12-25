@@ -47,7 +47,8 @@
 	};
 	const saveNotify = (event: SubmitEvent) => {
 		event.preventDefault();
-		return save('notify', { notify: { url, always } });
+		// with nothing typed, the address that is kept stays and only the tick changes
+		return save('notify', { notify: url ? { url, always } : { always } });
 	};
 	const outcome = (last: Outcome) =>
 		last.ok ? m.outcome_ok({ date: dateTime(last.at) }) : m.outcome_failed({ date: dateTime(last.at), detail: last.detail ?? '' });
@@ -110,7 +111,7 @@
 		}
 		form class="mt-4 grid gap-2 border-t pt-3" onsubmit={saveNotify} {
 			label for=notify-url '{m.notify_url()}'
-			input id=notify-url type=url required bind:value={url} placeholder={automation.notify ? m.notify_kept({ host: automation.notify.host }) : "https://"} autocomplete=off aria-describedby=notify-hint class="rounded-md border bg-background px-3 py-1.5"
+			input id=notify-url type=url required={!automation.notify} bind:value={url} placeholder={automation.notify ? m.notify_kept({ host: automation.notify.host }) : "https://"} autocomplete=off aria-describedby=notify-hint class="rounded-md border bg-background px-3 py-1.5"
 			label class="flex items-center gap-2" {
 				input type=checkbox bind:checked={always}
 				'{m.notify_always()}'

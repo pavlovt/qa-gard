@@ -24,7 +24,11 @@ const change = {
 		description: description.optional(),
 		// when the suite starts by itself, and where the end of a set is told
 		schedule: Schedule.nullable().optional(),
-		notify: Notify.nullable().optional(),
+		// without an address the one that is kept stays, and only `always` changes
+		notify: z
+			.union([Notify, z.object({ always: z.boolean() }).strict()])
+			.nullable()
+			.optional(),
 	}),
 };
 const appEnv = { ...byId, body: z.object({ text: z.string().max(65_536) }) };

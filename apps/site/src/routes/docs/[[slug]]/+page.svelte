@@ -48,6 +48,23 @@
 		}
 
 		article class="max-w-3xl min-w-0 flex-1" {
+			if data.guide {
+				// on a narrow screen the list of guides at the side is not there: it opens here
+				details class="mb-6 rounded-md border px-4 py-2 text-sm lg:hidden" {
+					summary class="cursor-pointer font-medium" '{m.guides()}'
+					nav aria-label={m.guides()} {
+						ul class="mt-2 space-y-2 pb-2" lang=en {
+							each data.guides as item (item.slug) {
+								li > a(
+									href={guideHref(item.slug)}
+									class="text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+									aria-current={data.guide.slug === item.slug ? 'page' : undefined}
+								) '{item.title}'
+							}
+						}
+					}
+				}
+			}
 			if getLocale() !== baseLocale {
 				p class="mb-6 rounded-md border bg-muted/50 px-4 py-2 text-sm" '{m.docs_english_only()}'
 			}

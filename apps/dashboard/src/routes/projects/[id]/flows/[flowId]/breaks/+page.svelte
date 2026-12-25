@@ -4,7 +4,7 @@
 	import { isFinal } from '@qa-gard/core/job';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api } from '#lib/api.js';
+	import { api, can } from '#lib/api.js';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -14,6 +14,9 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	// a viewer reads: what starts a job or changes a flow is not shown to someone who may not do it
+	let mayRun = $derived(can(data.session, 'runs.start'));
+	let mayEdit = $derived(can(data.session, 'flows.edit'));
 	let error = $state('');
 	let turns = $state(40);
 	let demo = $derived(data.server?.executor !== 'claude');
@@ -91,8 +94,12 @@
 			InfoTip topic=breaks
 		}
 		div class="flex gap-2" {
-			Button variant=outline disabled={demo} onclick={generate} '{variants.length ? m.write_more_variants() : m.write_variants()}'
-			Button disabled={variants.length == 0 || !allowed || running} onclick={() => act(() => api().projects.runBreaks(data.project.id, data.flow.id))} '{m.run_all_variants()}'
+			if mayRun {
+				Button variant=outline disabled={demo} onclick={generate} '{variants.length ? m.write_more_variants() : m.write_variants()}'
+			}
+			if mayRun {
+				Button disabled={variants.length == 0 || !allowed || running} onclick={() => act(() => api().projects.runBreaks(data.project.id, data.flow.id))} '{m.run_all_variants()}'
+			}
 		}
 	}
 	p class="mt-2 max-w-prose text-sm text-muted-foreground" '{m.break_intro()}'
@@ -192,8 +199,12 @@
 							} else {
 								span class="text-sm text-muted-foreground" '{m.cell_untried()}'
 							}
-							Button size=sm disabled={!allowed} onclick={() => act(() => api().projects.runVariant(data.project.id, data.flow.id, variant.id))} '{m.run()}'
-							Button size=sm variant=outline onclick={() => remove(variant.id, variant.title)} '{m.remove_line()}'
+							if mayRun {
+								Button size=sm disabled={!allowed} onclick={() => act(() => api().projects.runVariant(data.project.id, data.flow.id, variant.id))} '{m.run()}'
+							}
+							if mayEdit {
+								Button size=sm variant=outline onclick={() => remove(variant.id, variant.title)} '{m.remove_line()}'
+							}
 						}
 					}
 					if variant.found {
@@ -250,6 +261,8 @@
 			option value={40} '{m.hunt_turns({ turns: 40 })}'
 			option value={80} '{m.hunt_turns({ turns: 80 })}'
 		}
-		Button variant=outline disabled={demo || !allowed} onclick={hunt} '{m.hunt_start()}'
+		if mayRun {
+			Button variant=outline disabled={demo || !allowed} onclick={hunt} '{m.hunt_start()}'
+		}
 	}
 </template>

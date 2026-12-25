@@ -90,6 +90,24 @@
 		}
 	}
 
+	function signOut(person: { id: string; email: string }) {
+		if (!confirm(m.sign_out_everywhere_confirm({ email: person.email }))) return;
+		return people(() => api().people.signOut(person.id));
+	}
+
+	// where this account is signed in
+	let sessionError = $state('');
+	async function endSession(id: string) {
+		sessionError = '';
+		try {
+			await api().people.endSession(id);
+			await invalidateAll();
+		} catch (e) {
+			sessionError = explain(e);
+		}
+	}
+	const moment = (value: string) => new Date(value).toLocaleString();
+
 	function removePerson(person: { id: string; email: string }) {
 		if (!confirm(m.person_remove_confirm({ email: person.email }))) return;
 		return people(() => api().people.remove(person.id));
@@ -214,6 +232,27 @@
 		}
 
 		section class="mt-10" {
+			h2 class="text-lg font-semibold" '{m.sessions_title()}'
+			p class="mt-2 max-w-prose text-sm text-muted-foreground" '{m.sessions_intro()}'
+			ul class="mt-3 max-w-xl divide-y rounded-md border" {
+				each data.sessions as one (one.id) {
+					li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm" {
+						span {
+							span class="font-medium" '{one.current ? m.session_this() : m.session_other()}'
+							span class="text-muted-foreground" ' · {m.session_until({ day: day(one.expiresAt) })}'
+						}
+						if !one.current {
+							Button size=sm variant=outline onclick={() => endSession(one.id)} '{m.session_end()}'
+						}
+					}
+				}
+			}
+			if sessionError {
+				p role=alert class="mt-3 text-sm text-destructive" '{sessionError}'
+			}
+		}
+
+		section class="mt-10" {
 			h2 class="text-lg font-semibold" '{m.people()}'
 			p class="mt-2 max-w-prose text-sm text-muted-foreground" '{manager ? m.people_intro_manager() : m.people_intro_other()}'
 			ul class="mt-3 divide-y rounded-md border" {
@@ -231,6 +270,7 @@
 									}
 								}
 								Button size=sm variant=outline onclick={() => people(() => api().people.reset(person.id))} '{m.reset_link()}'
+								Button size=sm variant=outline onclick={() => signOut(person)} '{m.sign_out_everywhere()}'
 								Button size=sm variant=outline onclick={() => removePerson(person)} '{m.remove_line()}'
 							}
 						}
@@ -351,6 +391,39 @@
 			}
 			if roleError {
 				p role=alert class="mt-3 text-sm text-destructive" '{roleError}'
+			}
+		}
+
+		if manager {
+			section class="mt-10" {
+				h2 class="text-lg font-semibold" '{m.audit_title()}'
+				p class="mt-2 max-w-prose text-sm text-muted-foreground" '{m.audit_intro()}'
+				if data.audit.length {
+					div class="mt-3 overflow-x-auto rounded-md border" {
+						table class="w-full text-left text-sm" {
+							thead class="border-b text-muted-foreground" {
+								tr {
+									th scope=col class="px-4 py-2 font-medium" '{m.audit_when()}'
+									th scope=col class="px-4 py-2 font-medium" '{m.audit_who()}'
+									th scope=col class="px-4 py-2 font-medium" '{m.audit_what()}'
+									th scope=col class="px-4 py-2 font-medium" '{m.audit_from()}'
+								}
+							}
+							tbody class="divide-y" {
+								each data.audit as line, index (index) {
+									tr {
+										td class="px-4 py-2 whitespace-nowrap" '{moment(line.at)}'
+										td class="px-4 py-2" '{line.actor || m.audit_nobody()}'
+										td class="px-4 py-2 font-mono text-xs break-all" '{line.action}'
+										td class="px-4 py-2 text-muted-foreground" '{line.address ?? ""}'
+									}
+								}
+							}
+						}
+					}
+				} else {
+					p class="mt-3 text-sm text-muted-foreground" '{m.audit_empty()}'
+				}
 			}
 		}
 	}
