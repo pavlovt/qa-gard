@@ -166,7 +166,11 @@ export function snapshot(options: SnapshotOptions): string {
 			if (name) parts.push(JSON.stringify(name));
 			else if (text) parts.push(JSON.stringify(text));
 			parts.push(`[${refOf(element)}]`);
-			if (role === 'heading') parts.push(`level=${element.tagName.slice(1)}`);
+			if (role === 'heading') {
+				// an element that is a heading by its role says its level itself
+				const level = /^H[1-6]$/.test(element.tagName) ? element.tagName.slice(1) : element.getAttribute('aria-level');
+				if (level) parts.push(`level=${level}`);
+			}
 			if (role === 'link') parts.push(`href=${JSON.stringify(clean(element.getAttribute('href'), 200))}`);
 			if (role === 'textbox' || role === 'combobox' || role === 'slider') {
 				// a password is never shown, only whether there is one; nor is a code that was typed for the model
@@ -248,5 +252,6 @@ export function hideChangedFields(): void {
 export function pageText(): string {
 	const root = document.querySelector('main, [role=main], article') ?? document.body;
 	// biome-ignore lint/performance/useDomNodeTextContent: innerText leaves out what the page hides
-	return ((root as HTMLElement).innerText ?? '').replace(/\n{3,}/g, '\n\n').trim();
+	// a page that is still empty has no body
+	return ((root as HTMLElement | null)?.innerText ?? '').replace(/\n{3,}/g, '\n\n').trim();
 }

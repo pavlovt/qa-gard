@@ -147,6 +147,8 @@ export async function draftFlow(options: DraftOptions, task: TaskContext): Promi
 export type ProposeOptions = Known & {
 	root: string;
 	model: string;
+	/** The ids among `flows` that are drafts: nobody has accepted them yet, so a goal is not covered by one. */
+	drafts?: string[];
 	/** Drafts that were rejected: they are not proposed again. */
 	rejected: Rejected[];
 	/** The goals listed before, to keep their ids. */
@@ -292,7 +294,8 @@ export async function proposeFlows(options: ProposeOptions, task: TaskContext): 
 	const limit = options.limit ?? 10;
 	const result: ProposeResult = { goals: [], drafts: [], covers: {}, questions: [], review: [], summary: '' };
 	const taken = new Set([...options.flows.map((flow) => flow.id), ...options.rejected.map((draft) => draft.id)]);
-	const accepted = new Set(options.flows.map((flow) => flow.id));
+	const drafts = new Set(options.drafts ?? []);
+	const accepted = new Set(options.flows.map((flow) => flow.id).filter((id) => !drafts.has(id)));
 
 	const rejected = options.rejected.length
 		? `\n\nRejected before, not to be proposed again:\n${options.rejected.map((draft) => `- ${draft.title}. ${draft.goal}${draft.reason ? ` (rejected because: ${draft.reason})` : ''}`).join('\n')}`

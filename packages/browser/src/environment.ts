@@ -80,7 +80,11 @@ export class Environment {
 					(fault) =>
 						fault.kind === 'fail' && (fault.url ? request.url().includes(fault.url) : !request.isNavigationRequest()),
 				);
-				return failing ? route.abort('failed') : route.fallback();
+				try {
+					return await (failing ? route.abort('failed') : route.fallback());
+				} catch {
+					// the page or the browser closed while the request waited
+				}
 			});
 		}
 		await environment.at(null);
@@ -115,7 +119,18 @@ export class Environment {
 			this.#active.push(fault);
 			if (fault.kind === 'offline') await this.#context.setOffline(true);
 			// the page stays as it is: the app finds out with the next request, as it does when a session runs out
-			if (fault.kind === 'signed-out') await this.#context.clearCookies();
+			if (fault.kind === 'signed-out') {
+				await this.#context.clearCookies();
+				// an app that keeps its session in the page's storage is signed out there
+				for (const page of this.#context.pages()) {
+					await page
+						.evaluate(() => {
+							localStorage.clear();
+							sessionStorage.clear();
+						})
+						.catch(() => {});
+				}
+			}
 		}
 	}
 
@@ -127,7 +142,7 @@ export class Environment {
 				: fault.kind === 'offline'
 					? 'the browser has no network'
 					: fault.kind === 'signed-out'
-						? 'the session has ended: the cookies of the browser were removed just before this step, and the page still shows what it showed'
+						? 'the session has ended: the cookies of the browser and what the page stored were removed just before this step, and the page still shows what it showed'
 						: fault.url
 							? `requests to addresses containing "${fault.url}" fail`
 							: 'every request except page loads fails',

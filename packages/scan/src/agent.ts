@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { message, type TaskContext, type Usage } from '@qa-gard/core';
+import { message, modelError, type TaskContext, type Usage } from '@qa-gard/core';
 import { Refused, type Repository } from './repository.js';
 
 /** The part of the Claude client that is used, so that a test can stand in for it. */
@@ -7,7 +7,7 @@ export type ScanClient = {
 	create(
 		params: Anthropic.MessageCreateParamsNonStreaming,
 		options?: { signal?: AbortSignal },
-	): Promise<Pick<Anthropic.Message, 'content' | 'usage'>>;
+	): Promise<Pick<Anthropic.Message, 'content' | 'usage'> & { stop_reason?: string | null }>;
 };
 
 export const defaultClient = (): ScanClient => new Anthropic().messages;
@@ -117,18 +117,22 @@ export async function runAgent<T>(options: AgentOptions<T>, task: TaskContext): 
 
 	for (let turn = 0; turn < options.maxTurns; turn++) {
 		await task.checkpoint();
-		const response = await options.client.create(
-			{
-				model: options.model,
-				max_tokens: options.maxTokens ?? 8192,
-				system: options.system,
-				tools,
-				// the tools, the system prompt and the earlier turns come from the prompt cache
-				cache_control: { type: 'ephemeral' },
-				messages,
-			},
-			{ signal: task.signal },
-		);
+		const response = await options.client
+			.create(
+				{
+					model: options.model,
+					max_tokens: options.maxTokens ?? 8192,
+					system: options.system,
+					tools,
+					// the tools, the system prompt and the earlier turns come from the prompt cache
+					cache_control: { type: 'ephemeral' },
+					messages,
+				},
+				{ signal: task.signal },
+			)
+			.catch((error: unknown) => {
+				throw modelError(error);
+			});
 		options.onUsage?.({
 			model: options.model,
 			inputTokens: response.usage?.input_tokens ?? 0,
@@ -150,7 +154,20 @@ export async function runAgent<T>(options: AgentOptions<T>, task: TaskContext): 
 		}
 
 		const results: Anthropic.ToolResultBlockParam[] = [];
+		// an answer that ran out of room ends in the middle of its last call: what was given to it is not whole
+		const cut =
+			response.stop_reason === 'max_tokens' && response.content.at(-1)?.type === 'tool_use' ? calls.at(-1) : undefined;
 		for (const call of calls) {
+			if (call === cut) {
+				results.push({
+					type: 'tool_result',
+					tool_use_id: call.id,
+					content:
+						'Not run: your answer was cut off at its length limit before this call was complete. Send the call again, with less in it.',
+					is_error: true,
+				});
+				continue;
+			}
 			const input = (call.input ?? {}) as Record<string, unknown>;
 			let answer: ToolAnswer<T>;
 			if (options.tools.some((tool) => tool.name === call.name)) answer = options.onTool(call.name, input);

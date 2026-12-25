@@ -1177,6 +1177,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 							root: project.path,
 							facts: files.facts,
 							flows: [...files.flows, ...files.drafts],
+							drafts: files.drafts.map((draft) => draft.id),
 							goals: files.goals,
 							rejected: this.projects.rejected(project),
 							...(changed === undefined ? {} : { changes: changed }),

@@ -228,3 +228,21 @@ export async function runTask(
 /** Data as the text of a `.qa-gard` file, and back. */
 export const toYaml = (data: unknown) => stringify(data, { lineWidth: 100 });
 export const fromYaml = (text: string): unknown => parse(text) ?? {};
+
+/**
+ * A refusal of the Claude API as something qa-gard can say: a key that is refused, a rate
+ * limit, an API that is down, a prompt that is too long. Anything else is returned as it
+ * came, a stop of the request included.
+ */
+export function modelError(error: unknown): unknown {
+	const status = (error as { status?: unknown } | null)?.status;
+	if (typeof status !== 'number') return error;
+	if (status === 401 || status === 403) return new CodedError('model_key_refused');
+	if (status === 429) return new CodedError('model_rate_limited');
+	if (status >= 500) return new CodedError('model_overloaded', { status });
+	const said = error instanceof Error ? error.message : '';
+	if ((status === 400 || status === 413) && /too long|too large|context (window|length)/i.test(said)) {
+		return new CodedError('model_prompt_too_long');
+	}
+	return error;
+}

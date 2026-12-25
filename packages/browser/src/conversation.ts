@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import type { Usage } from '@qa-gard/core';
+import { modelError, type Usage } from '@qa-gard/core';
 import type { PlaywrightBrowser } from './driver.js';
 import { redactInput } from './redact.js';
 
@@ -12,7 +12,7 @@ export type ModelClient = {
 	create(
 		params: Anthropic.Beta.MessageCreateParamsNonStreaming,
 		options?: { signal?: AbortSignal },
-	): Promise<Pick<Anthropic.Beta.BetaMessage, 'content' | 'usage'>>;
+	): Promise<Pick<Anthropic.Beta.BetaMessage, 'content' | 'usage'> & { stop_reason?: string | null }>;
 };
 
 export type OwnTool = { name: string; description: string; input_schema: { type: 'object'; [key: string]: unknown } };
@@ -76,6 +76,8 @@ function actionLine(name: string, input: unknown, redact?: (text: string) => str
 	return `${name} ${text.length > 160 ? `${text.slice(0, 160)}…` : text}`.replace(/ \{\}$/, '');
 }
 
+const CUT_OFF =
+	'Not run: your answer was cut off at its length limit before this call was complete. Send the call again, with less in it.';
 const NOT_EXECUTED = 'Not executed: an earlier action in this turn failed.';
 const NOT_REPORTED = 'Not taken: an earlier action in this turn failed. Look at what happened, then report again.';
 
@@ -90,7 +92,8 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 
 	for (let turn = 0; turn < options.maxTurns; turn++) {
 		await options.beforeTurn?.();
-		const response = await options.client.create(
+		const response = await options.client
+			.create(
 			{
 				model: options.model,
 				max_tokens: options.maxTokens ?? 2048,
@@ -102,7 +105,10 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 				messages,
 			},
 			options.signal ? { signal: options.signal } : {},
-		);
+		)
+			.catch((error: unknown) => {
+				throw modelError(error);
+			});
 		options.onUsage?.({
 			model: options.model,
 			inputTokens: response.usage?.input_tokens ?? 0,
@@ -124,7 +130,19 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 
 		const results: ToolResult[] = [];
 		let failed = false;
+		// an answer that ran out of room ends in the middle of its last call: what was given to it is not whole
+		const cut = response.stop_reason === 'max_tokens' && response.content.at(-1)?.type === 'tool_use' ? calls.at(-1) : undefined;
 		for (const call of calls) {
+			if (call === cut) {
+				results.push({
+					type: 'tool_result',
+					tool_use_id: call.id,
+					...(call.toolset_name ? { toolset_name: call.toolset_name } : {}),
+					content: CUT_OFF,
+					is_error: true,
+				});
+				continue;
+			}
 			if (call.toolset_name === browser.toolsetName) {
 				if (failed) {
 					// after a failed call, the rest of the turn is answered, not run

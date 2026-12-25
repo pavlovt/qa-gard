@@ -48,14 +48,14 @@ How a variant is written:
 - A step is one action a user does, in plain words, with the exact data to type in quotes. Never a selector or code.
 - "checks" say what holding up looks like in this attack, as facts someone looking at the page can decide: "The page says the item is already on the list", "The list still has exactly one 'eggs'". One to three checks. Prefer what the facts and the flow say the app is meant to do; do not invent a message the app may not have.
 - The app's data is NOT reset between attempts, and other attempts on this flow run before and after this one. So give each variant its own data (a value no other variant uses, such as "oat milk 7"), and write checks that hold whatever was there before: "exactly one 'oat milk 7'", not "the list has one item" or "the list is empty".
-- The browser has one tab and one session. Never write a step that needs a second tab, window, browser or device. If a strategy cannot be tried within one tab on this app, skip its cell and say so.
-- The browser cannot clear cookies or storage, open developer tools or change a request by hand: never write a step that needs that.
+- The browser has one session. A second tab is written only for state-other-tab (see below); never write a step that needs a second window, browser or device. If a strategy cannot be tried that way on this app, skip its cell and say so.
+- No step can clear cookies or storage, open developer tools or change a request by hand: never write a step that needs that. Losing the session is done by a fault, not by a step (see state-expired-session below).
 - A field that limits its length cuts a longer value short. That is the app holding, so write the step as typing the value, not as ending up with all of it in the field, and write a check about what was saved.
 - Never write a password that works into a step.
 - The variant passes when the app held up. The flow's "never" rules and the generic checks (no 5xx answer, no uncaught error, no blank page, no endless spinner) are judged as well, so do not repeat them as checks.
 - Set "mayRefuse": true on a step the app may be right to refuse (submitting an empty form, opening a page without the right to). If the app refuses it, the steps after it are left out and the checks decide.
 - For the environment strategies add a fault: {"kind":"slow","ms":3000}, {"kind":"fail","url":"/part/of/the/address"} or {"kind":"offline"}, each with "from": the id of the step it starts at. Faults end before the checks.
-- For state-expired-session add the fault {"kind":"signed-out","from":"<the step>"}: the browser loses its cookies just before that step, and the page stays as it was. Write the step as the flow has it, with "mayRefuse": true, and no step that logs out.
+- For state-expired-session add the fault {"kind":"signed-out","from":"<the step>"}: the browser loses its cookies and what the page stored just before that step, and the page stays as it was. Write the step as the flow has it, with "mayRefuse": true, and no step that logs out.
 - For state-other-tab write the steps out: open a second tab, make the change there, go back to the first tab, do the step. The browser has tabs.
 - "role" is the kind of user the variant runs as, when it differs from the flow's.
 - Never attack with real personal data, and never write a step that sends something to a real person or pays real money.

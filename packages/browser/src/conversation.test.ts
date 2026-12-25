@@ -55,3 +55,39 @@ test('a report sent in the same turn as an action that failed is not taken', asy
 		],
 	});
 });
+
+test("a call that was cut off at the length limit is not run, and the API's refusals are said as what they are", async () => {
+	const turns = [
+		{
+			stop_reason: 'max_tokens',
+			content: [{ type: 'tool_use', id: 'a', name: 'report_step', input: {} }],
+		},
+		{ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'b', name: 'report_step', input: { ok: true } }] },
+	];
+	const browser = { toolsetName: 'browser', toJSON: () => ({ name: 'browser' }) } as unknown as PlaywrightBrowser;
+	const reports: unknown[] = [];
+	const options = {
+		browser,
+		model: 'claude-sonnet-5-6',
+		system: '',
+		task: 'Report.',
+		tools: [{ name: 'report_step', description: '', input_schema: { type: 'object' as const } }],
+		onTool: (_name: string, input: Record<string, unknown>) => {
+			reports.push(input);
+			return { done: input };
+		},
+		nudge: 'Call a tool.',
+		maxTurns: 3,
+	};
+	const client = { create: async () => ({ ...turns.shift(), usage: undefined }) } as unknown as ModelClient;
+	expect(await converse({ ...options, client })).toEqual({ ok: true });
+	// the half of a report was never taken for a report
+	expect(reports).toEqual([{ ok: true }]);
+
+	const limited = {
+		create: async () => {
+			throw Object.assign(new Error('rate limited'), { status: 429 });
+		},
+	} as unknown as ModelClient;
+	await expect(converse({ ...options, client: limited })).rejects.toMatchObject({ code: 'model_rate_limited' });
+});
