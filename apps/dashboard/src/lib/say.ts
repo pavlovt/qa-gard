@@ -17,9 +17,16 @@ export function say(text: Text | undefined): string {
 
 /** A refusal of the server: its code when it has one, else its own English explanation. */
 export class ApiError extends Error {
-	constructor(status: number, problem: { code?: string; params?: Record<string, unknown>; detail?: string } | null) {
+	/** The server's name for the refusal, such as `flow_not_found`; empty when it gave none. */
+	readonly code: string;
+
+	constructor(
+		readonly status: number,
+		problem: { code?: string; error?: string; params?: Record<string, unknown>; detail?: string } | null,
+	) {
 		const known = problem?.code ? byName[`msg_${problem.code}`]?.(problem.params ?? {}) : undefined;
 		super(known ?? problem?.detail ?? m.server_answered({ status }));
+		this.code = problem?.code ?? problem?.error ?? '';
 	}
 }
 

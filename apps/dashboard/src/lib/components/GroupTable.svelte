@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { poll } from '#lib/poll.js';
 	import type { SuiteEnd } from '@qa-gard/core';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto, invalidateAll } from '$app/navigation';
@@ -35,8 +36,7 @@
 	let active = $derived(groups.some((group) => ['preparing', 'running', 'paused'].includes(group.state)));
 	$effect(() => {
 		if (!active) return;
-		const timer = setInterval(() => invalidateAll(), 2000);
-		return () => clearInterval(timer);
+		return poll(() => invalidateAll());
 	});
 
 	async function act(id: string, work: () => Promise<unknown>) {

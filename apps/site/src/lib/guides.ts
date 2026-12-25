@@ -61,27 +61,41 @@ export function headingId(text: string): string {
 		.replace(/\s+/g, '-');
 }
 
+/** The same id for a second heading of the same words gets a number, as on GitHub. */
+function unique() {
+	const seen = new Map<string, number>();
+	return (id: string) => {
+		const times = seen.get(id) ?? 0;
+		seen.set(id, times + 1);
+		return times ? `${id}-${times}` : id;
+	};
+}
+
+const attribute = (value: string) =>
+	value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 /**
  * Markdown as HTML, without its title, and its table of contents. A link to another guide,
  * `flows.md#writing-checks`, becomes a link to that page of the site. Any other relative
  * link points into the repository, which the site does not serve, so only its text is kept.
  */
-export function render(source: string) {
+export function render(source: string, guidesAt = '../') {
 	const toc: { id: string; text: string; depth: number }[] = [];
+	const idOf = unique();
 	const marked = new Marked({
 		renderer: {
 			heading({ tokens, depth, text }) {
 				if (depth === 1) return '';
-				const id = headingId(text);
+				const id = idOf(headingId(text));
 				if (depth === 2 || depth === 3) toc.push({ id, text: text.replace(/`/g, ''), depth });
 				return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
 			},
 			link({ href, tokens }) {
 				const inner = this.parser.parseInline(tokens);
 				const guideLink = href.match(/^([\w-]+)\.md(#[\w-]+)?$/);
-				// pages are /docs/<slug>/, so another guide is ../<slug>/
-				if (guideLink) return `<a href="../${guideLink[1]}/${guideLink[2] ?? ''}">${inner}</a>`;
-				if (/^(https?:|#|mailto:)/.test(href)) return `<a href="${href}">${inner}</a>`;
+				// pages are /docs/<slug>/, so another guide is ../<slug>/; another page says where they are
+				if (guideLink) return `<a href="${guidesAt}${guideLink[1]}/${guideLink[2] ?? ''}">${inner}</a>`;
+				if (/^(https?:|#|mailto:)/.test(href)) return `<a href="${attribute(href)}">${inner}</a>`;
 				return inner;
 			},
 		},
@@ -93,16 +107,20 @@ export type Section = { slug: string; guide: string; id: string; heading: string
 
 /** Every section of every guide as plain text, for the search on the docs page. */
 export const sections: Section[] = guides.flatMap((guide) => {
-	const parts = guide.source.split(/^(?=#{1,3} )/m);
+	// without the code first: a comment in a shell or YAML example is not a heading
+	const parts = guide.source.replace(/^(```|~~~)[\s\S]*?^\1.*$/gm, ' ').split(/^(?=#{1,3} )/m);
+	const idOf = unique();
 	return parts.map((part) => {
 		const heading = part.match(/^#{1,3} (.+)$/m)?.[1] ?? guide.title;
-		const top = part.startsWith('# ');
+		// the title of the guide, and what stands before it, is the top of the page
+		const top = part.startsWith('# ') || !/^#{2,3} /.test(part);
 		return {
 			slug: guide.slug,
 			guide: guide.title,
-			id: top ? '' : headingId(heading),
+			// the same ids as the page has: `render` leaves the title out of its count too
+			id: top ? idOf('') : idOf(headingId(heading)),
 			heading: plain(heading),
-			text: plain(part.replace(/^#{1,3} .+$/m, '').replace(/```[\s\S]*?```/g, ' ')),
+			text: plain(part.replace(/^#{1,3} .+$/m, '')),
 		};
 	});
 });

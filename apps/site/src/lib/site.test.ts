@@ -24,3 +24,24 @@ test('every guide in docs/guide is in the reading order of the site, and the oth
 		?.map((slug) => slug.slice(1, -1));
 	expect([...(order ?? [])].sort()).toEqual(files.sort());
 });
+
+test('every section the search can find has an address of its own, the same as on its page', async () => {
+	const { guides, render, sections } = await import('./guides.js');
+	const keys = sections.map((section) => `${section.slug}#${section.id}`);
+	expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
+	for (const guide of guides) {
+		const ids = render(guide.source).toc.map((entry) => entry.id);
+		expect(new Set(ids).size).toBe(ids.length);
+		// what the search links to is on the page
+		const found = sections.filter((section) => section.slug === guide.slug && section.id).map((section) => section.id);
+		expect(found).toEqual(ids);
+	}
+	// a comment in an example is not a heading
+	expect(sections.filter((section) => section.slug === 'configuration' && section.id === '')).toHaveLength(1);
+});
+
+test('a link in a guide cannot leave its attribute, and the changelog links to the guides where they are', async () => {
+	const { render } = await import('./guides.js');
+	expect(render('[x](https://a.test/"onmouseover="alert(1))').html).not.toContain('"onmouseover');
+	expect(render('[flows](flows.md#steps)', '../docs/').html).toContain('href="../docs/flows/#steps"');
+});

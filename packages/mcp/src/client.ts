@@ -18,6 +18,17 @@ import type {
 /** The screen of a run, as the end of its address. */
 const on = (device?: Device) => (device && device !== 'desktop' ? `?device=${device}` : '');
 
+/**
+ * A path of the API with every value in it made safe for a path: a name with a slash, a
+ * question mark or a `..` in it stays one segment. A value that starts with `?` is a query
+ * that was written here, and is left as it is.
+ */
+export const at = (parts: TemplateStringsArray, ...values: (string | number)[]) =>
+	parts.reduce((path, part, index) => {
+		const value = String(values[index - 1]);
+		return `${path}${value.startsWith('?') || value === '' ? value : encodeURIComponent(value)}${part}`;
+	});
+
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type ClientOptions = {
@@ -117,61 +128,58 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 		projects: {
 			list: () => call<Project[]>('/projects'),
 			add: (path: string) => call<Project>('/projects', post({ path })),
-			get: (id: string) => call<ProjectDetails>(`/projects/${id}`),
-			scan: (id: string) => call<Job>(`/projects/${id}/scan`, post()),
-			explore: (id: string) => call<Job>(`/projects/${id}/explore`, post()),
-			propose: (id: string, changes: boolean) => call<Job>(`/projects/${id}/propose`, post({ changes })),
+			get: (id: string) => call<ProjectDetails>(at`/projects/${id}`),
+			scan: (id: string) => call<Job>(at`/projects/${id}/scan`, post()),
+			explore: (id: string) => call<Job>(at`/projects/${id}/explore`, post()),
+			propose: (id: string, changes: boolean) => call<Job>(at`/projects/${id}/propose`, post({ changes })),
 			answer: (id: string, question: string, answer: string) =>
-				call<void>(`/projects/${id}/questions/${encodeURIComponent(question)}/answer`, post({ answer })),
+				call<void>(at`/projects/${id}/questions/${question}/answer`, post({ answer })),
 			draft: (id: string, goal: string) =>
-				call<{ flow: Flow; cost: number | null }>(`/projects/${id}/draft`, post({ goal })),
+				call<{ flow: Flow; cost: number | null }>(at`/projects/${id}/draft`, post({ goal })),
 			saveDraft: (id: string, flow: unknown, goal?: string) =>
-				call<Flow>(`/projects/${id}/drafts`, post({ flow, goal })),
+				call<Flow>(at`/projects/${id}/drafts`, post({ flow, goal })),
 			try: (id: string, flow: string, device?: Device) =>
-				call<Job>(`/projects/${id}/drafts/${flow}/try${on(device)}`, post()),
-			accept: (id: string, flow: string) => call<Flow>(`/projects/${id}/drafts/${flow}/accept`, post()),
+				call<Job>(at`/projects/${id}/drafts/${flow}/try${on(device)}`, post()),
+			accept: (id: string, flow: string) => call<Flow>(at`/projects/${id}/drafts/${flow}/accept`, post()),
 			reject: (id: string, flow: string, reason?: string) =>
-				call<void>(`/projects/${id}/drafts/${flow}/reject`, post({ reason })),
+				call<void>(at`/projects/${id}/drafts/${flow}/reject`, post({ reason })),
 			run: (id: string, flow: string, device?: Device) =>
-				call<Job>(`/projects/${id}/flows/${flow}/runs${on(device)}`, post()),
+				call<Job>(at`/projects/${id}/flows/${flow}/runs${on(device)}`, post()),
 			repeat: (id: string, flow: string, times: number, device?: Device) =>
-				call<SuiteRun>(`/projects/${id}/flows/${flow}/repeats`, post({ times, ...(device ? { device } : {}) })),
+				call<SuiteRun>(at`/projects/${id}/flows/${flow}/repeats`, post({ times, ...(device ? { device } : {}) })),
 			runSuite: (id: string, flows?: string[], devices?: Device[]) =>
 				call<SuiteRun>(
-					`/projects/${id}/suites`,
+					at`/projects/${id}/suites`,
 					post({ ...(flows ? { flows } : {}), ...(devices ? { devices } : {}) }),
 				),
-			suite: (id: string, suite: string) => call<SuiteRun>(`/projects/${id}/suites/${suite}`),
-			pauseSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/pause`, post()),
-			resumeSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/resume`, post()),
-			stopSuite: (id: string, suite: string) => call<void>(`/projects/${id}/suites/${suite}/stop`, post()),
-			accounts: (id: string) => call<AccountInfo[]>(`/projects/${id}/accounts`),
-			breaks: (id: string, flow: string) => call<BreakTable>(`/projects/${id}/flows/${flow}/breaks`),
-			writeBreaks: (id: string, flow: string) => call<Job>(`/projects/${id}/flows/${flow}/breaks`, post()),
+			suite: (id: string, suite: string) => call<SuiteRun>(at`/projects/${id}/suites/${suite}`),
+			pauseSuite: (id: string, suite: string) => call<void>(at`/projects/${id}/suites/${suite}/pause`, post()),
+			resumeSuite: (id: string, suite: string) => call<void>(at`/projects/${id}/suites/${suite}/resume`, post()),
+			stopSuite: (id: string, suite: string) => call<void>(at`/projects/${id}/suites/${suite}/stop`, post()),
+			accounts: (id: string) => call<AccountInfo[]>(at`/projects/${id}/accounts`),
+			breaks: (id: string, flow: string) => call<BreakTable>(at`/projects/${id}/flows/${flow}/breaks`),
+			writeBreaks: (id: string, flow: string) => call<Job>(at`/projects/${id}/flows/${flow}/breaks`, post()),
 			huntApp: (id: string, turns: number, role?: string) =>
-				call<Job>(`/projects/${id}/hunt`, post({ turns, ...(role ? { role } : {}) })),
+				call<Job>(at`/projects/${id}/hunt`, post({ turns, ...(role ? { role } : {}) })),
 			hunt: (id: string, flow: string, turns: number) =>
-				call<Job>(`/projects/${id}/flows/${flow}/breaks/hunt`, post({ turns })),
+				call<Job>(at`/projects/${id}/flows/${flow}/breaks/hunt`, post({ turns })),
 			runBreaks: (id: string, flow: string, device?: Device) =>
 				call<{ started: number; first: Job | null; set: string | null }>(
-					`/projects/${id}/flows/${flow}/breaks/runs${on(device)}`,
+					at`/projects/${id}/flows/${flow}/breaks/runs${on(device)}`,
 					post(),
 				),
 			runVariant: (id: string, flow: string, variant: string, device?: Device) =>
-				call<Job>(`/projects/${id}/flows/${flow}/breaks/${variant}/runs${on(device)}`, post()),
+				call<Job>(at`/projects/${id}/flows/${flow}/breaks/${variant}/runs${on(device)}`, post()),
 		},
 		/** The flow groups of all git projects. */
 		groups: { list: () => call<Group[]>('/groups') },
 		jobs: {
-			get: (id: string) => call<JobDetails>(`/jobs/${id}`),
-			reword: (id: string, step: string, text: string) =>
-				call<void>(`/jobs/${id}/steps/${encodeURIComponent(step)}`, post({ do: text })),
-			stop: (id: string) => call<void>(`/jobs/${id}/stop`, post()),
+			get: (id: string) => call<JobDetails>(at`/jobs/${id}`),
+			reword: (id: string, step: string, text: string) => call<void>(at`/jobs/${id}/steps/${step}`, post({ do: text })),
+			stop: (id: string) => call<void>(at`/jobs/${id}/stop`, post()),
 			/** A screenshot a job kept, as base64. */
 			screenshot: async (id: string, file: string) =>
-				Buffer.from(await (await send(`/jobs/${id}/artifacts/${encodeURIComponent(file)}`)).arrayBuffer()).toString(
-					'base64',
-				),
+				Buffer.from(await (await send(at`/jobs/${id}/artifacts/${file}`)).arrayBuffer()).toString('base64'),
 		},
 	};
 }

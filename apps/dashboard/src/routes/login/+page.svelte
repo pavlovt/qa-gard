@@ -3,7 +3,7 @@
 	import { api } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { explain } from '#lib/say.js';
+	import { ApiError, explain } from '#lib/say.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -37,8 +37,9 @@
 			await invalidateAll();
 		} catch (e) {
 			error = explain(e);
-			// a ticket works for five minutes and one sign-in
-			if (ticket && code === '') ticket = '';
+			// a ticket works for five minutes and for a few tries: once it is refused, the
+			// password is asked for again
+			if (ticket && e instanceof ApiError && e.code === 'login_expired') ticket = '';
 		} finally {
 			busy = false;
 		}

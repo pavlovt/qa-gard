@@ -25,5 +25,8 @@
 		p class="mt-3 rounded-md border border-dashed p-3 text-sm" '{m.review_note()} {review.why}'
 	}
 
-	FlowEditor project={data.project} flow={data.flow} kind={data.kind} taken={[]} canDraft={data.server?.executor == 'claude'} canRun={data.files.config != null}
+	// another flow is another editor: what was typed for one is never saved into the next
+	key data.project.id + '/' + data.kind + '/' + data.flow.id {
+		FlowEditor project={data.project} flow={data.flow} kind={data.kind} taken={[]} canDraft={data.server?.executor == 'claude'} canRun={data.files.config != null}
+	}
 </template>

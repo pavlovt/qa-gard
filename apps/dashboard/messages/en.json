@@ -31,6 +31,8 @@
 	"on_phone": "on a phone",
 	"last_run_on_phone": "The last run of {flow} on a phone",
 	"field_devices": "Screens",
+	"field_devices_none": "Choose at least one screen for this flow.",
+	"form_incomplete": "Some fields are empty or not as they should be. They are marked in the form.",
 	"field_devices_hint": "A flow that is for one screen only is left out of the runs on the other.",
 	"suite_running": "Running the suite, one flow after the other: {done} of {total} done. Stopping a run ends the suite.",
 	"suite_done": "The suite ran. Passed: {passed} of {total}.",

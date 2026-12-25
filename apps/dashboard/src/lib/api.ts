@@ -37,6 +37,17 @@ async function call<T>(fetcher: Fetch, path: string, init?: RequestInit): Promis
 	return response.status === 204 ? (undefined as T) : response.json();
 }
 
+/**
+ * A path of the API with every value in it made safe for a path: a name with a slash, a
+ * question mark or a `..` in it stays one segment. A value that starts with `?` is a query
+ * that was written here, and is left as it is.
+ */
+export const at = (parts: TemplateStringsArray, ...values: (string | number)[]) =>
+	parts.reduce((path, part, index) => {
+		const value = String(values[index - 1]);
+		return `${path}${value.startsWith('?') || value === '' ? value : encodeURIComponent(value)}${part}`;
+	});
+
 const post = (body?: unknown): RequestInit => ({
 	method: 'POST',
 	...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
@@ -116,8 +127,8 @@ export const api = (fetcher: Fetch = fetch) => ({
 		login: (email: string, password: string) => call<SignedIn>(fetcher, '/auth/login', post({ email, password })),
 		code: (ticket: string, code: string) => call<{ user: Person }>(fetcher, '/auth/login/code', post({ ticket, code })),
 		logout: () => call<void>(fetcher, '/auth/logout', post()),
-		invite: (token: string) => call<{ email: string; reset: boolean }>(fetcher, `/auth/invite/${token}`),
-		accept: (token: string, password: string) => call<SignedIn>(fetcher, `/auth/invite/${token}`, post({ password })),
+		invite: (token: string) => call<{ email: string; reset: boolean }>(fetcher, at`/auth/invite/${token}`),
+		accept: (token: string, password: string) => call<SignedIn>(fetcher, at`/auth/invite/${token}`, post({ password })),
 		twoFactor: () => call<TwoFactor>(fetcher, '/auth/two-factor'),
 		twoFactorSetup: () => call<TwoFactorSetup>(fetcher, '/auth/two-factor/setup', post()),
 		twoFactorEnable: (code: string, password: string) =>
@@ -127,19 +138,19 @@ export const api = (fetcher: Fetch = fetch) => ({
 	},
 	people: {
 		list: () => call<PersonDetails[]>(fetcher, '/users'),
-		remove: (id: string) => call<void>(fetcher, `/users/${id}`, { method: 'DELETE' }),
-		reset: (id: string) => call<InviteLink>(fetcher, `/users/${id}/reset`, post()),
+		remove: (id: string) => call<void>(fetcher, at`/users/${id}`, { method: 'DELETE' }),
+		reset: (id: string) => call<InviteLink>(fetcher, at`/users/${id}/reset`, post()),
 		invites: () => call<OpenInvite[]>(fetcher, '/invites'),
 		invite: (email: string, role: string) => call<InviteLink>(fetcher, '/invites', post({ email, role })),
 		setRole: (id: string, role: string) =>
-			call<PersonDetails>(fetcher, `/users/${id}`, { ...post({ role }), method: 'PATCH' }),
+			call<PersonDetails>(fetcher, at`/users/${id}`, { ...post({ role }), method: 'PATCH' }),
 		roles: () => call<RoleList>(fetcher, '/roles'),
 		createRole: (name: string, permissions: Permission[]) =>
 			call<RoleInfo>(fetcher, '/roles', post({ name, permissions })),
 		updateRole: (name: string, permissions: Permission[]) =>
-			call<RoleInfo>(fetcher, `/roles/${encodeURIComponent(name)}`, { ...post({ permissions }), method: 'PUT' }),
-		removeRole: (name: string) => call<void>(fetcher, `/roles/${encodeURIComponent(name)}`, { method: 'DELETE' }),
-		revoke: (id: string) => call<void>(fetcher, `/invites/${id}`, { method: 'DELETE' }),
+			call<RoleInfo>(fetcher, at`/roles/${encodeURIComponent(name)}`, { ...post({ permissions }), method: 'PUT' }),
+		removeRole: (name: string) => call<void>(fetcher, at`/roles/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+		revoke: (id: string) => call<void>(fetcher, at`/invites/${id}`, { method: 'DELETE' }),
 	},
 	projects: {
 		list: () => call<Project[]>(fetcher, '/projects'),
@@ -149,98 +160,102 @@ export const api = (fetcher: Fetch = fetch) => ({
 			call<Project>(fetcher, '/projects/git', post({ url, ...(description ? { description } : {}) })),
 		/** The names of the variables of a git project's app. The server never gives their values. */
 		/** The branches a git project's repository has now. For who manages git projects. */
-		branches: (id: string) => call<{ branches: string[] }>(fetcher, `/projects/${id}/branches`),
-		envNames: (id: string) => call<{ names: string[] }>(fetcher, `/projects/${id}/env`),
+		branches: (id: string) => call<{ branches: string[] }>(fetcher, at`/projects/${id}/branches`),
+		envNames: (id: string) => call<{ names: string[] }>(fetcher, at`/projects/${id}/env`),
 		/** Replaces all variables; an empty text takes them away. */
 		saveEnv: (id: string, text: string) =>
-			call<{ names: string[] }>(fetcher, `/projects/${id}/env`, { ...post({ text }), method: 'PUT' }),
-		get: (id: string) => call<ProjectDetails>(fetcher, `/projects/${id}`),
-		spend: (id: string) => call<Spend>(fetcher, `/projects/${id}/spend`),
+			call<{ names: string[] }>(fetcher, at`/projects/${id}/env`, { ...post({ text }), method: 'PUT' }),
+		get: (id: string) => call<ProjectDetails>(fetcher, at`/projects/${id}`),
+		spend: (id: string) => call<Spend>(fetcher, at`/projects/${id}/spend`),
 		/** Sets what a set of runs may spend; null for no limit. Needs the permission for it. */
 		setLimit: (id: string, limit: number | null) =>
-			call<LimitedProject>(fetcher, `/projects/${id}`, { ...post({ limit }), method: 'PATCH' }),
+			call<LimitedProject>(fetcher, at`/projects/${id}`, { ...post({ limit }), method: 'PATCH' }),
 		/** Sets when the suite starts by itself (`schedule`) or where the end of a set is told (`notify`); null takes it away. */
 		automate: (id: string, body: Record<string, unknown>) =>
-			call<LimitedProject>(fetcher, `/projects/${id}`, { ...post(body), method: 'PATCH' }),
-		remove: (id: string) => call<void>(fetcher, `/projects/${id}`, { method: 'DELETE' }),
-		scan: (id: string) => call<Job>(fetcher, `/projects/${id}/scan`, post()),
-		explore: (id: string) => call<Job>(fetcher, `/projects/${id}/explore`, post()),
+			call<LimitedProject>(fetcher, at`/projects/${id}`, { ...post(body), method: 'PATCH' }),
+		remove: (id: string) => call<void>(fetcher, at`/projects/${id}`, { method: 'DELETE' }),
+		scan: (id: string) => call<Job>(fetcher, at`/projects/${id}/scan`, post()),
+		explore: (id: string) => call<Job>(fetcher, at`/projects/${id}/explore`, post()),
 		answer: (id: string, questionId: string, answer: string) =>
-			call<void>(fetcher, `/projects/${id}/questions/${questionId}/answer`, post({ answer })),
+			call<void>(fetcher, at`/projects/${id}/questions/${questionId}/answer`, post({ answer })),
 		/** Asks the model for a draft of a flow for a goal. Nothing is saved. */
 		draft: (id: string, goal: string) =>
-			call<{ flow: Flow; cost: number | null }>(fetcher, `/projects/${id}/draft`, post({ goal })),
-		propose: (id: string, changes: boolean) => call<Job>(fetcher, `/projects/${id}/propose`, post({ changes })),
+			call<{ flow: Flow; cost: number | null }>(fetcher, at`/projects/${id}/draft`, post({ goal })),
+		propose: (id: string, changes: boolean) => call<Job>(fetcher, at`/projects/${id}/propose`, post({ changes })),
 		saveDraft: (id: string, flow: unknown, goal?: string) =>
-			call<Flow>(fetcher, `/projects/${id}/drafts`, post({ flow, goal })),
-		try: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/drafts/${flowId}/try`, post()),
-		accept: (id: string, flowId: string) => call<Flow>(fetcher, `/projects/${id}/drafts/${flowId}/accept`, post()),
+			call<Flow>(fetcher, at`/projects/${id}/drafts`, post({ flow, goal })),
+		try: (id: string, flowId: string) => call<Job>(fetcher, at`/projects/${id}/drafts/${flowId}/try`, post()),
+		accept: (id: string, flowId: string) => call<Flow>(fetcher, at`/projects/${id}/drafts/${flowId}/accept`, post()),
 		reject: (id: string, flowId: string, reason?: string) =>
-			call<void>(fetcher, `/projects/${id}/drafts/${flowId}/reject`, post({ reason })),
+			call<void>(fetcher, at`/projects/${id}/drafts/${flowId}/reject`, post({ reason })),
 		/** Saves a flow of the suite; with `draft`, the draft of that id is accepted as edited. */
 		saveFlow: (id: string, flow: unknown, draft?: string) =>
-			call<Flow>(fetcher, `/projects/${id}/flows`, post({ flow, draft })),
+			call<Flow>(fetcher, at`/projects/${id}/flows`, post({ flow, draft })),
 		deleteFlow: (id: string, flowId: string) =>
-			call<void>(fetcher, `/projects/${id}/flows/${flowId}`, { method: 'DELETE' }),
-		reviewed: (id: string, flowId: string) => call<void>(fetcher, `/projects/${id}/flows/${flowId}/reviewed`, post()),
-		breaks: (id: string, flowId: string) => call<BreakTable>(fetcher, `/projects/${id}/flows/${flowId}/breaks`),
-		writeBreaks: (id: string, flowId: string) => call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks`, post()),
-		accounts: (id: string) => call<AccountInfo[]>(fetcher, `/projects/${id}/accounts`),
+			call<void>(fetcher, at`/projects/${id}/flows/${flowId}`, { method: 'DELETE' }),
+		reviewed: (id: string, flowId: string) => call<void>(fetcher, at`/projects/${id}/flows/${flowId}/reviewed`, post()),
+		breaks: (id: string, flowId: string) => call<BreakTable>(fetcher, at`/projects/${id}/flows/${flowId}/breaks`),
+		writeBreaks: (id: string, flowId: string) => call<Job>(fetcher, at`/projects/${id}/flows/${flowId}/breaks`, post()),
+		accounts: (id: string) => call<AccountInfo[]>(fetcher, at`/projects/${id}/accounts`),
 		saveAccount: (
 			id: string,
 			role: string,
 			account: { username: string; password?: string; totp?: string; email?: string },
-		) => call<AccountInfo[]>(fetcher, `/projects/${id}/accounts/${role}`, { ...post(account), method: 'PUT' }),
+		) => call<AccountInfo[]>(fetcher, at`/projects/${id}/accounts/${role}`, { ...post(account), method: 'PUT' }),
 		removeAccount: (id: string, role: string) =>
-			call<void>(fetcher, `/projects/${id}/accounts/${role}`, { method: 'DELETE' }),
+			call<void>(fetcher, at`/projects/${id}/accounts/${role}`, { method: 'DELETE' }),
 		/** Looks for bugs in the whole app, as a visitor or as `role`. What it finds becomes drafts. */
 		huntApp: (id: string, turns: number, role?: string) =>
-			call<Job>(fetcher, `/projects/${id}/hunt`, post({ turns, ...(role ? { role } : {}) })),
+			call<Job>(fetcher, at`/projects/${id}/hunt`, post({ turns, ...(role ? { role } : {}) })),
 		hunt: (id: string, flowId: string, turns: number) =>
-			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks/hunt`, post({ turns })),
+			call<Job>(fetcher, at`/projects/${id}/flows/${flowId}/breaks/hunt`, post({ turns })),
 		runBreaks: (id: string, flowId: string) =>
-			call<{ started: number; first: Job | null }>(fetcher, `/projects/${id}/flows/${flowId}/breaks/runs`, post()),
+			call<{ started: number; first: Job | null }>(fetcher, at`/projects/${id}/flows/${flowId}/breaks/runs`, post()),
 		runVariant: (id: string, flowId: string, variantId: string) =>
-			call<Job>(fetcher, `/projects/${id}/flows/${flowId}/breaks/${variantId}/runs`, post()),
+			call<Job>(fetcher, at`/projects/${id}/flows/${flowId}/breaks/${variantId}/runs`, post()),
 		deleteVariant: (id: string, flowId: string, variantId: string) =>
-			call<void>(fetcher, `/projects/${id}/flows/${flowId}/breaks/${variantId}`, { method: 'DELETE' }),
+			call<void>(fetcher, at`/projects/${id}/flows/${flowId}/breaks/${variantId}`, { method: 'DELETE' }),
 		/** `device`: the screen to run on, a desktop when left out. */
 		run: (id: string, flowId: string, device?: Device) =>
 			call<Job>(
 				fetcher,
-				`/projects/${id}/flows/${flowId}/runs${device && device !== 'desktop' ? `?device=${device}` : ''}`,
+				at`/projects/${id}/flows/${flowId}/runs${device && device !== 'desktop' ? `?device=${device}` : ''}`,
 				post(),
 			),
 		/** Runs one flow several times over, to see whether its verdict is the same each time. */
 		repeat: (id: string, flowId: string, times: number, device: Device = 'desktop') =>
-			call<SuiteRun>(fetcher, `/projects/${id}/flows/${flowId}/repeats`, post({ times, device })),
+			call<SuiteRun>(fetcher, at`/projects/${id}/flows/${flowId}/repeats`, post({ times, device })),
 		/** Runs every flow of the suite, one after the other, on each of the screens named. */
-		runSuite: (id: string, devices?: Device[]) =>
-			call<SuiteRun>(fetcher, `/projects/${id}/suites`, post(devices ? { devices } : {})),
-		suite: (id: string, suiteId: string) => call<SuiteRun>(fetcher, `/projects/${id}/suites/${suiteId}`),
+		runSuite: (id: string, devices?: Device[], flows?: string[]) =>
+			call<SuiteRun>(
+				fetcher,
+				at`/projects/${id}/suites`,
+				post({ ...(devices ? { devices } : {}), ...(flows ? { flows } : {}) }),
+			),
+		suite: (id: string, suiteId: string) => call<SuiteRun>(fetcher, at`/projects/${id}/suites/${suiteId}`),
 		/** `pause`, `resume` or `stop` of a set of runs. */
 		controlSuite: (id: string, suiteId: string, verb: 'pause' | 'resume' | 'stop') =>
-			call<void>(fetcher, `/projects/${id}/suites/${suiteId}/${verb}`, post()),
+			call<void>(fetcher, at`/projects/${id}/suites/${suiteId}/${verb}`, post()),
 	},
 	/** Flow groups. What one does with its flows is asked for under `projects`, with its id. */
 	groups: {
 		list: () => call<Group[]>(fetcher, '/groups'),
 		/** Adds a group and starts to prepare its checkout. */
 		add: (group: NewGroup) => call<Group>(fetcher, '/groups', post(group)),
-		remove: (id: string) => call<void>(fetcher, `/groups/${id}`, { method: 'DELETE' }),
+		remove: (id: string) => call<void>(fetcher, at`/groups/${id}`, { method: 'DELETE' }),
 		/** Brings the checkout to the tip of the branch. */
-		update: (id: string) => call<Job>(fetcher, `/groups/${id}/update`, post()),
-		config: (id: string) => call<{ text: string | null }>(fetcher, `/groups/${id}/config`),
+		update: (id: string) => call<Job>(fetcher, at`/groups/${id}/update`, post()),
+		config: (id: string) => call<{ text: string | null }>(fetcher, at`/groups/${id}/config`),
 		saveConfig: (id: string, text: string) =>
-			call<{ text: string }>(fetcher, `/groups/${id}/config`, { ...post({ text }), method: 'PUT' }),
+			call<{ text: string }>(fetcher, at`/groups/${id}/config`, { ...post({ text }), method: 'PUT' }),
 	},
 	jobs: {
-		get: (id: string) => call<JobDetails>(fetcher, `/jobs/${id}`),
-		pause: (id: string) => call<void>(fetcher, `/jobs/${id}/pause`, post()),
+		get: (id: string) => call<JobDetails>(fetcher, at`/jobs/${id}`),
+		pause: (id: string) => call<void>(fetcher, at`/jobs/${id}/pause`, post()),
 		reword: (id: string, stepId: string, text: string) =>
-			call<void>(fetcher, `/jobs/${id}/steps/${stepId}`, post({ do: text })),
-		resume: (id: string) => call<void>(fetcher, `/jobs/${id}/resume`, post()),
-		stop: (id: string) => call<void>(fetcher, `/jobs/${id}/stop`, post()),
+			call<void>(fetcher, at`/jobs/${id}/steps/${stepId}`, post({ do: text })),
+		resume: (id: string) => call<void>(fetcher, at`/jobs/${id}/resume`, post()),
+		stop: (id: string) => call<void>(fetcher, at`/jobs/${id}/stop`, post()),
 	},
 });
 
@@ -249,11 +264,28 @@ export const api = (fetcher: Fetch = fetch) => ({
  * job has ended. Returns a function that stops following.
  */
 export function follow(jobId: string, after: number, onEvent: (event: JobEvent) => void, onEnd: () => void) {
-	const source = new EventSource(`/api/jobs/${jobId}/events?after=${after}`);
-	source.onmessage = (message) => onEvent(JSON.parse(message.data));
+	const source = new EventSource(`/api${at`/jobs/${jobId}/events`}?after=${after}`);
+	// The browser connects again by itself after a break, and may then be sent an event a
+	// second time: each is passed on once, in order.
+	let last = after;
+	source.onmessage = (message) => {
+		let event: JobEvent;
+		try {
+			event = JSON.parse(message.data);
+		} catch {
+			return;
+		}
+		if (event.seq <= last) return;
+		last = event.seq;
+		onEvent(event);
+	};
 	source.addEventListener('end', () => {
 		source.close();
 		onEnd();
 	});
+	// the server refused, or is gone for good: the browser has given up, and so does the page
+	source.onerror = () => {
+		if (source.readyState === EventSource.CLOSED) onEnd();
+	};
 	return () => source.close();
 }

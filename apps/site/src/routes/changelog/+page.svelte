@@ -2,7 +2,7 @@
 	import { changelog, render } from '#lib/guides.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	const { html } = render(changelog);
+	const { html } = render(changelog, '../docs/');
 </script>
 
 <template lang="braceml">

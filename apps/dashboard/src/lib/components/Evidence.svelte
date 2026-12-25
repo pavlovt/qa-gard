@@ -3,7 +3,7 @@
 
 	/** A screenshot a job kept: small here, and the full picture in a new tab. */
 	let { jobId, file, alt }: { jobId: string; file: string; alt: string } = $props();
-	let src = $derived(`/api/jobs/${jobId}/artifacts/${file}`);
+	let src = $derived(`/api/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(file)}`);
 </script>
 
 <template lang="braceml">

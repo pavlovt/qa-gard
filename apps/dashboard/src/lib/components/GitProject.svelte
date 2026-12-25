@@ -20,10 +20,15 @@
 	let branches = $state<string[]>([]);
 	$effect(() => {
 		if (!owner) return;
+		// an answer that comes after the project changed is for another project
+		let current = true;
 		api()
 			.projects.branches(projectId)
-			.then((found) => (branches = found.branches))
-			.catch(() => (branches = []));
+			.then((found) => current && (branches = found.branches))
+			.catch(() => current && (branches = []));
+		return () => {
+			current = false;
+		};
 	});
 	let limit = $state<number | null>(null);
 	let branchFlows = $state(true);

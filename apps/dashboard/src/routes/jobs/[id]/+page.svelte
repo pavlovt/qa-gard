@@ -20,7 +20,8 @@
 	let error = $state('');
 
 	$effect(() => {
-		events = data.events;
+		// a list of its own: what the page loaded is not changed under it
+		events = [...data.events];
 		if (isFinal(data.job.status)) return;
 		return follow(
 			data.job.id,
@@ -67,12 +68,12 @@
 		...(data.flow?.checks ?? []).map((check) => ({
 			...check,
 			kind: 'check' as const,
-			result: checkEvents.find((event) => event.checkId === check.id && !event.kind),
+			result: checkEvents.findLast((event) => event.checkId === check.id && !event.kind),
 		})),
 		...(data.flow?.never ?? []).map((rule) => ({
 			...rule,
 			kind: 'never' as const,
-			result: checkEvents.find((event) => event.checkId === rule.id && event.kind === 'never'),
+			result: checkEvents.findLast((event) => event.checkId === rule.id && event.kind === 'never'),
 		})),
 		...checkEvents
 			.filter((event) => event.kind === 'oracle')

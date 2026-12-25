@@ -21,6 +21,7 @@
 		TableRow,
 	} from '#lib/components/ui/table/index.js';
 	import { removeGroup } from '#lib/groups.js';
+	import { poll } from '#lib/poll.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { dateTime, explain, say, money, status } from '#lib/say.js';
 	import type { PageProps } from './$types';
@@ -28,15 +29,26 @@
 	let { data }: PageProps = $props();
 
 	let error = $state('');
+	let acting = false;
 	const flowTitle = (id: string | null) => data.files.flows.find((flow) => flow.id === id)?.title ?? id ?? '';
 
 	async function run(flowId: string) {
+		// a second click while the first is on its way starts nothing a second time
+		if (acting) return;
+		acting = true;
 		error = '';
 		try {
-			const job = await api().projects.run(data.project.id, flowId, screens === 'phone' ? 'phone' : 'desktop');
+			// on both screens it is a set of two runs, one after the other on the same app
+			if (screens === 'both') {
+				await api().projects.runSuite(data.project.id, devicesOf.both, [flowId]);
+				return await invalidateAll();
+			}
+			const job = await api().projects.run(data.project.id, flowId, screens);
 			await goto(resolve('/jobs/[id]', { id: job.id }));
 		} catch (e) {
 			error = explain(e);
+		} finally {
+			acting = false;
 		}
 	}
 
@@ -106,8 +118,7 @@
 
 	$effect(() => {
 		if (!following) return;
-		const timer = setInterval(() => invalidateAll(), 2000);
-		return () => clearInterval(timer);
+		return poll(() => invalidateAll());
 	});
 
 	const topicNames: Record<Topic, () => string> = {
@@ -135,6 +146,9 @@
 
 	/** Starts a scan or an exploration and goes to its job. */
 	async function start(what: 'scan' | 'explore' | 'propose' | 'changes') {
+		// a second click while the first is on its way starts nothing a second time
+		if (acting) return;
+		acting = true;
 		error = '';
 		try {
 			const projects = api().projects;
@@ -145,6 +159,8 @@
 			await goto(resolve('/jobs/[id]', { id: job.id }));
 		} catch (e) {
 			error = explain(e);
+		} finally {
+			acting = false;
 		}
 	}
 
@@ -153,23 +169,33 @@
 	const huntTurns = 40;
 	/** Starts a hunt of the whole app and goes to its job. */
 	async function huntApp() {
+		// a second click while the first is on its way starts nothing a second time
+		if (acting) return;
+		acting = true;
 		error = '';
 		try {
 			const job = await api().projects.huntApp(data.project.id, huntTurns, huntAs || undefined);
 			await goto(resolve('/jobs/[id]', { id: job.id }));
 		} catch (e) {
 			error = explain(e);
+		} finally {
+			acting = false;
 		}
 	}
 
 	/** Does something to the project's files and shows them again. */
 	async function change(work: () => Promise<void>) {
+		// a second click while the first is on its way starts nothing a second time
+		if (acting) return;
+		acting = true;
 		error = '';
 		try {
 			await work();
 			await invalidateAll();
 		} catch (e) {
 			error = explain(e);
+		} finally {
+			acting = false;
 		}
 	}
 
@@ -239,7 +265,10 @@
 		if error {
 			p role=alert class="mt-4 text-sm text-destructive" '{error}'
 		}
-		GitProject projectId={data.project.id} groups={data.groups} envNames={data.envNames} owner={gitManager}
+		// of this project alone: what was typed for another is not kept, and not saved here
+		key data.project.id {
+			GitProject projectId={data.project.id} groups={data.groups} envNames={data.envNames} owner={gitManager}
+		}
 		if data.spend.days.length {
 			p class="mt-10 text-sm" '{m.spend_total_groups({ total: amount(data.spend.total), today: amount(data.spend.today) })}'
 			details class="mt-1 text-sm" {
@@ -253,7 +282,9 @@
 		}
 	} else {
 		if data.group {
-			GroupPanel group={data.group} config={data.config} owner={gitManager} busy={following}
+			key data.project.id {
+				GroupPanel group={data.group} config={data.config} owner={gitManager} busy={following}
+			}
 		}
 
 		if data.group?.state === 'not_ready' && failedPrepare {
@@ -446,7 +477,9 @@
 				Button type=submit size=sm variant=outline '{m.save()}'
 				p id=set-limit-hint class="w-full text-muted-foreground" '{m.set_limit_hint()}'
 			}
-			Automation projectId={data.project.id} automation={data.project.automation} limit={savedLimit}
+			key data.project.id {
+				Automation projectId={data.project.id} automation={data.project.automation} limit={savedLimit}
+			}
 		}
 		if suite {
 			div role=status class="mt-3 rounded-md border border-dashed p-3 text-sm" {
@@ -552,7 +585,9 @@
 		}
 
 		if data.files.config?.login?.roles.length {
-			Accounts projectId={data.project.id} inbox={Boolean(data.files.config.login.inbox)} editable={can(data.session, 'accounts.manage')}
+			key data.project.id {
+				Accounts projectId={data.project.id} inbox={Boolean(data.files.config.login.inbox)} editable={can(data.session, 'accounts.manage')}
+			}
 		}
 
 		if data.spend.days.length {

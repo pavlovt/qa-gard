@@ -8,8 +8,8 @@
 
 	const why = [
 		{ title: m.why_checks_title, text: m.why_checks_text, built: true },
-		{ title: m.why_model_title, text: m.why_model_text, built: false },
-		{ title: m.why_break_title, text: m.why_break_text, built: false },
+		{ title: m.why_model_title, text: m.why_model_text, built: true },
+		{ title: m.why_break_title, text: m.why_break_text, built: true },
 	];
 
 	const money = (dollars: number) =>

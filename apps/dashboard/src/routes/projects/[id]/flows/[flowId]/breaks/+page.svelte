@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { poll } from '#lib/poll.js';
 	import { type CellState, isTestEnvironment, type StrategyGroup, strategies } from '@qa-gard/core/breaks';
 	import { isFinal } from '@qa-gard/core/job';
 	import { goto, invalidateAll } from '$app/navigation';
@@ -37,8 +38,7 @@
 	let running = $derived(Object.values(data.last).some((run) => !isFinal(run.status)));
 	$effect(() => {
 		if (!running) return;
-		const timer = setInterval(() => invalidateAll(), 2000);
-		return () => clearInterval(timer);
+		return poll(() => invalidateAll());
 	});
 
 	async function act(work: () => Promise<unknown>) {

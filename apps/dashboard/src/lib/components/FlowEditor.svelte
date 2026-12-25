@@ -53,6 +53,7 @@
 	let never = $state<Line[]>([]);
 	let error = $state('');
 	let busy = $state('');
+	let form = $state<HTMLFormElement>();
 	let cost = $state<number | null>(null);
 
 	/** Fills the form from a flow: the one the page loaded, or a draft the model wrote. */
@@ -99,6 +100,9 @@
 
 	/** The form as a flow. Lines left empty are dropped; a line without an id gets one from its words. */
 	function built(): Flow {
+		// the buttons are not the form's own, so the browser is asked to check the fields here
+		if (form && !form.reportValidity()) throw new Error(m.form_incomplete());
+		if (!onDesktop && !onPhone) throw new Error(m.field_devices_none());
 		// a check and a never rule share one space of ids
 		const judged = new Set([...checks, ...never].map((item) => item.id).filter(Boolean));
 		const withIds = (lines: Line[], fallback: string, used = new Set(lines.map((item) => item.id).filter(Boolean))) => {
@@ -124,7 +128,7 @@
 				...(check.guess ? { guess: true as const } : {}),
 			})),
 			...(why && kind !== 'flow' ? { why } : {}),
-			// both, or neither, is every screen: only a flow for one of them says so
+			// both is every screen: only a flow for one of them says so
 			...(onDesktop !== onPhone ? { devices: [onDesktop ? ('desktop' as const) : ('phone' as const)] } : {}),
 		};
 	}
@@ -153,6 +157,8 @@
 			fill(drafted.flow, kind !== 'new');
 			// the goal stays as the person typed it
 			goal = typedGoal;
+			// the model does not know which ids are taken
+			if (kind === 'new') id = unique(id || 'flow', new Set(taken));
 			idTouched = true;
 		});
 
@@ -209,7 +215,7 @@
 </script>
 
 <template lang="braceml">
-	form onsubmit={(event) => event.preventDefault()} class="mt-6 grid gap-6" {
+	form bind:this={form} onsubmit={(event) => event.preventDefault()} class="mt-6 grid gap-6" {
 		div class="grid gap-2" {
 			Label for=flow-goal '{m.field_goal()}'
 			textarea id=flow-goal bind:value={goal} rows=2 required placeholder={m.field_goal_hint()} class={field}

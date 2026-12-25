@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Context } from 'hono';
 import { Controller, Get, HttpCode, type Input, inject, Post, Sse, sse } from 'hinojs';
 import { z } from 'zod';
 import { Artifacts } from './executors.js';
@@ -33,11 +34,15 @@ export class JobController {
 	 */
 	@Get(':id/events', follow)
 	@Sse()
-	async *events({ params, query, signal }: Input<typeof follow>) {
-		for await (const event of this.jobs.follow(params.id, query.after, signal)) {
+	async *events({ params, query, signal }: Input<typeof follow>, c: Context) {
+		// a browser that lost the connection says the last event it got: it is not sent those again
+		const last = Number(c.req.header('last-event-id'));
+		const after = Number.isSafeInteger(last) && last > query.after ? last : query.after;
+		for await (const event of this.jobs.follow(params.id, after, signal)) {
 			yield sse({ id: event.seq, data: event });
 		}
-		yield sse({ event: 'end', data: {} });
+		// only a job that ended: a reader that went away was not told so
+		if (!signal.aborted) yield sse({ event: 'end', data: {} });
 	}
 
 	/** A screenshot a job kept as evidence. */
