@@ -168,6 +168,9 @@ export type TaskContext = {
 	checkpoint: () => Promise<void>;
 };
 
+/** How long a stopped task is given to end its work, in milliseconds. */
+const STOP_WAIT = 30_000;
+
 /**
  * Runs a scan or an exploration as a job: it reports `running`, and ends as `passed` when
  * the work returns, `stopped` when the job was stopped, and `error` when the work throws.
@@ -191,19 +194,31 @@ export async function runTask(
 		if (control.stopped) throw new Stopped();
 		if (waited) emit({ type: 'status', status: 'running' });
 	};
+	let working: Promise<void> | undefined;
 	try {
 		emit({ type: 'status', status: 'running' });
 		await new Promise<void>((resolve, reject) => {
 			const stop = () => reject(new Stopped());
 			if (control.stopped) return stop();
 			control.signal.addEventListener('abort', stop, { once: true });
-			work({ signal: control.signal, emit, checkpoint })
-				.then(resolve, reject)
-				.finally(() => control.signal.removeEventListener('abort', stop));
+			working = work({ signal: control.signal, emit, checkpoint });
+			working.then(resolve, reject).finally(() => control.signal.removeEventListener('abort', stop));
 		});
 		return end('passed');
 	} catch (error) {
-		if (error instanceof Stopped || control.stopped) return end('stopped');
+		if (error instanceof Stopped || control.stopped) {
+			const status = end('stopped');
+			// The stop is told at once, but the task is over only when its work is: whoever
+			// waits for it (to delete the project's files, to close the database) must not be
+			// overtaken by a last write. Work that does not end is not waited for without end.
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const late = new Promise<void>((resolve) => {
+				timer = setTimeout(resolve, STOP_WAIT);
+			});
+			await Promise.race([working?.catch(() => {}), late]);
+			clearTimeout(timer);
+			return status;
+		}
 		if (error instanceof CodedError) return end('error', error.asMessage);
 		return end('error', message('unexpected', { detail: error instanceof Error ? error.message : String(error) }));
 	}

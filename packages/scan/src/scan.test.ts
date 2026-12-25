@@ -241,7 +241,8 @@ test('a scan that never saves ends as an error, and one that is stopped ends as 
 	const stopping: ScanClient = {
 		create: async () => {
 			control.stop();
-			return new Promise(() => {});
+			// as the client does when its request is cut off
+			throw new Error('Request was aborted.');
 		},
 	};
 	expect(

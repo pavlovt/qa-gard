@@ -386,6 +386,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						},
 						task,
 					);
+					// stopped while the answer was on its way: nothing of it is kept
+					task.signal.throwIfAborted();
 					this.projects.saveBreaks(project, breaks);
 				}),
 		}));
@@ -422,6 +424,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						},
 						task,
 					);
+					// stopped while the answer was on its way: nothing of it is kept
+					task.signal.throwIfAborted();
 					// read again: the file may have changed while the hunt ran
 					const breaks = this.projects.breaks(project, flowId) ?? { flow: flowId, variants: [], skipped: [] };
 					const taken = new Set(breaks.variants.map((variant) => variant.id));
@@ -463,6 +467,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						},
 						task,
 					);
+					// stopped while the answer was on its way: nothing of it is kept
+					task.signal.throwIfAborted();
 					const saved = this.projects.saveFindings(project, found.findings);
 					if (saved) emit({ type: 'log', message: message('hunt_drafts', { count: saved }) });
 					if (found.summary) emit({ type: 'log', message: message('model_said', { text: found.summary }) });
@@ -778,8 +784,9 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				this.save(run);
 				if (app) this.busy.delete(app);
 				this.sets.delete(run.id);
-				// a server that is closing tells nobody: nothing ended by itself
-				if (!this.closing) {
+				// a server that is closing tells nobody: nothing ended by itself. Neither does a
+				// project that is being deleted: its set was stopped to make way.
+				if (!this.closing && !this.groups.removing.has(project.id)) {
 					const jobs = Object.values(run.jobs).map((id) => this.get(id));
 					void this.automation.notify(project, run, jobs);
 				}
@@ -881,8 +888,10 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		if (project.url !== undefined) {
 			throw conflict('project_has_groups', `${project.name} is a git project: its groups run, it does not`);
 		}
+		// nothing starts for what is being deleted, a project of a folder included
+		if (this.groups.removing.has(projectId)) throw conflict('group_busy', `${project.name} is being deleted`);
 		if (project.parentId === undefined) return project;
-		if (this.groups.removing.has(projectId) || this.preparing(projectId)) {
+		if (this.preparing(projectId)) {
 			throw conflict('group_busy', `${project.name} is being prepared or deleted`);
 		}
 		if (this.groups.prepared(projectId) === null) {
@@ -1101,9 +1110,13 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				// kept as it happens: a draft that fails has been paid for too
 				onUsage: (used) => {
 					usage.push(used);
-					this.sql
-						.prepare('insert into model_calls (project_id, at, data) values (?, ?, ?)')
-						.run(project.id, new Date().toISOString(), JSON.stringify(used));
+					try {
+						this.sql
+							.prepare('insert into model_calls (project_id, at, data) values (?, ?, ?)')
+							.run(project.id, new Date().toISOString(), JSON.stringify(used));
+					} catch {
+						// the project was deleted while its draft was written: there is nothing to add to
+					}
 				},
 			},
 			{ signal, emit: () => {}, checkpoint: async () => {} },
@@ -1173,6 +1186,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						},
 						task,
 					);
+					// stopped while the answer was on its way: nothing of it is kept
+					task.signal.throwIfAborted();
 					this.projects.saveProposal(project, found, changes);
 					if (found.summary) emit({ type: 'log', message: found.summary });
 				}),
@@ -1198,6 +1213,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						},
 						task,
 					);
+					// stopped while the answer was on its way: nothing of it is kept
+					task.signal.throwIfAborted();
 					this.projects.saveScan(project, found);
 				}),
 		}));
@@ -1239,6 +1256,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 						},
 						task,
 					);
+					// stopped while the answer was on its way: nothing of it is kept
+					task.signal.throwIfAborted();
 					this.projects.saveExploration(project, found);
 					if (found.summary) emit({ type: 'log', message: found.summary });
 				}),
