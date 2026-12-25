@@ -2046,3 +2046,19 @@ test('a job of its own stops at the spending limit of its project', async () => 
 	expect(acted).toHaveLength(1);
 	await api.close();
 });
+
+test('no more is started in a minute than the server allows one caller', async () => {
+	const { executor, release } = heldExecutor();
+	const api = await app(executor, undefined, 'off', ':memory:', { QA_GARD_START_LIMIT: 2 });
+	const project = await json(await api.request('/api/projects', post({ path: repository() })));
+	const run = () => api.request(`/api/projects/${project.id}/flows/login/runs`, post());
+	expect((await run()).status).toBe(201);
+	expect((await run()).status).toBe(201);
+	const third = await run();
+	expect(third.status).toBe(429);
+	expect(await json(third)).toMatchObject({ code: 'too_many_starts', params: { most: 2 } });
+	// what starts nothing is not counted
+	expect((await api.request(`/api/projects/${project.id}`)).status).toBe(200);
+	release();
+	await api.close();
+});

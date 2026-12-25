@@ -51,6 +51,11 @@ export const envSchema = z.object({
 	 * What it cost stays counted. Unset: everything is kept.
 	 */
 	QA_GARD_KEEP_DAYS: z.coerce.number().int().min(1).optional(),
+	/**
+	 * How many jobs, sets of runs and drafts one person may start in a minute. A script that
+	 * went wrong, or a token that got out, spends no more than this allows. `0`: no bound.
+	 */
+	QA_GARD_START_LIMIT: z.coerce.number().int().min(0).default(60),
 	/** How long the demo executor takes for one step, in milliseconds. */
 	QA_GARD_DEMO_DELAY: z.coerce.number().default(1500),
 	/** The Claude API key. The SDK reads it from the environment by itself: here it only decides the executor. */
