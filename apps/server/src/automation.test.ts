@@ -46,11 +46,15 @@ afterAll(() => hook.close());
 /** An app whose clock the test moves, and whose checks fail for the flows named. */
 async function app(failing: string[]) {
 	let now = new Date(2026, 11, 21, 5, 0); // a Monday
-	let look = () => {};
+	// everything the server does as time passes, done when the test says so
+	const works: (() => void)[] = [];
+	const look = () => {
+		for (const work of works) work();
+	};
 	const clock = {
 		now: () => now,
 		every: (_ms: number, work: () => void) => {
-			look = work;
+			works.push(work);
 			return () => {};
 		},
 	};

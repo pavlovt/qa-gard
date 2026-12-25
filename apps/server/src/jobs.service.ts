@@ -50,6 +50,7 @@ import { AppPool, type AppStart, appStart, type Reset, resetOf, runReset } from 
 import { inboxes } from '@qa-gard/core/inbox';
 import { HttpException, Injectable, inject, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs';
 import { AutomationService, Clock } from './automation.service.js';
+import { Env } from './env.js';
 import { Database } from './db.js';
 import { AccountService } from './accounts.service.js';
 import { Agents, Artifacts, Executors } from './executors.js';
@@ -84,6 +85,8 @@ const appKey = (baseUrl: string) => {
 
 /** How often the schedules are looked at, in milliseconds. */
 const SCHEDULE_LOOK = 30_000;
+/** How often what is too old to keep is looked for. */
+const PRUNE_LOOK = 60 * 60 * 1000;
 
 /** How many sets of runs of a project are remembered. */
 const keptSuites = 50;
@@ -162,6 +165,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private groups = inject(GroupService);
 	private automation = inject(AutomationService);
 	private clock = inject(Clock);
+	private env = inject(Env);
 	/** Ends the look at the schedules. */
 	private unwatch = () => {};
 	private live = new Map<string, Live>();
@@ -191,7 +195,47 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			const run = JSON.parse(data) as SuiteRun;
 			this.save({ ...run, finished: true, paused: false, ended: run.ended ?? 'interrupted' });
 		}
-		this.unwatch = this.clock.every(SCHEDULE_LOOK, () => this.runSchedules());
+		const unwatch = [
+			this.clock.every(SCHEDULE_LOOK, () => this.runSchedules()),
+			this.clock.every(PRUNE_LOOK, () => void this.prune().catch(() => {})),
+		];
+		this.unwatch = () => unwatch.forEach((end) => void end());
+		void this.prune().catch(() => {});
+	}
+
+	/**
+	 * Forgets the jobs that ended more than `QA_GARD_KEEP_DAYS` days ago: their events, their
+	 * screenshots, and the sets of runs of that time. What they cost stays with the project.
+	 * Returns how many jobs went. Without the setting nothing is ever forgotten.
+	 */
+	async prune(now = this.clock.now()): Promise<number> {
+		const days = this.env.QA_GARD_KEEP_DAYS;
+		if (!days || this.closing) return 0;
+		const before = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+		const old = (
+			this.sql.prepare('select id from jobs where finished_at is not null and finished_at < ?').all(before) as {
+				id: string;
+			}[]
+		).filter(({ id }) => !this.live.has(id));
+		if (!old.length) return 0;
+		this.db.transaction(() => {
+			const spent = this.sql.prepare(
+				`insert into model_calls (project_id, at, data)
+				select j.project_id, e.at, e.data from job_events e join jobs j on j.id = e.job_id
+				where j.id = ? and json_extract(e.data, '$.type') = 'usage'`,
+			);
+			const gone = this.sql.prepare('delete from jobs where id = ?');
+			for (const { id } of old) {
+				spent.run(id);
+				gone.run(id);
+			}
+			this.sql.prepare('delete from suites where finished = 1 and created_at < ?').run(before);
+		});
+		for (const { id } of old) {
+			const dir = this.artifacts.dir(id);
+			if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+		}
+		return old.length;
 	}
 
 	/**
@@ -236,6 +280,10 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			.prepare('select * from jobs where project_id = ? order by created_at desc limit ?')
 			.all(projectId, limit) as Row[];
 		return rows.map(fromRow);
+	}
+
+	has(id: string): boolean {
+		return this.sql.prepare('select 1 from jobs where id = ?').get(id) !== undefined;
 	}
 
 	get(id: string): Job {
@@ -605,9 +653,9 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * are not among them. A flow is `unstable` when, as it is now and on one screen, the runs
 	 * of its latest repeat set disagreed, or its verdict changed back and forth.
 	 */
-	history(projectId: string): Record<string, FlowHistory> {
+	history(projectId: string, files?: ProjectFiles): Record<string, FlowHistory> {
 		const project = this.projects.get(projectId);
-		const now = new Map(this.projects.files(project).flows.map((flow) => [flow.id, JSON.stringify(flow)]));
+		const now = new Map((files ?? this.projects.files(project)).flows.map((flow) => [flow.id, JSON.stringify(flow)]));
 		const rows = this.sql
 			.prepare(
 				`select id, flow_id, status, device, created_at, flow from jobs
@@ -1147,15 +1195,14 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	spend(projectId: string): Spend {
 		this.projects.get(projectId);
 		// a git project spends through its groups
+		// one statement, prepared once, for the project and each of its groups
+		const spent = this.sql.prepare(
+			`select e.at as at, e.data as data from job_events e join jobs j on j.id = e.job_id
+			where j.project_id = ? and json_extract(e.data, '$.type') = 'usage'
+			union all select at, data from model_calls where project_id = ?`,
+		);
 		const rows = [projectId, ...this.groups.list(projectId).map((group) => group.id)].flatMap(
-			(id) =>
-				this.sql
-					.prepare(
-						`select e.at as at, e.data as data from job_events e join jobs j on j.id = e.job_id
-						where j.project_id = ? and json_extract(e.data, '$.type') = 'usage'
-						union all select at, data from model_calls where project_id = ?`,
-					)
-					.all(id, id) as { at: string; data: string }[],
+			(id) => spent.all(id, id) as { at: string; data: string }[],
 		);
 		const days = new Map<string, Usage[]>();
 		const all: Usage[] = [];

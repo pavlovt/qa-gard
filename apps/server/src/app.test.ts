@@ -12,6 +12,7 @@ import { options } from './app.js';
 import { Env } from './env.js';
 import { knownHost } from './host.js';
 import { Agents, type ExecutorRequest, Executors } from './executors.js';
+import { JobService } from './jobs.service.js';
 
 /** A repository with a `.qa-gard` folder: a config and one flow of two steps. */
 function repository() {
@@ -55,6 +56,7 @@ async function app(
 	agents?: Partial<Agents>,
 	auth: 'on' | 'off' = 'off',
 	data = ':memory:',
+	more: Record<string, unknown> = {},
 ) {
 	const env = {
 		PORT: 0,
@@ -65,6 +67,7 @@ async function app(
 		QA_GARD_DEMO_DELAY: 0,
 		QA_GARD_EXECUTOR: 'demo',
 		QA_GARD_HEADED: false,
+		...more,
 	};
 	return createTestApp({
 		...options,
@@ -1966,5 +1969,29 @@ test('an app model that cannot be read is not written over by a scan', async () 
 	expect(await json(refused)).toMatchObject({ status: 409, code: 'app_model_invalid' });
 	expect(scanned).toBe(false);
 	expect(readFileSync(join(dir, '.qa-gard', 'knowledge', 'app.yml'), 'utf8')).toBe('facts: not a list');
+	await api.close();
+});
+
+test('a job older than the days to keep is forgotten, and what it cost stays counted', async () => {
+	const api = await app(undefined, undefined, 'off', ':memory:', { QA_GARD_KEEP_DAYS: 30 });
+	const project = await json(await api.request('/api/projects', post({ path: repository() })));
+	const set = await json(await api.request(`/api/projects/${project.id}/suites`, post({})));
+	const jobs = api.get(JobService);
+	const first = Object.values((await json(await api.request(`/api/projects/${project.id}/suites/${set.id}`))).jobs)[0];
+	await ended_(api, first as string);
+	for (let attempt = 0; attempt < 2000; attempt++) {
+		if ((await json(await api.request(`/api/projects/${project.id}/suites/${set.id}`))).finished) break;
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	const spentBefore = (await json(await api.request(`/api/projects/${project.id}/spend`))).total;
+
+	// too young to go
+	expect(await jobs.prune(new Date(Date.now() + 29 * 24 * 60 * 60 * 1000))).toBe(0);
+	expect(await jobs.prune(new Date(Date.now() + 31 * 24 * 60 * 60 * 1000))).toBeGreaterThan(0);
+	expect((await api.request(`/api/jobs/${first}`)).status).toBe(404);
+	const after = await json(await api.request(`/api/projects/${project.id}`));
+	expect(after.jobs).toEqual([]);
+	expect(after.suite).toBeNull();
+	expect((await json(await api.request(`/api/projects/${project.id}/spend`))).total).toBe(spentBefore);
 	await api.close();
 });

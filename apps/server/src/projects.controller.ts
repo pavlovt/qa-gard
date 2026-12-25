@@ -117,10 +117,13 @@ export class ProjectController {
 		// whoever shows the set needs all of its runs, however many jobs came after them
 		const listed = new Set(jobs.map((job) => job.id));
 		const needed = [...Object.values(suite?.jobs ?? {}), ...(suite?.prepare ? [suite.prepare] : [])];
-		for (const id of needed) if (!listed.has(id)) jobs.push(this.jobs.get(id));
+		// one that is no longer kept is left out: the set says how it ended without it
+		for (const id of needed) if (!listed.has(id) && this.jobs.has(id)) jobs.push(this.jobs.get(id));
 		const group = project.parentId === undefined ? {} : { group: this.jobs.group(project.id) };
-		const history = this.jobs.history(project.id);
-		return { project, files: this.projects.files(project), jobs, suite, history, ...group };
+		// read once: the history asks which flows there are now
+		const files = this.projects.files(project);
+		const history = this.jobs.history(project.id, files);
+		return { project, files, jobs, suite, history, ...group };
 	}
 
 	/** Changes what qa-gard keeps about a project: its description, and its spending limit for a set of runs. */

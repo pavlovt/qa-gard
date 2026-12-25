@@ -46,6 +46,11 @@ export const envSchema = z.object({
 	 * when it is there. `off`: only the API.
 	 */
 	QA_GARD_DASHBOARD: z.string().optional(),
+	/**
+	 * How many days the history of a job is kept after it ended: its events and screenshots.
+	 * What it cost stays counted. Unset: everything is kept.
+	 */
+	QA_GARD_KEEP_DAYS: z.coerce.number().int().min(1).optional(),
 	/** How long the demo executor takes for one step, in milliseconds. */
 	QA_GARD_DEMO_DELAY: z.coerce.number().default(1500),
 	/** The Claude API key. The SDK reads it from the environment by itself: here it only decides the executor. */

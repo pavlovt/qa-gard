@@ -113,6 +113,10 @@ export class Database implements OnApplicationShutdown {
 		this.sql.exec(
 			'create unique index if not exists group_name on projects(parent_id, name) where parent_id is not null',
 		);
+		// one repository is one git project. Left out when a database of before has two: nothing is lost by it.
+		try {
+			this.sql.exec('create unique index if not exists projects_url on projects(url) where url is not null');
+		} catch {}
 		// what is read by project on every page of the dashboard
 		this.sql.exec(`
 			create index if not exists suites_project on suites(project_id, created_at);
