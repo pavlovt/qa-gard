@@ -1,3 +1,5 @@
+<img src="docs/images/banner.png" alt="qa-gard: agentic QA for web apps. Describe it, run it." width="100%">
+
 # qa-gard
 
 An agentic QA tool. You describe a user journey through your app as a *flow* (a goal, steps
