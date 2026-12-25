@@ -13,6 +13,8 @@ import { receiveMail, smtpLimits } from './smtp.js';
 const HOST = '127.0.0.1';
 /** More mail than this in one login, and the oldest is forgotten. */
 const MAX_MAILS = 20;
+/** More codes and links than this in one login, and the oldest are forgotten: an app that floods the inbox must not fill the memory. */
+const MAX_SECRETS = 2000;
 
 const same = (address: string) => address.trim().toLowerCase();
 
@@ -37,11 +39,16 @@ export class Mailbox {
 
 	receive(mail: Mail) {
 		const code = findCode(mail);
-		if (code) this.secrets.push(code);
-		for (const { url } of mail.links) this.secrets.push(...linkSecrets(url));
+		if (code) this.#keep([code]);
+		for (const { url } of mail.links) this.#keep(linkSecrets(url));
 		this.#mails.push({ mail, at: ++this.#count });
 		if (this.#mails.length > MAX_MAILS) this.#mails.shift();
 		for (const wake of [...this.#waiting]) wake();
+	}
+
+	#keep(secrets: string[]) {
+		for (const secret of secrets) if (!this.secrets.includes(secret)) this.secrets.push(secret);
+		if (this.secrets.length > MAX_SECRETS) this.secrets.splice(0, this.secrets.length - MAX_SECRETS);
 	}
 
 	/** The code of the newest mail that has one, waiting for a mail when none is there. */
@@ -74,7 +81,7 @@ export class Mailbox {
 					value,
 					use: () => {
 						this.#used.add(value);
-						if (kind === 'link') this.secrets.push(...linkSecrets(value, true));
+						if (kind === 'link') this.#keep(linkSecrets(value, true));
 						this.#last[kind] = Math.max(this.#last[kind], at);
 					},
 				};
@@ -153,6 +160,11 @@ export class InboxPool {
 		} catch (error) {
 			await close();
 			throw error;
+		}
+		// stopped at the very moment its turn came: the listener below would never be called
+		if (signal?.aborted) {
+			await close();
+			throw signal.reason;
 		}
 		entry.boxes.set(key, box);
 		// a login that is stopped must not keep the address from the next one

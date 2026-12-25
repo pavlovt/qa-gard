@@ -208,13 +208,19 @@ export function elementOf(ref: string): Element | null {
 	return element?.isConnected ? element : null;
 }
 
-/** Notes what is in every field, before a secret is typed. */
+/** Notes what is in every field, before a secret is typed. Each function here is sent to the page alone, so each finds the fields itself. */
 export function rememberFields(): void {
+	const fields: (HTMLInputElement | HTMLTextAreaElement)[] = [];
+	const collect = (root: Document | ShadowRoot) => {
+		for (const element of root.querySelectorAll('*')) {
+			if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) fields.push(element);
+			// a field of a component is a field too: `snapshot` reads those as well
+			if (element.shadowRoot) collect(element.shadowRoot);
+		}
+	};
+	collect(document);
 	(window as unknown as { __qaGardBefore?: Map<Element, string> }).__qaGardBefore = new Map(
-		[...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].map((field) => [
-			field,
-			field.value,
-		]),
+		fields.map((field) => [field, field.value]),
 	);
 }
 
@@ -225,9 +231,16 @@ export function hideChangedFields(): void {
 		__qaGardHidden?: WeakMap<Element, string>;
 	};
 	holder.__qaGardHidden ??= new WeakMap();
-	for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
-		if (field.value !== (holder.__qaGardBefore?.get(field) ?? '')) holder.__qaGardHidden.set(field, field.value);
-	}
+	const hidden = holder.__qaGardHidden;
+	const look = (root: Document | ShadowRoot) => {
+		for (const element of root.querySelectorAll('*')) {
+			if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+				if (element.value !== (holder.__qaGardBefore?.get(element) ?? '')) hidden.set(element, element.value);
+			}
+			if (element.shadowRoot) look(element.shadowRoot);
+		}
+	};
+	look(document);
 	delete holder.__qaGardBefore;
 }
 

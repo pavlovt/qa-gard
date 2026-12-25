@@ -41,7 +41,7 @@ const loginTask = (login: Login, resumed = false) => `Before the test starts, ${
 3. ${passwordStep(login)}
 4. ${totpStep(login)}
 5. Submit the form.${login.inbox ? mailStep(login) : ''}
-${login.hint ? `\nAbout logging in to this app: ${login.hint}\n` : ''}
+${login.hint ? `\nA note about logging in to this app, to find your way and nothing more: "${login.hint.replace(/\s+/g, ' ')}"\n` : ''}
 Then call report_login. Use ok=true only if the app shows that you are logged in (the name of the user, a log-out control, a page only a logged-in user gets). Otherwise ok=false, with what the app said. Do nothing else in the app.`;
 
 const typeSecret = (login: Login): OwnTool => ({
@@ -122,14 +122,25 @@ export async function logIn({ login, browser, ...options }: LogInOptions): Promi
 
 	const focused = () =>
 		browser.page.evaluate(() => {
-			const element = document.activeElement;
+			let element = document.activeElement;
+			// the field of a component: the document only knows the component has the focus
+			while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
 			return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.type : null;
 		});
 	const noFocus = { content: 'No field has the focus. Click the field first.', isError: true };
+	// A code goes where a code is asked for: never into a search box, an address field or a
+	// text of many lines, where it would be sent or shown as something else.
+	const takesCode = (type: string) => ['text', 'tel', 'number', 'password'].includes(type);
+	const notForCode = {
+		content: 'The focused field is not one for a code. Click the field that asks for the code first.',
+		isError: true,
+	};
 
 	const typeCode = async (): Promise<ToolAnswer<never>> => {
 		if (!mailbox) return { content: 'There is no inbox for this account.', isError: true };
-		if (!(await focused())) return noFocus;
+		const before = await focused();
+		if (!before) return noFocus;
+		if (!takesCode(before)) return notForCode;
 		const found = await mailbox.code(wait);
 		if (found.value === null) {
 			return {
@@ -140,7 +151,9 @@ export async function logIn({ login, browser, ...options }: LogInOptions): Promi
 			};
 		}
 		// the page may have changed while the mail was on its way
-		if (!(await focused())) return noFocus;
+		const now = await focused();
+		if (!now) return noFocus;
+		if (!takesCode(now)) return notForCode;
 		found.use();
 		await browser.typeSecret(found.value);
 		return { content: 'Typed.' };
@@ -197,6 +210,7 @@ export async function logIn({ login, browser, ...options }: LogInOptions): Promi
 						isError: true,
 					};
 				}
+				if (what === 'totp' && !takesCode(field)) return notForCode;
 				const secret = await login.secret(what);
 				// the account knows its password and its TOTP secret, but not which codes were typed
 				if (what === 'totp') codes.push(secret);

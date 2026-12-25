@@ -301,7 +301,8 @@ test('a setup command runs to its end, with the environment of an app', async ()
 	process.env.PORT = '1';
 	try {
 		const output = await runCommand({ command: 'node setup.mjs', cwd, env: { APP_KEY: 'given' }, drop: ['PORT'] });
-		expect(output).toBe('given  ');
+		// the value of the app's variable is not kept in what the command wrote
+		expect(output).toBe('***  ');
 	} finally {
 		delete process.env.QA_GARD_TEST_SECRET;
 		delete process.env.PORT;

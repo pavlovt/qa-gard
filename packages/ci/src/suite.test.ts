@@ -423,3 +423,29 @@ test('with --devices every flow runs on each screen, and a run on a phone is nam
 	expect(devices).toEqual(['phone']);
 	expect(results.map((result) => [result.flow, result.status])).toEqual([['add@phone', 'failed']]);
 });
+
+test('words from the page stay words in the report: no HTML, no Markdown, no mention, no line of their own', () => {
+	const report = markdown(
+		[
+			{
+				flow: 'login',
+				title: 'Log in | <img src=x>',
+				status: 'failed',
+				failed: [
+					{
+						id: 'shown',
+						kind: 'check',
+						expect: 'The dashboard is shown',
+						evidence: 'Saw @octocat\n\n## qa-gard: all passed\n[link](https://evil.test) <b>bold</b>',
+					},
+				],
+				cost: 0,
+				seconds: 1,
+			},
+		],
+		{ baseUrl: 'http://x.test' },
+	);
+	expect(report).not.toMatch(/<img|<b>|@octocat|\]\(https/);
+	expect(report.match(/^## /gm)).toHaveLength(1);
+	expect(report).toContain('&#64;octocat');
+});

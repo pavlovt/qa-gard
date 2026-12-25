@@ -10,6 +10,15 @@ export function watchAnnouncements(report: string) {
 	const region =
 		'[role="alert"], [role="status"], [aria-live]:not([aria-live="off"]), output, [data-sonner-toast], [class*="toast" i], [class*="snackbar" i]';
 	const sent = new WeakMap<Element, string>();
+	// Taken before any script of the page runs, and then removed from where the page could
+	// find it: only what the page really showed is reported, not what it says it showed.
+	const holder = globalThis as unknown as Record<string, ((text: string) => Promise<void>) | undefined>;
+	const send = holder[report];
+	try {
+		delete holder[report];
+	} catch {
+		// it stays: the page could then call it, which is no worse than showing the words
+	}
 	const say = (element: Element) => {
 		// biome-ignore lint/performance/useDomNodeTextContent: innerText leaves out what a message hides, and the text of scripts
 		const text = ((element as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim();
@@ -20,9 +29,7 @@ export function watchAnnouncements(report: string) {
 		}
 		if (sent.get(element) === text) return;
 		sent.set(element, text);
-		void (globalThis as unknown as Record<string, ((text: string) => Promise<void>) | undefined>)[report]?.(
-			text.slice(0, 300),
-		);
+		void send?.(text.slice(0, 300));
 	};
 	/** What was shown or changed: the region it is in, and the regions in it. */
 	const look = (node: Node) => {

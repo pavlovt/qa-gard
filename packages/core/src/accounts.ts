@@ -102,6 +102,10 @@ export type Login = {
 
 /** Takes secrets out of a text, in every spelling an app is likely to show them in. */
 export function takeOut(text: string, secrets: readonly string[]): string {
+	// `%2F` is as good as `%2f`
+	const lower = (encoded: string) => encoded.replace(/%[0-9A-F]{2}/g, (code) => code.toLowerCase());
+	const html = (plain: string) =>
+		plain.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 	const spellings = secrets.flatMap((secret) => [
 		secret,
 		// in an address: as a script writes it, and as a form does. Half of a character cannot be
@@ -110,8 +114,11 @@ export function takeOut(text: string, secrets: readonly string[]): string {
 		new URLSearchParams({ p: secret }).toString().slice(2),
 		// between quotes, as the page is read to the model
 		JSON.stringify(secret).slice(1, -1),
+		// in the source of a page
+		html(secret),
 	]);
-	return [...new Set(spellings)]
+	const encoded = spellings.map(lower);
+	return [...new Set([...spellings, ...encoded])]
 		.filter(Boolean)
 		.sort((a, b) => b.length - a.length)
 		.reduce((rest, spelling) => rest.split(spelling).join('•••'), text);

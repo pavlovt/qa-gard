@@ -11,6 +11,10 @@ export const smtpLimits = {
 	mistakes: 10,
 	/** Milliseconds of silence. */
 	idle: 60_000,
+	/** Milliseconds one connection may last, however busy: a client that sends a byte a minute is not at work. */
+	lifetime: 10 * 60_000,
+	/** Milliseconds a client has to close its side after it was told goodbye. */
+	grace: 2000,
 	connections: 50,
 };
 
@@ -38,6 +42,9 @@ export function receiveMail<Box>(socket: Socket, inbox: SmtpInbox<Box>) {
 	/** Set while a login waits for the client's next line. */
 	let login: ((line: string) => void) | null = null;
 
+	const lifetime = setTimeout(() => hangUp('421 4.4.2 Too long'), smtpLimits.lifetime);
+	lifetime.unref();
+
 	const say = (line: string) => {
 		if (!ended) socket.write(`${line}\r\n`);
 	};
@@ -46,7 +53,10 @@ export function receiveMail<Box>(socket: Socket, inbox: SmtpInbox<Box>) {
 		ended = true;
 		rest = Buffer.alloc(0);
 		text = null;
+		clearTimeout(lifetime);
 		socket.end();
+		// a client that never closes its side would hold one of the few connections for good
+		setTimeout(() => socket.destroy(), smtpLimits.grace).unref();
 	};
 	const refuse = (line: string) => {
 		if (++mistakes >= smtpLimits.mistakes) hangUp('421 Too many errors');
@@ -143,8 +153,11 @@ export function receiveMail<Box>(socket: Socket, inbox: SmtpInbox<Box>) {
 		rest = rest.subarray(mine.length);
 		text.size += mine.length;
 		// nobody waits for it, or it is too big: it is read to its end and not kept
-		if (mail.boxes.size && text.size <= smtpLimits.message) text.parts.push(mine);
-		else text.parts = [];
+		if (mail.boxes.size && text.size <= smtpLimits.message) {
+			text.parts.push(mine);
+			// a text that comes a byte at a time is not kept as a million buffers
+			if (text.parts.length > 256) text.parts = [Buffer.concat(text.parts)];
+		} else text.parts = [];
 		if (end < 0) {
 			text.tail = seen.subarray(-4);
 			if (text.size > 4 * smtpLimits.message) hangUp('552 5.3.4 Too big');
@@ -171,6 +184,7 @@ export function receiveMail<Box>(socket: Socket, inbox: SmtpInbox<Box>) {
 
 	socket.setTimeout(smtpLimits.idle, () => hangUp('421 4.4.2 Too quiet'));
 	socket.on('error', () => socket.destroy());
+	socket.on('close', () => clearTimeout(lifetime));
 	socket.on('data', (chunk: Buffer) => {
 		if (ended) return;
 		rest = rest.length ? Buffer.concat([rest, chunk]) : chunk;

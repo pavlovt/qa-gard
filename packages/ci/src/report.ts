@@ -65,7 +65,22 @@ const word = (result: SuiteResult) =>
 				: result.status;
 
 const mark = (result: SuiteResult) => (good(result) ? '✅' : bad(result) ? '❌' : '⚠️');
-const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+/**
+ * Words that came from the tested page, a model or a command, as text and nothing else: no
+ * HTML, no Markdown, no mention of a person, no line of their own. A report is read on
+ * GitHub, where any of those would let a page write into the report itself.
+ */
+export function inert(text: string, most = 600) {
+	const line = text.replace(/\s+/g, ' ').trim();
+	const cut = line.length > most ? `${line.slice(0, most)}…` : line;
+	return (
+		cut
+			.replace(/[\\`*_[\]<>|#~&@]/g, (character) => `&#${character.charCodeAt(0)};`)
+			// an address is not made into a link
+			.replace(/:\/\//g, '&#58;//')
+	);
+}
+const cell = inert;
 const money = (cost: number | null) => (cost === null ? '?' : `$${cost.toFixed(2)}`);
 
 /** The report as Markdown, short enough for a comment on a pull request. */
@@ -100,14 +115,14 @@ export function markdown(results: SuiteResult[], options: { baseUrl: string }): 
 	for (const result of details) {
 		lines.push(
 			'',
-			`**${result.title}**${result.variant ? ` (\`${result.flow}\` / \`${result.variant}\`)` : ` (\`${result.flow}\`)`}`,
+			`**${inert(result.title)}**${result.variant ? ` (\`${result.flow}\` / \`${result.variant}\`)` : ` (\`${result.flow}\`)`}`,
 			'',
 		);
-		if (result.reason) lines.push(`- No verdict: ${result.reason}`);
-		if (result.stopped) lines.push(`- Stopped at the step \`${result.stopped.step}\`: ${result.stopped.note}`);
+		if (result.reason) lines.push(`- No verdict: ${inert(result.reason)}`);
+		if (result.stopped) lines.push(`- Stopped at the step \`${result.stopped.step}\`: ${inert(result.stopped.note)}`);
 		for (const check of result.failed) {
 			const label = check.kind === 'never' ? 'Never: ' : check.kind === 'oracle' ? 'Always: ' : '';
-			lines.push(`- ${label}${check.expect}`, `  - ${check.evidence}`);
+			lines.push(`- ${label}${inert(check.expect)}`, `  - ${inert(check.evidence)}`);
 		}
 	}
 	return `${lines.join('\n')}\n`;

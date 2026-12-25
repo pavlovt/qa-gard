@@ -45,11 +45,12 @@ export const resetOf = (config: ProjectConfig, cwd: string): Reset | null =>
 
 /** The environment of the app: the tested repository's code must not see qa-gard's secrets. */
 export function appEnv(env: NodeJS.ProcessEnv, drop: readonly string[] = []): NodeJS.ProcessEnv {
+	const dropped = new Set(drop.map((name) => name.toUpperCase()));
 	return Object.fromEntries(
 		Object.entries(env).filter(([name]) => {
 			// names are not case sensitive on Windows
 			const upper = name.toUpperCase();
-			return !upper.startsWith('ANTHROPIC_') && !upper.startsWith('QA_GARD_') && !drop.includes(upper);
+			return !upper.startsWith('ANTHROPIC_') && !upper.startsWith('QA_GARD_') && !dropped.has(upper);
 		}),
 	);
 }
@@ -423,7 +424,8 @@ export async function runCommand({ command, cwd, env, drop, timeoutMs = 600_000,
 			output: lastLines(run.failed() ? String(run.failed()) : run.output(), env),
 		});
 	}
-	return lastLines(run.output());
+	// what the command wrote is shown and kept: without the values of the app's variables here too
+	return lastLines(run.output(), env);
 }
 
 /**

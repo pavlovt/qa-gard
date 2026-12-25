@@ -65,3 +65,9 @@ test('the source of a fact from the running app says who saw it', () => {
 	expect(seenBy(fact('browser:/notes as staff'))).toBe('staff');
 	expect(seenBy(fact('file:src/notes.ts'))).toBeNull();
 });
+
+test('a secret is taken out in lower-case escapes and as the source of a page writes it', () => {
+	const secret = 'p/ss&"w<rd';
+	expect(takeOut(`a=${encodeURIComponent(secret).toLowerCase()}`, [secret])).toBe('a=•••');
+	expect(takeOut('value="p/ss&amp;&quot;w&lt;rd"', [secret])).toBe('value="•••"');
+});
