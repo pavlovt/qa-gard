@@ -1,0 +1,56 @@
+name: Site
+
+# Builds the documentation site (apps/site) and deploys it to GitHub Pages at
+# https://pavlovt.github.io/qa-gard/. In the repo settings, Pages → Source is GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/site/**
+      - docs/guide/**
+      - CHANGELOG.md
+      - packages/core/**
+      - pnpm-lock.yaml
+      - .github/workflows/site.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @qa-gard/site build
+        env:
+          BASE_PATH: /qa-gard
+          VITE_SITE_ORIGIN: https://pavlovt.github.io
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/site/build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
