@@ -332,3 +332,33 @@ test('a set that is still bringing the checkout up to date says so', async () =>
 	const result = await client.callTool({ name: 'wait_for_suite', arguments: { project: shop, suite: set, wait: 0 } });
 	expect(JSON.parse(textOf(result))).toMatchObject({ preparing: prepare, finished: false, runs: [] });
 });
+
+test('a call the server never answers ends, and a name is not read as a folder', async () => {
+	const hung = createClient({
+		url: 'http://qa-gard.test',
+		timeout: 20,
+		fetch: (_input, init) =>
+			new Promise((_resolve, reject) => {
+				init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+			}),
+	});
+	await expect(hung.status()).rejects.toMatchObject({ code: 'unreachable' });
+
+	// a project whose folder is where this process runs is not what the name of another means
+	const asked: string[] = [];
+	const client = createClient({
+		url: 'http://qa-gard.test',
+		fetch: async (input) => {
+			asked.push(new URL(input).pathname);
+			if (input.endsWith('/api/projects')) {
+				return Response.json([{ id: 'here', name: 'other', path: process.cwd() }]);
+			}
+			if (input.endsWith('/api/groups')) return Response.json([]);
+			return Response.json({ total: 1.5, today: 0, days: [] });
+		},
+	});
+	const spend = tools.find((tool) => tool.name === 'get_spend');
+	await expect(spend?.run({ project: '.' }, { client })).rejects.toMatchObject({ code: 'project_not_found' });
+	expect(await spend?.run({ project: 'other' }, { client })).toEqual({ total: 1.5, today: 0, days: [] });
+	expect(asked.at(-1)).toBe('/api/projects/here/spend');
+});

@@ -38,6 +38,8 @@ export type ClientOptions = {
 	token?: string;
 	/** A test gives the app's own `fetch`. */
 	fetch?: Fetch;
+	/** How long a call may take, in ms. Every call of the API answers at once: a job is asked about, not waited for. */
+	timeout?: number;
 };
 
 /** A refusal of the server, or no answer from it, in words a model can act on. */
@@ -74,7 +76,7 @@ export type BreakTable = {
 export type Session = { required: boolean; setupRequired: boolean; user: { email: string; role: string } | null };
 
 /** The calls to a running qa-gard server that the tools are made of. */
-export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptions) {
+export function createClient({ url, token, fetch: fetcher = fetch, timeout = 60_000 }: ClientOptions) {
 	const base = `${url.replace(/\/+$/, '')}/api`;
 
 	async function send(path: string, init: RequestInit = {}): Promise<Response> {
@@ -82,6 +84,10 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 		try {
 			response = await fetcher(`${base}${path}`, {
 				...init,
+				// a server that took the connection and says nothing must not hold a tool for ever
+				signal: init.signal
+					? AbortSignal.any([init.signal, AbortSignal.timeout(timeout)])
+					: AbortSignal.timeout(timeout),
 				headers: { ...init.headers, ...(token ? { authorization: `Bearer ${token}` } : {}) },
 			});
 		} catch (error) {
@@ -157,6 +163,10 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 			resumeSuite: (id: string, suite: string) => call<void>(at`/projects/${id}/suites/${suite}/resume`, post()),
 			stopSuite: (id: string, suite: string) => call<void>(at`/projects/${id}/suites/${suite}/stop`, post()),
 			accounts: (id: string) => call<AccountInfo[]>(at`/projects/${id}/accounts`),
+			spend: (id: string) =>
+				call<{ total: number | null; today: number | null; days: { day: string; cost: number | null }[] }>(
+					at`/projects/${id}/spend`,
+				),
 			breaks: (id: string, flow: string) => call<BreakTable>(at`/projects/${id}/flows/${flow}/breaks`),
 			writeBreaks: (id: string, flow: string) => call<Job>(at`/projects/${id}/flows/${flow}/breaks`, post()),
 			huntApp: (id: string, turns: number, role?: string) =>
@@ -172,14 +182,26 @@ export function createClient({ url, token, fetch: fetcher = fetch }: ClientOptio
 				call<Job>(at`/projects/${id}/flows/${flow}/breaks/${variant}/runs${on(device)}`, post()),
 		},
 		/** The flow groups of all git projects. */
-		groups: { list: () => call<Group[]>('/groups') },
+		groups: {
+			list: () => call<Group[]>('/groups'),
+			/** Brings the group's checkout to the tip of its branch. A job. */
+			update: (id: string) => call<Job>(at`/groups/${id}/update`, post()),
+		},
 		jobs: {
 			get: (id: string) => call<JobDetails>(at`/jobs/${id}`),
 			reword: (id: string, step: string, text: string) => call<void>(at`/jobs/${id}/steps/${step}`, post({ do: text })),
 			stop: (id: string) => call<void>(at`/jobs/${id}/stop`, post()),
-			/** A screenshot a job kept, as base64. */
-			screenshot: async (id: string, file: string) =>
-				Buffer.from(await (await send(at`/jobs/${id}/artifacts/${file}`)).arrayBuffer()).toString('base64'),
+			pause: (id: string) => call<void>(at`/jobs/${id}/pause`, post()),
+			resume: (id: string) => call<void>(at`/jobs/${id}/resume`, post()),
+			/** A screenshot a job kept, as base64, with the kind of picture the server says it is. */
+			screenshot: async (id: string, file: string) => {
+				const response = await send(at`/jobs/${id}/artifacts/${file}`);
+				const said = response.headers.get('content-type')?.split(';')[0]?.trim();
+				return {
+					image: Buffer.from(await response.arrayBuffer()).toString('base64'),
+					mimeType: said?.startsWith('image/') ? said : 'image/jpeg',
+				};
+			},
 		},
 	};
 }

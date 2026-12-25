@@ -17,4 +17,8 @@ if (token && /\s/.test(token)) {
 
 const server = createServer(createClient({ url, ...(token ? { token } : {}) }));
 await server.connect(new StdioServerTransport());
+// the client that started this is gone, or asks it to end: nothing is left to answer
+const end = () => void server.close().finally(() => process.exit(0));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, end);
+process.stdin.once('end', end).once('close', end);
 console.error(`qa-gard MCP server: talking to ${url}${token ? ' with a token' : ''}`);

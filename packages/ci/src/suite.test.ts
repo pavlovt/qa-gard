@@ -459,7 +459,13 @@ test('a suite that is stopped says what it did not run, and never ends with 0', 
 		// stopped once the first run is over
 		executor: (item, usage) => {
 			const executor = inner(item, usage);
-			return { ...executor, close: async () => (await executor.close(), stop.abort()) };
+			return {
+				...executor,
+				close: async () => {
+					await executor.close();
+					stop.abort();
+				},
+			};
 		},
 		account: () => null,
 		signal: stop.signal,

@@ -251,7 +251,7 @@ export function hideChangedFields(): void {
 /** The visible text of the page: the main content when there is one, else the whole body. */
 export function pageText(): string {
 	const root = document.querySelector('main, [role=main], article') ?? document.body;
-	// biome-ignore lint/performance/useDomNodeTextContent: innerText leaves out what the page hides
 	// a page that is still empty has no body
+	// biome-ignore lint/performance/useDomNodeTextContent: innerText leaves out what the page hides
 	return ((root as HTMLElement | null)?.innerText ?? '').replace(/\n{3,}/g, '\n\n').trim();
 }

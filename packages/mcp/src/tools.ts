@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { Device, Flow, type Group, guesses, isFinal, type Job, type SuiteRun } from '@qa-gard/core';
 import { z } from 'zod';
 import { ApiError, type Client } from './client.js';
@@ -24,6 +24,10 @@ export type Tool<Shape extends z.ZodRawShape = z.ZodRawShape> = {
 	input: Shape;
 	/** It changes nothing: a client may call it without asking. */
 	readOnly?: true;
+	/** It removes something, or attacks the app's data: a client should ask first. */
+	destructive?: true;
+	/** Calling it again with the same input changes nothing more. */
+	idempotent?: true;
 	run: (args: z.infer<z.ZodObject<Shape>>, context: ToolContext) => Promise<unknown>;
 };
 
@@ -67,7 +71,8 @@ const samePath = (a: string, b: string) =>
 async function projectId(client: Client, ref: string): Promise<string> {
 	if (z.uuid().safeParse(ref).success) return ref;
 	const projects = await client.projects.list();
-	const byPath = projects.filter((candidate) => samePath(candidate.path, ref));
+	// a name is not a folder: read as one it would be looked for under wherever this process was started
+	const byPath = isAbsolute(ref) ? projects.filter((candidate) => samePath(candidate.path, ref)) : [];
 	let found = (byPath.length ? byPath : projects.filter((candidate) => candidate.name === ref)).map((candidate) => ({
 		id: candidate.id,
 		where: candidate.url ?? candidate.path,
@@ -89,9 +94,26 @@ async function projectId(client: Client, ref: string): Promise<string> {
 	);
 }
 
+/** A wait that ends early when the caller gave up on the call. */
+const pauseOf =
+	({ sleep, signal }: ToolContext) =>
+	(ms: number) =>
+		sleep
+			? sleep(ms)
+			: new Promise<void>((done) => {
+					const end = () => {
+						clearTimeout(timer);
+						signal?.removeEventListener('abort', end);
+						done();
+					};
+					const timer = setTimeout(end, ms);
+					signal?.addEventListener('abort', end, { once: true });
+				});
+
 /** Where a job stands after waiting up to `seconds` for it: ended, waiting on a step, or still going. */
-async function follow({ client, sleep, signal }: ToolContext, id: string, seconds: number): Promise<JobReport> {
-	const pause = sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+async function follow(context: ToolContext, id: string, seconds: number): Promise<JobReport> {
+	const { client, signal } = context;
+	const pause = pauseOf(context);
 	const until = Date.now() + seconds * 1000;
 	for (;;) {
 		const { job, events } = await client.jobs.get(id);
@@ -102,22 +124,22 @@ async function follow({ client, sleep, signal }: ToolContext, id: string, second
 }
 
 /** Where a run of the suite stands after waiting up to `seconds` for it to end, or to be paused. */
-async function followSuite(
-	{ client, sleep, signal }: ToolContext,
-	project: string,
-	id: string,
-	seconds: number,
-): Promise<SuiteReport> {
-	const pause = sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+async function followSuite(context: ToolContext, project: string, id: string, seconds: number): Promise<SuiteReport> {
+	const { client, signal } = context;
+	const pause = pauseOf(context);
 	const until = Date.now() + seconds * 1000;
 	for (;;) {
 		const suite = await client.projects.suite(project, id);
 		if (suite.finished || suite.paused || Date.now() >= until || signal?.aborted) {
-			const reports = new Map<string, JobReport>();
-			for (const [flow, job] of Object.entries(suite.jobs)) {
-				const { job: found, events } = await client.jobs.get(job);
-				reports.set(flow, jobReport(found, events));
-			}
+			// asked for together: a set of fifty runs is not fifty waits one after the other
+			const reports = new Map<string, JobReport>(
+				await Promise.all(
+					Object.entries(suite.jobs).map(async ([flow, job]) => {
+						const { job: found, events } = await client.jobs.get(job);
+						return [flow, jobReport(found, events)] as const;
+					}),
+				),
+			);
 			// a group's set starts by bringing its checkout up to date, before any run of it
 			const before = !suite.finished && !reports.size ? suite.prepare : undefined;
 			const preparing = before && !isFinal((await client.jobs.get(before)).job.status) ? before : undefined;
@@ -400,6 +422,7 @@ export const tools: Tool[] = [
 		description:
 			'Removes a draft, and remembers it so that it is not proposed again. Give the reason when there is one.',
 		input: { project, flow: flowId, reason: z.string().trim().max(1000).optional() },
+		destructive: true,
 		run: async ({ project: ref, flow, reason }, { client }) => {
 			await client.projects.reject(await projectId(client, ref), flow, reason);
 			return { rejected: flow };
@@ -481,6 +504,7 @@ export const tools: Tool[] = [
 		description:
 			'Pauses a run of the suite, or of the break attempts on a flow: the run that is going pauses after its current step, and no next one starts. It keeps the app until resume_suite or stop_suite.',
 		input: { project, suite: z.uuid().describe('The `suite` of the answer of run_suite or run_breaks') },
+		idempotent: true,
 		run: async ({ project: ref, suite }, context) => {
 			const id = await projectId(context.client, ref);
 			await context.client.projects.pauseSuite(id, suite);
@@ -504,6 +528,7 @@ export const tools: Tool[] = [
 		description:
 			'Stops a run of the suite, or of the break attempts on a flow: the run that is going ends as `stopped`, with no verdict, and no next one starts.',
 		input: { project, suite: z.uuid().describe('The `suite` of the answer of run_suite or run_breaks') },
+		idempotent: true,
 		run: async ({ project: ref, suite }, context) => {
 			const id = await projectId(context.client, ref);
 			await context.client.projects.stopSuite(id, suite);
@@ -533,10 +558,54 @@ export const tools: Tool[] = [
 		title: 'Stop a job',
 		description: 'Stops a job that is running or waiting. It ends as `stopped`, with no verdict.',
 		input: { job: jobId },
+		idempotent: true,
 		run: async ({ job }, context) => {
 			await context.client.jobs.stop(job);
 			return follow(context, job, 10);
 		},
+	}),
+	tool({
+		name: 'pause_job',
+		title: 'Pause a job',
+		description:
+			'Pauses a run after its current step. It keeps its browser and the app until resume_job or stop_job. For a run of the suite use pause_suite: pausing one of its runs holds the whole set.',
+		input: { job: jobId },
+		idempotent: true,
+		run: async ({ job }, context) => {
+			await context.client.jobs.pause(job);
+			return follow(context, job, 0);
+		},
+	}),
+	tool({
+		name: 'resume_job',
+		title: 'Resume a job',
+		description: 'Lets a paused job go on, and waits for it like wait_for_job.',
+		input: { job: jobId, wait },
+		run: async ({ job, wait: seconds }, context) => {
+			await context.client.jobs.resume(job);
+			return follow(context, job, seconds);
+		},
+	}),
+	tool({
+		name: 'update_group',
+		title: 'Update a flow group',
+		description:
+			'Brings the checkout of a flow group to the tip of its branch and runs its setup command, as a job. A run of the group does this by itself when the branch moved; call it to see what the update says, or after the setup command changed.',
+		input: {
+			group: project.describe('The flow group: its id, `project/group`, or its name when no other has it'),
+			wait,
+		},
+		run: async ({ group, wait: seconds }, context) =>
+			started(context, await context.client.groups.update(await projectId(context.client, group)), seconds),
+	}),
+	tool({
+		name: 'get_spend',
+		title: 'See what a project has cost',
+		description:
+			"What the project's calls to a model cost, in US dollars: in all, today, and by day. A git project counts its flow groups in. `null` where a model was used whose price qa-gard does not know.",
+		input: { project },
+		readOnly: true,
+		run: async ({ project: ref }, { client }) => client.projects.spend(await projectId(client, ref)),
 	}),
 	tool({
 		name: 'get_screenshot',
@@ -551,8 +620,7 @@ export const tools: Tool[] = [
 		},
 		readOnly: true,
 		run: async ({ job, file }, { client }): Promise<Image> => ({
-			image: await client.jobs.screenshot(job, file),
-			mimeType: 'image/jpeg',
+			...(await client.jobs.screenshot(job, file)),
 		}),
 	}),
 	tool({
@@ -590,6 +658,7 @@ export const tools: Tool[] = [
 		description:
 			'Runs one break attempt on a flow. Only against a test environment (`environment: test` in the config). The `outcome` is `held` (the app held up), `broke` (a check, a never rule or a generic check failed: a bug to fix) or `stuck` (the attempt could not be carried out, which says nothing about the app).',
 		input: { project, flow: flowId, variant: flowId.describe('The id of the variant, from get_breaks'), device, wait },
+		destructive: true,
 		run: async ({ project: ref, flow, variant, device: on, wait: seconds }, context) =>
 			started(
 				context,
@@ -603,6 +672,7 @@ export const tools: Tool[] = [
 		description:
 			'Runs all break attempts on a flow, one after the other, and reports each like run_suite, with the id of the attempt as `flow` and its `outcome`: `held`, `broke`, or `stuck` when it could not be carried out, which is no verdict on the app. When not all ended within `wait`, call wait_for_suite with the `suite` of the answer; get_breaks has the table. Refused while another set of runs works on the same app.',
 		input: { project, flow: flowId, device, wait },
+		destructive: true,
 		run: async ({ project: ref, flow, device: on, wait: seconds }, context) => {
 			const id = await projectId(context.client, ref);
 			const { started: count, set } = await context.client.projects.runBreaks(id, flow, on);
@@ -620,6 +690,7 @@ export const tools: Tool[] = [
 			turns: z.number().int().min(5).max(120).default(40).describe('The budget: how many actions the hunt may take'),
 			wait,
 		},
+		destructive: true,
 		run: async ({ project: ref, flow, turns, wait: seconds }, context) =>
 			started(context, await context.client.projects.hunt(await projectId(context.client, ref), flow, turns), seconds),
 	}),
@@ -638,6 +709,7 @@ export const tools: Tool[] = [
 			turns: z.number().int().min(5).max(120).default(40).describe('The budget: how many actions the hunt may take'),
 			wait,
 		},
+		destructive: true,
 		run: async ({ project: ref, role, turns, wait: seconds }, context) =>
 			started(
 				context,

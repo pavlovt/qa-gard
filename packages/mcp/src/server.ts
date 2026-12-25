@@ -47,7 +47,12 @@ export function createServer(client: Client, options: Pick<ToolContext, 'sleep'>
 				title: tool.title,
 				description: tool.description,
 				inputSchema: tool.input,
-				annotations: { readOnlyHint: tool.readOnly === true, openWorldHint: false },
+				annotations: {
+					readOnlyHint: tool.readOnly === true,
+					destructiveHint: tool.destructive === true,
+					idempotentHint: tool.readOnly === true || tool.idempotent === true,
+					openWorldHint: false,
+				},
 			},
 			async (args: Record<string, unknown>, extra: { signal: AbortSignal }) => {
 				try {
