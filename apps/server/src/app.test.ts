@@ -1572,9 +1572,9 @@ test('a set stops the run that reaches its spending limit, and starts no next on
 	const exact = await ended((await start()).id);
 	expect(exact).toMatchObject({ spent: 1, ended: 'limit' });
 	expect(Object.keys(exact.jobs)).toEqual(['cart']);
-	// a single run is not capped
+	// a single run keeps the same limit
 	const single = await json(await api.request(`${url}/flows/login/runs`, post()));
-	await expect.poll(async () => (await job(single.id)).job.status).toBe('passed');
+	await expect.poll(async () => (await job(single.id)).job.status).toBe('stopped');
 	await api.close();
 });
 
@@ -2026,5 +2026,23 @@ test('an account sees where it is signed in and ends a session; who manages peop
 	expect(await json(await as(admin, 'GET', `/users/${bo.id}/sessions`))).toHaveLength(1);
 	expect((await as(admin, 'DELETE', `/users/${bo.id}/sessions`)).status).toBe(204);
 	expect((await as(bo.cookie, 'GET', '/projects')).status).toBe(401);
+	await api.close();
+});
+
+test('a job of its own stops at the spending limit of its project', async () => {
+	const acted: string[] = [];
+	const api = await app(costly(acted));
+	const { url, limit } = await setUp(api);
+	// without a limit a run goes to its end
+	const free = await ended_(api, (await json(await api.request(`${url}/flows/cart/runs`, post()))).id);
+	expect(free.job.status).toBe('passed');
+
+	await limit(0.5);
+	acted.length = 0;
+	const run = await ended_(api, (await json(await api.request(`${url}/flows/cart/runs`, post()))).id);
+	expect(run.job.status).toBe('stopped');
+	expect(run.events.at(-1)).toMatchObject({ reason: { code: 'limit_reached', params: { limit: '0.50' } } });
+	// the step that reached it was the last
+	expect(acted).toHaveLength(1);
 	await api.close();
 });

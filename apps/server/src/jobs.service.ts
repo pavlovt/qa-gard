@@ -1419,10 +1419,21 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	): Job {
 		const id = randomUUID();
 		const control = new RunControl();
+		// A job of its own keeps the project's limit by itself; one of a set is counted by the set.
+		const limit = watch || this.executors.kind === 'demo' ? null : this.projects.limit(projectId);
+		const used: Usage[] = [];
 		const emit = (event: JobEventData) => {
 			if (live.discarded) return;
 			this.record(id, ++live.seq, event);
 			watch?.(event, control);
+			if (limit !== null && event.type === 'usage' && !control.stopped) {
+				used.push(event);
+				const spent = totalCost(used);
+				if (spent === null) control.stop(message('limit_price_unknown', { model: event.model }));
+				else if (spent >= limit - 1e-9) {
+					control.stop(message('limit_reached', { limit: limit.toFixed(2), spent: spent.toFixed(2) }));
+				}
+			}
 			for (const wake of live.listeners) wake();
 		};
 		const live: Live = { projectId, kind, control, seq: 0, listeners: new Set(), done: Promise.resolve(), emit };

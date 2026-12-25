@@ -81,8 +81,8 @@
 	"suite_interrupted": "The server restarted during it.",
 	"suite_spent": "Spent: {spent}",
 	"suite_spent_of": "Spent: {spent} of {limit}",
-	"set_limit": "Spending limit for a set of runs, in US dollars",
-	"set_limit_hint": "A set such as Run all stops when it has spent this much. Empty means no limit. A change takes effect with the next set.",
+	"set_limit": "Spending limit for a set of runs or a job, in US dollars",
+	"set_limit_hint": "A set such as Run all stops when it has spent this much, and so does a job of its own: a scan, an exploration, a hunt, a single run. Empty means no limit. A change takes effect with the next set or job.",
 	"last_run_of_flow": "The last run of {flow}",
 	"steps_count": [
 		{
