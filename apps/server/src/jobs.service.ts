@@ -256,6 +256,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
+		this.apart(config, watch);
 		const flow = this.flow(project, files, flowId);
 
 		const login = this.accounts.login(project, config, flow.role);
@@ -287,6 +288,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
+		this.apart(config);
 		const flow = files.drafts.find((f) => f.id === draftId);
 		if (!flow) throw notFound('draft_not_found', `${project.name} has no draft '${draftId}'`, { flow: draftId });
 
@@ -401,6 +403,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
+		this.apart(config);
 		const flow = this.flow(project, files, flowId);
 		this.testEnvironment(config);
 		this.needModel();
@@ -446,6 +449,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
+		this.apart(config);
 		this.testEnvironment(config);
 		this.needModel();
 		const login = this.accounts.login(project, config, role);
@@ -484,6 +488,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
+		this.apart(config, watch);
 		const base = this.flow(project, files, flowId);
 		const variant = this.projects.breaks(project, flowId)?.variants.find((v) => v.id === variantId);
 		if (!variant) {
@@ -518,6 +523,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 */
 	startVariants(projectId: string, flowId: string, device: Device = 'desktop') {
 		const project = this.ready(projectId);
+		// a flow that is not there is another answer than one without attempts
+		this.flow(project, this.projects.files(project), flowId);
 		const variants = this.projects.breaks(project, flowId)?.variants ?? [];
 		if (!variants.length) return { started: 0, first: null, set: null };
 		const config = this.config(project, this.projects.files(project));
@@ -726,7 +733,15 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		if (later) run.prepare = this.prepare(project).id;
 		if (app) this.busy.add(app);
 		this.sets.set(run.id, set);
-		this.remember(run);
+		try {
+			this.remember(run);
+		} catch (error) {
+			// a set nobody can see or stop must not hold the app
+			if (app) this.busy.delete(app);
+			this.sets.delete(run.id);
+			for (const id of Object.values(run.jobs)) this.live.get(id)?.control.stop();
+			throw error;
+		}
 		set.done = (async () => {
 			try {
 				if (run.prepare) {
@@ -1200,6 +1215,8 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		this.needModel();
+		// before anything is paid for: its result could not be saved
+		this.projects.readable(project, files);
 		const model = files.config?.models.scan ?? Models.parse({}).scan;
 		return this.start('scan', projectId, {}, (_id, emit) => ({
 			executor: model,
@@ -1230,7 +1247,9 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
+		this.apart(config);
 		this.needModel();
+		this.projects.readable(project, files);
 		const { logins, missing } = this.accounts.logins(project, config);
 		const safe = isTestEnvironment(config);
 		const roles = loginRoles(config);
@@ -1274,6 +1293,16 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	}
 
 	/** A group's app is its own: the branch is what is tested, not whatever answers at the address. */
+	/**
+	 * A job of its own does not work on an app while a set of runs does: they share the app
+	 * and its data, and a reset in the middle of a set would take the ground from under it.
+	 */
+	private apart(config: ProjectConfig, watch?: Watch) {
+		if (!watch && this.busy.has(appKey(config.baseUrl))) {
+			throw conflict('suite_running', `A set of runs is working on ${config.baseUrl}`, { url: config.baseUrl });
+		}
+	}
+
 	private needsOf(config: ProjectConfig, project: Project): Needs {
 		const inbox = config.login?.inbox?.port ?? null;
 		const app = appStart(config, project.path);

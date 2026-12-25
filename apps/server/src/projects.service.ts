@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	unlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ExploreResult } from '@qa-gard/browser';
 import {
@@ -62,7 +72,15 @@ const read = (project: Project, file: string): unknown => {
 function write(project: Project, file: string, content: string) {
 	const path = join(project.home, file);
 	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, content);
+	// whole or not at all: a server that ends in the middle leaves the file as it was
+	const partial = `${path}.${process.pid}.tmp`;
+	try {
+		writeFileSync(partial, content);
+		renameSync(partial, path);
+	} catch (error) {
+		rmSync(partial, { force: true });
+		throw error;
+	}
 }
 
 /** The flows in a folder, each with the name of its file. */
@@ -172,7 +190,9 @@ export class ProjectService {
 		if (!existsSync(full) || !statSync(full).isDirectory()) {
 			throw badRequest('not_a_folder', `${full} is not a folder on this machine`, { path: full });
 		}
-		if (this.sql.prepare('select 1 from projects where path = ?').get(full)) {
+		// on Windows `D:\\Work\\App` and `d:\\work\\app` are one folder
+		const same = process.platform === 'win32' ? 'path = ? collate nocase' : 'path = ?';
+		if (this.sql.prepare(`select 1 from projects where ${same}`).get(full)) {
 			throw conflict('project_exists', `${full} is already a project`, { path: full });
 		}
 		const project: Project = {
@@ -265,15 +285,57 @@ export class ProjectService {
 		}
 		try {
 			// `since` is read from a file of the project: it must not pass for an option
-			const args = ['diff', '--name-status', '--end-of-options', since, '--', '.', `:(exclude)${layout.dir}`];
+			const args = [
+				'diff',
+				'--name-status',
+				'--no-ext-diff',
+				'--no-textconv',
+				'--end-of-options',
+				since,
+				'--',
+				'.',
+				`:(exclude)${layout.dir}`,
+			];
 			return this.git.read(project.path, args, project.parentId !== undefined).trim();
 		} catch (error) {
 			throw badRequest('not_a_git_repository', message(error), { project: project.name });
 		}
 	}
 
+	/**
+	 * Refuses when the app model or the questions cannot be read. They are then taken for
+	 * empty, and whatever is saved next would be written over what a person may only have to mend.
+	 */
+	readable(project: Project, files: ProjectFiles) {
+		if (files.modelError) {
+			throw conflict(
+				'app_model_invalid',
+				`${project.name}: ${layout.model} or ${layout.questions} cannot be read: ${files.modelError}`,
+				{
+					detail: files.modelError,
+				},
+			);
+		}
+	}
+
+	/** Flows under ids that no flow and no draft has: one that is taken gets a number. `renamed`: the old id of each that changed. */
+	private freeIds<T extends Flow>(project: Project, flows: readonly T[]) {
+		const files = this.files(project);
+		const taken = new Set([...files.flows, ...files.drafts].map((flow) => flow.id));
+		const renamed = new Map<string, string>();
+		const free = flows.map((flow) => {
+			let id = flow.id;
+			for (let n = 2; taken.has(id); n++) id = `${flow.id}-${n}`;
+			taken.add(id);
+			if (id !== flow.id) renamed.set(flow.id, id);
+			return { ...flow, id };
+		});
+		return { flows: free, renamed };
+	}
+
 	/** Writes the app model and the questions into the repository's `.qa-gard` folder. */
 	private saveModel(project: Project, state: { facts: Fact[]; questions: Question[]; commit?: string | null }) {
+		this.readable(project, this.files(project));
 		const commit = state.commit === undefined ? this.files(project).commit : state.commit;
 		write(project, layout.model, writeAppModel({ ...(commit ? { commit } : {}), facts: state.facts }));
 		write(project, layout.questions, writeQuestions({ questions: state.questions }));
@@ -312,7 +374,8 @@ export class ProjectService {
 			facts: [...old.facts.filter((fact) => !replaced.has(fact.id)), ...seen],
 			questions: old.questions,
 		});
-		for (const flow of found.flows) this.writeDraft(project, flow);
+		// all of them, or none: an id that was taken while the walk went on gets another
+		for (const flow of this.freeIds(project, found.flows).flows) this.writeDraft(project, flow);
 	}
 
 	/**
@@ -321,14 +384,7 @@ export class ProjectService {
 	 * another. Returns how many were kept.
 	 */
 	saveFindings(project: Project, findings: readonly Flow[]): number {
-		const files = this.files(project);
-		const taken = new Set([...files.flows, ...files.drafts].map((flow) => flow.id));
-		for (const finding of findings) {
-			let id = finding.id;
-			for (let n = 2; taken.has(id); n++) id = `${finding.id}-${n}`;
-			taken.add(id);
-			this.writeDraft(project, { ...finding, id });
-		}
+		for (const finding of this.freeIds(project, findings).flows) this.writeDraft(project, finding);
 		return findings.length;
 	}
 
@@ -338,11 +394,19 @@ export class ProjectService {
 	 */
 	saveProposal(project: Project, found: ProposeResult, fromChanges: boolean) {
 		const old = this.files(project);
-		for (const flow of found.drafts) this.writeDraft(project, flow);
+		// nothing is written before it is known that all of it can be
+		this.readable(project, old);
+		const { flows: drafts, renamed } = this.freeIds(project, found.drafts);
+		for (const flow of drafts) this.writeDraft(project, flow);
 		if (found.goals.length) {
 			const goals = found.goals.map((goal) => ({
 				...goal,
-				flows: [...goal.flows, ...Object.keys(found.covers).filter((draft) => found.covers[draft] === goal.id)],
+				flows: [
+					...goal.flows,
+					...Object.keys(found.covers)
+						.filter((draft) => found.covers[draft] === goal.id)
+						.map((draft) => renamed.get(draft) ?? draft),
+				],
 			}));
 			write(project, layout.goals, toYaml({ goals }));
 		}

@@ -94,18 +94,18 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 		await options.beforeTurn?.();
 		const response = await options.client
 			.create(
-			{
-				model: options.model,
-				max_tokens: options.maxTokens ?? 2048,
-				// the tools and the system prompt are the same in every call, and the conversation only grows:
-				// the prompt cache holds all of it but the newest turn, at a twentieth of the price
-				cache_control: { type: 'ephemeral' },
-				system: options.system,
-				tools: [browser.toJSON(), ...options.tools],
-				messages,
-			},
-			options.signal ? { signal: options.signal } : {},
-		)
+				{
+					model: options.model,
+					max_tokens: options.maxTokens ?? 2048,
+					// the tools and the system prompt are the same in every call, and the conversation only grows:
+					// the prompt cache holds all of it but the newest turn, at a twentieth of the price
+					cache_control: { type: 'ephemeral' },
+					system: options.system,
+					tools: [browser.toJSON(), ...options.tools],
+					messages,
+				},
+				options.signal ? { signal: options.signal } : {},
+			)
 			.catch((error: unknown) => {
 				throw modelError(error);
 			});
@@ -131,7 +131,8 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 		const results: ToolResult[] = [];
 		let failed = false;
 		// an answer that ran out of room ends in the middle of its last call: what was given to it is not whole
-		const cut = response.stop_reason === 'max_tokens' && response.content.at(-1)?.type === 'tool_use' ? calls.at(-1) : undefined;
+		const cut =
+			response.stop_reason === 'max_tokens' && response.content.at(-1)?.type === 'tool_use' ? calls.at(-1) : undefined;
 		for (const call of calls) {
 			if (call === cut) {
 				results.push({

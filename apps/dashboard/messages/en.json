@@ -456,6 +456,7 @@
 	"msg_model_rate_limited": "The Claude API is over the rate limit of this key. Try again in a while.",
 	"msg_model_overloaded": "The Claude API is overloaded or down (HTTP {status}). Try again in a while.",
 	"msg_model_prompt_too_long": "The conversation with the model grew longer than the model takes. Give the job fewer turns, or split what it does.",
+	"msg_app_model_invalid": "The app model or the questions of this project cannot be read ({detail}). Mend or delete the file first: saving now would write over it.",
 	"msg_host_not_allowed": "This server does not answer to the name {name}. Set QA_GARD_ORIGIN to the address people open it at, or add the name to QA_GARD_ALLOWED_HOSTS.",
 	"msg_not_test_environment": "Break attempts run only against a test environment, and {url} is not marked as one.",
 	"status_stuck": "could not be tried",

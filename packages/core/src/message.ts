@@ -117,6 +117,7 @@ export const messageCodes = [
 	'path_not_absolute',
 	'flow_file_invalid',
 	'host_not_allowed',
+	'app_model_invalid',
 	'model_key_refused',
 	'model_rate_limited',
 	'model_overloaded',

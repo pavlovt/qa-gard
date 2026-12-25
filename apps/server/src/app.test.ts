@@ -1928,3 +1928,37 @@ test('the audit log says who signed in, who failed to, and who changed what', as
 	expect(JSON.stringify(entries)).not.toContain('not the password');
 	await api.close();
 });
+
+test('a run of its own waits for a set on the same app, and attempts on a flow that is not there are not found', async () => {
+	const { executor, release } = heldExecutor();
+	const api = await app(executor);
+	const project = await json(await api.request('/api/projects', post({ path: repository() })));
+	const missing = await api.request(`/api/projects/${project.id}/flows/nothing/breaks/runs`, post());
+	expect(await json(missing)).toMatchObject({ status: 404, code: 'flow_not_found' });
+
+	const set = await json(await api.request(`/api/projects/${project.id}/suites`, post({})));
+	const alone = await api.request(`/api/projects/${project.id}/flows/login/runs`, post());
+	expect(await json(alone)).toMatchObject({ status: 409, code: 'suite_running' });
+	await api.request(`/api/projects/${project.id}/suites/${set.id}/stop`, post());
+	release();
+	await api.close();
+});
+
+test('an app model that cannot be read is not written over by a scan', async () => {
+	let scanned = false;
+	const api = await app(undefined, {
+		scan: async () => {
+			scanned = true;
+			return { facts: [], questions: [] } as never;
+		},
+	});
+	const dir = repository();
+	mkdirSync(join(dir, '.qa-gard', 'knowledge'));
+	writeFileSync(join(dir, '.qa-gard', 'knowledge', 'app.yml'), 'facts: not a list');
+	const project = await json(await api.request('/api/projects', post({ path: dir })));
+	const refused = await api.request(`/api/projects/${project.id}/scan`, post());
+	expect(await json(refused)).toMatchObject({ status: 409, code: 'app_model_invalid' });
+	expect(scanned).toBe(false);
+	expect(readFileSync(join(dir, '.qa-gard', 'knowledge', 'app.yml'), 'utf8')).toBe('facts: not a list');
+	await api.close();
+});
