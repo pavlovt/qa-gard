@@ -1,6 +1,6 @@
 {
 	"name": "@qa-gard/server",
-	"version": "0.20.3",
+	"version": "0.20.4",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -16,8 +16,8 @@
 		"@qa-gard/browser": "workspace:*",
 		"@qa-gard/core": "workspace:*",
 		"@qa-gard/scan": "workspace:*",
-		"brace-auth": "file:../../vendor/brace-auth-0.3.0.tgz",
-		"hinojs": "file:../../vendor/hinojs-0.28.0.tgz",
+		"brace-auth": "file:../../vendor/brace-auth-0.5.0.tgz",
+		"hinojs": "file:../../vendor/hinojs-0.29.0.tgz",
 		"hono": "^5.0.5",
 		"zod": "^4.6.7"
 	},

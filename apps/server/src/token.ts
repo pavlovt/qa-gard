@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -28,7 +28,7 @@ mkdirSync(env.QA_GARD_DATA, { recursive: true });
 const db = new DatabaseSync(join(env.QA_GARD_DATA, 'qa-gard.db'));
 // the server may be writing to the same file: wait for it
 db.exec('pragma foreign_keys = on; pragma busy_timeout = 5000');
-createTables(db);
+await createTables(db);
 const user = db.prepare('select id from users where email = ?').get(email) as { id: string } | undefined;
 if (!user) {
 	console.error(`No account has the email ${email}.`);
@@ -36,10 +36,12 @@ if (!user) {
 }
 const token = randomBytes(32).toString('base64url');
 const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
-db.prepare('insert into sessions (token_hash, user_id, expires_at) values (?, ?, ?)').run(
+db.prepare('insert into sessions (token_hash, user_id, expires_at, id, created_at) values (?, ?, ?, ?, ?)').run(
 	hashToken(token),
 	user.id,
 	expiresAt,
+	randomUUID(),
+	new Date().toISOString(),
 );
 db.close();
 // the explanation goes to stderr, so that the output alone is the token

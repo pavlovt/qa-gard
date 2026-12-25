@@ -65,8 +65,8 @@ export class PeopleService {
 		}));
 	}
 
-	private get(id: string): User {
-		const user = this.accounts.accountById(id);
+	private async get(id: string): Promise<User> {
+		const user = await this.accounts.accountById(id);
 		if (!user) throw notFound('user_not_found', `There is no user ${id}`);
 		return user;
 	}
@@ -101,8 +101,8 @@ export class PeopleService {
 	}
 
 	/** Takes someone's account away, with their sessions. Nobody removes themself. */
-	remove(id: string, by: Caller) {
-		const user = this.get(id);
+	async remove(id: string, by: Caller) {
+		const user = await this.get(id);
 		if (user.id === by.id) throw conflict('cannot_remove_yourself', 'You cannot remove your own account');
 		this.within(by, this.known.permissionsOf(user.role));
 		this.keepsAnAdmin(user);
@@ -110,8 +110,8 @@ export class PeopleService {
 	}
 
 	/** Gives someone another role. It holds from their next request on. */
-	setRole(id: string, role: Role, by: Caller): Person {
-		const user = this.get(id);
+	async setRole(id: string, role: Role, by: Caller): Promise<Person> {
+		const user = await this.get(id);
 		this.within(by, this.known.permissionsOf(user.role));
 		this.mayGive(by, role);
 		if (role !== user.role) {
@@ -121,8 +121,8 @@ export class PeopleService {
 		return this.list().find((person) => person.id === user.id) as Person;
 	}
 
-	openInvites(): OpenInvite[] {
-		return this.invites.list().map((invite) => ({
+	async openInvites(): Promise<OpenInvite[]> {
+		return (await this.invites.list()).map((invite) => ({
 			id: invite.id,
 			email: invite.email,
 			role: invitedRole(invite.data),
@@ -132,11 +132,11 @@ export class PeopleService {
 	}
 
 	/** A link for a new person. The token is given this once; only its hash is kept. */
-	invite(email: string, role: Role, by: Caller) {
+	async invite(email: string, role: Role, by: Caller) {
 		this.mayGive(by, role);
-		if (this.accounts.accountByEmail(email))
+		if (await this.accounts.accountByEmail(email))
 			throw conflict('user_exists', `${email} has an account already`, { email });
-		const { invite, token } = this.invites.issue(email, { role }, { createdBy: by.id });
+		const { invite, token } = await this.invites.issue(email, { role }, { createdBy: by.id });
 		return { id: invite.id, email, role, expiresAt: invite.expiresAt, token };
 	}
 
@@ -145,8 +145,8 @@ export class PeopleService {
 	 * it is used. Whoever holds the link gets the account, so it is made only for an account
 	 * that may do no more than its maker.
 	 */
-	sessionsOf(id: string, by: Caller, token?: string) {
-		const user = this.get(id);
+	async sessionsOf(id: string, by: Caller, token?: string) {
+		const user = await this.get(id);
 		if (user.id !== by.id) this.within(by, this.known.permissionsOf(user.role));
 		return this.sessions(user.id, token);
 	}
@@ -168,8 +168,8 @@ export class PeopleService {
 	}
 
 	/** Ends one session of an account, or with no `sessionId` all of them: whoever holds it is signed out at once. */
-	endSessions(id: string, by: Caller, sessionId?: string) {
-		const user = by.id === id ? by : this.get(id);
+	async endSessions(id: string, by: Caller, sessionId?: string) {
+		const user = by.id === id ? by : await this.get(id);
 		// signing someone out is no more than removing them: only within what the caller may do
 		if (user.id !== by.id) this.within(by, this.known.permissionsOf(user.role));
 		const ended =
@@ -183,10 +183,14 @@ export class PeopleService {
 		}
 	}
 
-	reset(id: string, by: Caller) {
-		const user = this.get(id);
+	async reset(id: string, by: Caller) {
+		const user = await this.get(id);
 		this.within(by, this.known.permissionsOf(user.role));
-		const { invite, token } = this.resets.issue(user.email, { role: user.role }, { userId: user.id, createdBy: by.id });
+		const { invite, token } = await this.resets.issue(
+			user.email,
+			{ role: user.role },
+			{ userId: user.id, createdBy: by.id },
+		);
 		return { id: invite.id, email: user.email, expiresAt: invite.expiresAt, token };
 	}
 
@@ -194,13 +198,13 @@ export class PeopleService {
 	 * Takes a link back. Like removing someone, only within what the caller may do: who manages
 	 * people with a lesser role does not undo an invite or a new password of an admin.
 	 */
-	revoke(inviteId: string, by: Caller) {
-		const invite = this.invites.list().find((open) => open.id === inviteId);
+	async revoke(inviteId: string, by: Caller) {
+		const invite = (await this.invites.list()).find((open) => open.id === inviteId);
 		if (invite) {
-			const role = invite.userId === null ? invitedRole(invite.data) : this.get(invite.userId).role;
+			const role = invite.userId === null ? invitedRole(invite.data) : (await this.get(invite.userId)).role;
 			this.within(by, this.known.permissionsOf(role));
 		}
-		if (!this.invites.revoke(inviteId)) throw notFound('invite_not_found', `There is no invite ${inviteId}`);
+		if (!(await this.invites.revoke(inviteId))) throw notFound('invite_not_found', `There is no invite ${inviteId}`);
 	}
 
 	/** The permissions there are, and the roles made of them. */
@@ -227,10 +231,11 @@ export class PeopleService {
 		}
 	}
 
-	removeRole(name: string, by: Caller) {
+	async removeRole(name: string, by: Caller) {
 		this.within(by, this.known.permissionsOf(name));
+		const open = await this.openInvites();
 		try {
-			this.known.remove(name, (role) => this.openInvites().some((invite) => invite.role === role));
+			this.known.remove(name, (role) => open.some((invite) => invite.role === role));
 		} catch (error) {
 			throw refusal(error);
 		}

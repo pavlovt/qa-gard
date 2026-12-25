@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.4
+
+**Changed**
+
+- The sign-in is brace-auth 0.5.0 (from 0.3.0) and the server framework is Hino 0.29.0 (from
+  0.28.0), both vendored. brace-auth now answers with promises, so the code that asks it does
+  the same; nothing changes for whoever uses qa-gard. The database gets brace-auth's new
+  tables and columns by itself at the next start, and open sessions stay open.
+- A token of `pnpm mcp-token` gets an id and a start, as a session of the dashboard has.
+
 ## 0.20.3
 
 **Fixed**

@@ -26,12 +26,12 @@ export const invitedRole = (data: Record<string, unknown>) =>
  * The session is an `HttpOnly` cookie, because the dashboard calls the API from the browser,
  * and its event streams and screenshots cannot send a header.
  */
-export function makeAuth(
+export async function makeAuth(
 	db: DatabaseSync,
 	env: Pick<Env, 'QA_GARD_AUTH' | 'QA_GARD_ORIGIN'>,
 	audit?: Pick<AuditLog, 'record' | 'addressOf'>,
 ) {
-	createTables(db);
+	await createTables(db);
 	const columns = (db.prepare('pragma table_info(users)').all() as { name: string }[]).map((column) => column.name);
 	if (!columns.includes('role')) db.exec("alter table users add column role text not null default 'member'");
 	// before 0.20.0 the role that may do everything was `owner`
@@ -74,8 +74,8 @@ export function makeAuth(
 		}),
 	});
 	// what the role allows is read with every request: a change to a role holds at once
-	const userOf = (c: Parameters<typeof auth.userOf>[0]): Caller | undefined => {
-		const user = auth.userOf(c);
+	const userOf = async (c: Parameters<typeof auth.userOf>[0]): Promise<Caller | undefined> => {
+		const user = await auth.userOf(c);
 		return user && { ...user, permissions: roles.permissionsOf(user.role) };
 	};
 	if (env.QA_GARD_AUTH === 'on') return { ...auth, userOf, roles };
@@ -84,7 +84,7 @@ export function makeAuth(
 	return { ...auth, userOf: (): Caller | undefined => localUser, roles };
 }
 
-export type AuthInstance = ReturnType<typeof makeAuth>;
+export type AuthInstance = Awaited<ReturnType<typeof makeAuth>>;
 /** The signed-in person of a request: `CurrentUser.get(c)` on a guarded route. */
 export const CurrentUser = userKey<AuthInstance>();
 /** brace-auth's instance, for a service. */

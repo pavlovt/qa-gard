@@ -61,9 +61,9 @@ export class OwnSessionController {
 
 	@Delete(':sessionId', ownSession)
 	@HttpCode(204)
-	end({ params }: Input<typeof ownSession>, c: Context) {
+	async end({ params }: Input<typeof ownSession>, c: Context) {
 		const me = CurrentUser.get(c);
-		this.people.endSessions(me.id, me, params.sessionId);
+		await this.people.endSessions(me.id, me, params.sessionId);
 	}
 }
 
@@ -86,8 +86,8 @@ export class UserController {
 	@Can('people.manage')
 	@Delete(':id', byId)
 	@HttpCode(204)
-	remove({ params }: Input<typeof byId>, c: Context) {
-		this.people.remove(params.id, CurrentUser.get(c));
+	async remove({ params }: Input<typeof byId>, c: Context) {
+		await this.people.remove(params.id, CurrentUser.get(c));
 	}
 
 	/** Where someone is signed in: browsers and tokens. */
@@ -101,15 +101,15 @@ export class UserController {
 	@Can('people.manage')
 	@Delete(':id/sessions', byId)
 	@HttpCode(204)
-	endSessions({ params }: Input<typeof byId>, c: Context) {
-		this.people.endSessions(params.id, CurrentUser.get(c));
+	async endSessions({ params }: Input<typeof byId>, c: Context) {
+		await this.people.endSessions(params.id, CurrentUser.get(c));
 	}
 
 	@Can('people.manage')
 	@Delete(':id/sessions/:sessionId', session)
 	@HttpCode(204)
-	endSession({ params }: Input<typeof session>, c: Context) {
-		this.people.endSessions(params.id, CurrentUser.get(c), params.sessionId);
+	async endSession({ params }: Input<typeof session>, c: Context) {
+		await this.people.endSessions(params.id, CurrentUser.get(c), params.sessionId);
 	}
 
 	/** A link that lets someone set a new password. */
@@ -137,8 +137,8 @@ export class InviteController {
 
 	@Delete(':id', byId)
 	@HttpCode(204)
-	revoke({ params }: Input<typeof byId>, c: Context) {
-		this.people.revoke(params.id, CurrentUser.get(c));
+	async revoke({ params }: Input<typeof byId>, c: Context) {
+		await this.people.revoke(params.id, CurrentUser.get(c));
 	}
 }
 
@@ -167,8 +167,8 @@ export class RoleController {
 	@Can('people.manage')
 	@Delete(':name', byName)
 	@HttpCode(204)
-	remove({ params }: Input<typeof byName>, c: Context) {
-		this.people.removeRole(params.name, CurrentUser.get(c));
+	async remove({ params }: Input<typeof byName>, c: Context) {
+		await this.people.removeRole(params.name, CurrentUser.get(c));
 	}
 }
 
