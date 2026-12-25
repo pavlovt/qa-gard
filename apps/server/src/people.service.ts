@@ -190,7 +190,16 @@ export class PeopleService {
 		return { id: invite.id, email: user.email, expiresAt: invite.expiresAt, token };
 	}
 
-	revoke(inviteId: string) {
+	/**
+	 * Takes a link back. Like removing someone, only within what the caller may do: who manages
+	 * people with a lesser role does not undo an invite or a new password of an admin.
+	 */
+	revoke(inviteId: string, by: Caller) {
+		const invite = this.invites.list().find((open) => open.id === inviteId);
+		if (invite) {
+			const role = invite.userId === null ? invitedRole(invite.data) : this.get(invite.userId).role;
+			this.within(by, this.known.permissionsOf(role));
+		}
 		if (!this.invites.revoke(inviteId)) throw notFound('invite_not_found', `There is no invite ${inviteId}`);
 	}
 

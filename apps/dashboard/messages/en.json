@@ -520,6 +520,7 @@
 	"msg_account_from_environment": "This account comes from the server's environment.",
 	"sign_in": "Sign in",
 	"sign_out": "Sign out",
+	"sign_out_failed": "You are still signed in here. {detail}",
 	"email": "Email",
 	"password": "Password",
 	"password_again": "Password, again",

@@ -7,6 +7,7 @@
 	import { TooltipProvider } from '#lib/components/ui/tooltip/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale, type Locale, locales, setLocale } from '#lib/paraglide/runtime.js';
+	import { explain } from '#lib/say.js';
 	import './layout.css';
 	import type { LayoutProps } from './$types';
 
@@ -25,10 +26,16 @@
 	// when sign-in is off there is nobody to show and nothing to sign out of
 	let user = $derived(data.session?.required ? data.session.user : null);
 
+	// A sign-out that did not happen is said: on a shared computer, someone who walks away
+	// believing they are signed out leaves their account open.
+	let signOutError = $state('');
 	async function signOut() {
-		await api()
-			.auth.logout()
-			.catch(() => {});
+		signOutError = '';
+		try {
+			await api().auth.logout();
+		} catch (e) {
+			signOutError = m.sign_out_failed({ detail: explain(e) });
+		}
 		// the layout asks again who is signed in, and goes to the login
 		await invalidateAll();
 	}
@@ -60,6 +67,9 @@
 					}
 				}
 			}
+		}
+		if signOutError && user {
+			p role=alert class="border-b bg-muted px-6 py-2 text-center text-sm text-destructive" '{signOutError}'
 		}
 		if !data.session {
 			p role=alert class="border-b bg-muted px-6 py-2 text-center text-sm" '{m.server_down()}'

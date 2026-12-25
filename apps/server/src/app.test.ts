@@ -1134,7 +1134,13 @@ test('nobody gives what they do not have, and one admin always remains', async (
 		expect([refused.status, (await json(refused)).code], `${method} ${path}`).toEqual([403, 'role_beyond_yours']);
 	}
 	// what is within their own they may give
-	expect((await as(hr.cookie, 'POST', '/invites', { email: 'vi@example.com', role: 'viewer' })).status).toBe(201);
+	const own = await as(hr.cookie, 'POST', '/invites', { email: 'vi@example.com', role: 'viewer' });
+	expect(own.status).toBe(201);
+	// and take back, but not the invite of someone who will be able to do more
+	const forAdmin = await json(await as(admin, 'POST', '/invites', { email: 'ad@example.com', role: 'admin' }));
+	const kept = await as(hr.cookie, 'DELETE', `/invites/${forAdmin.id}`);
+	expect([kept.status, (await json(kept)).code]).toEqual([403, 'role_beyond_yours']);
+	expect((await as(hr.cookie, 'DELETE', `/invites/${(await json(own)).id}`)).status).toBe(204);
 	expect((await as(hr.cookie, 'POST', '/roles', { name: 'hr-two', permissions: ['people.manage'] })).status).toBe(201);
 
 	// the only admin stays one

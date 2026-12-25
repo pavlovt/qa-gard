@@ -34,8 +34,24 @@
 		}
 	});
 
+	/**
+	 * What the server now says of every role, with what is being typed for the other roles
+	 * left as it is: saving one account must not empty the forms of the others.
+	 */
+	const merged = (all: AccountInfo[], changed: string, saved: boolean) =>
+		all.map((info) => {
+			const typed = entries.find((other) => other.role === info.role);
+			if (!typed || info.role === changed) return { ...entry(info), saved: saved && info.role === changed };
+			return { ...typed, ...info, saved: false };
+		});
+
+	let busy = $state(false);
+
 	async function save(item: Entry, event: SubmitEvent) {
 		event.preventDefault();
+		// a second press while the first is on its way would save twice
+		if (busy) return;
+		busy = true;
 		item.error = '';
 		try {
 			const all = await api().projects.saveAccount(projectId, item.role, {
@@ -44,20 +60,25 @@
 				...(item.totp ? { totp: item.totp } : {}),
 				...(inbox ? { email: item.address } : {}),
 			});
-			entries = all.map((info) => ({ ...entry(info), saved: info.role === item.role }));
+			entries = merged(all, item.role, true);
 		} catch (e) {
 			item.error = explain(e);
+		} finally {
+			busy = false;
 		}
 	}
 
 	async function remove(item: Entry) {
-		if (!confirm(m.account_remove_confirm({ role: item.role }))) return;
+		if (busy || !confirm(m.account_remove_confirm({ role: item.role }))) return;
+		busy = true;
 		item.error = '';
 		try {
 			await api().projects.removeAccount(projectId, item.role);
-			entries = (await api().projects.accounts(projectId)).map(entry);
+			entries = merged(await api().projects.accounts(projectId), item.role, false);
 		} catch (e) {
 			item.error = explain(e);
+		} finally {
+			busy = false;
 		}
 	}
 
@@ -118,9 +139,9 @@
 								}
 							}
 							div class="flex items-center gap-2 sm:col-span-3" {
-								Button type=submit size=sm '{m.save()}'
+								Button type=submit size=sm disabled={busy} '{m.save()}'
 								if item.source == 'stored' {
-									Button type=button size=sm variant=outline onclick={() => remove(item)} '{m.remove_line()}'
+									Button type=button size=sm variant=outline disabled={busy} onclick={() => remove(item)} '{m.remove_line()}'
 								}
 								if item.saved {
 									span class="text-sm text-muted-foreground" role=status '{m.account_saved()}'

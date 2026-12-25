@@ -3,6 +3,7 @@ import { inboxes } from '@qa-gard/core/inbox';
 import { converse, type ModelClient, type OwnTool, type ToolAnswer } from './conversation.js';
 import type { PlaywrightBrowser } from './driver.js';
 import { testerSystem } from './prompt.js';
+import { focusedField } from './page-script.js';
 
 /** How long one call of a tool waits for a mail. */
 const MAIL_WAIT = 30_000;
@@ -120,13 +121,7 @@ export async function logIn({ login, browser, ...options }: LogInOptions): Promi
 		return grouped.reduce((clean, code) => clean.replace(code, '•••'), takeOut(login.redact(text), secrets));
 	};
 
-	const focused = () =>
-		browser.page.evaluate(() => {
-			let element = document.activeElement;
-			// the field of a component: the document only knows the component has the focus
-			while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
-			return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.type : null;
-		});
+	const focused = () => browser.page.evaluate(focusedField);
 	const noFocus = { content: 'No field has the focus. Click the field first.', isError: true };
 	// A code goes where a code is asked for: never into a search box, an address field or a
 	// text of many lines, where it would be sent or shown as something else.

@@ -78,6 +78,19 @@ export type BreakTable = {
 export type Session = { required: boolean; setupRequired: boolean; user: { email: string; role: string } | null };
 
 /** The calls to a running qa-gard server that the tools are made of. */
+/** An address as an error may say it: what it says goes to the model, so a name and a password in it stay out. */
+const shown = (url: string) => {
+	try {
+		const parsed = new URL(url);
+		parsed.username = '';
+		parsed.password = '';
+		parsed.search = '';
+		return parsed.href;
+	} catch {
+		return 'the address in QA_GARD_URL';
+	}
+};
+
 export function createClient({ url, token, fetch: fetcher = fetch, timeout = 60_000 }: ClientOptions) {
 	const base = `${url.replace(/\/+$/, '')}/api`;
 
@@ -96,7 +109,7 @@ export function createClient({ url, token, fetch: fetcher = fetch, timeout = 60_
 			throw new ApiError(
 				0,
 				'unreachable',
-				`No qa-gard server answers at ${url} (${error instanceof Error ? error.message : String(error)}). Start it with \`pnpm start\` in the qa-gard folder, or set QA_GARD_URL.`,
+				`No qa-gard server answers at ${shown(url)} (${error instanceof Error ? error.message : String(error)}). Start it with \`pnpm start\` in the qa-gard folder, or set QA_GARD_URL.`,
 			);
 		}
 		if (response.ok) return response;
@@ -129,7 +142,7 @@ export function createClient({ url, token, fetch: fetcher = fetch, timeout = 60_
 			throw new ApiError(
 				response.status,
 				'bad_answer',
-				`What answers at ${url} did not give the answer of a qa-gard server (${error instanceof Error ? error.message : String(error)}). Check QA_GARD_URL.`,
+				`What answers at ${shown(url)} did not give the answer of a qa-gard server (${error instanceof Error ? error.message : String(error)}). Check QA_GARD_URL.`,
 			);
 		}
 	}
@@ -209,8 +222,19 @@ export function createClient({ url, token, fetch: fetcher = fetch, timeout = 60_
 			screenshot: async (id: string, file: string) => {
 				const response = await send(at`/jobs/${id}/artifacts/${file}`);
 				const said = response.headers.get('content-type')?.split(';')[0]?.trim();
+				// A picture goes into the conversation whole. What answers may not be the server it is
+				// taken for, and a file of many megabytes would fill the conversation or the memory.
+				const most = 5 * 1024 * 1024;
+				const tooLarge = () =>
+					new ApiError(response.status, 'too_large', `The file ${file} is larger than 5 MB: it is not shown.`);
+				if (Number(response.headers.get('content-length') ?? 0) > most) {
+					await response.body?.cancel().catch(() => {});
+					throw tooLarge();
+				}
+				const bytes = Buffer.from(await response.arrayBuffer());
+				if (bytes.length > most) throw tooLarge();
 				return {
-					image: Buffer.from(await response.arrayBuffer()).toString('base64'),
+					image: bytes.toString('base64'),
 					mimeType: said?.startsWith('image/') ? said : 'image/jpeg',
 				};
 			},

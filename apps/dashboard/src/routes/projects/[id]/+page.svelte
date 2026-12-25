@@ -605,7 +605,7 @@
 								}
 							}
 						}
-						each data.files.review.filter((item) => item.flow == flow.id) as item (item.flow) {
+						each data.files.review.filter((item) => item.flow == flow.id) as item, index (index) {
 							div class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed p-3 text-sm" {
 								p '{m.review_note()} {item.why}'
 								if mayEdit {

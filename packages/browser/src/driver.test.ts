@@ -7,6 +7,7 @@ import { type Browser, chromium } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { MAX_TABS, PlaywrightBrowser, type PlaywrightBrowserOptions } from './driver.js';
 import { Environment } from './environment.js';
+import { focusedField } from './page-script.js';
 
 const pages: Record<string, string> = {
 	'/': '<title>Home</title><h1>Home</h1><a href="/help" target="_blank">Help</a><button onclick="window.close()">Close</button>',
@@ -19,6 +20,9 @@ const pages: Record<string, string> = {
 		'<title>Framed</title><h1>Framed</h1><iframe src="/inner" width="400" height="200"></iframe><p id="out"></p>',
 	'/inner':
 		"<title>Inner</title><button onclick=\"parent.document.getElementById('out').textContent = 'paid'\">Pay now</button>",
+	'/framed-login':
+		'<title>Framed login</title><h1>Log in</h1><iframe src="/inner-login" width="400" height="200"></iframe>',
+	'/inner-login': '<title>Inner</title><label>Code <input id="code" type="text"></label>',
 	'/account':
 		'<title>Account</title><h1>Account</h1><button onclick="save()">Save</button><p id="out"></p><script>window.save = () => fetch("/api/me").then(r => r.text()).then(t => out.textContent = t)</script>',
 };
@@ -195,6 +199,23 @@ test('what is in a frame of the app is read and pressed like the rest of the pag
 	expect(await call('read_page', {})).toContain('Pay now');
 	await call('left_click', { target: { type: 'ref', ref: await refOf('Pay now') } });
 	expect(await browser.page.locator('#out').textContent()).toBe('paid');
+	await context.close();
+});
+
+test('a secret typed into a field of a frame is known to have the focus, and is read back as dots', async () => {
+	const { browser, call, context } = await open();
+	await call('navigate', { url: `${baseUrl}/framed-login` });
+	const field = browser.page.frameLocator('iframe').locator('#code');
+	await field.waitFor();
+	expect(await browser.page.evaluate(focusedField)).toBeNull();
+	await field.click();
+	// the page around the frame only knows that the frame has the focus
+	expect(await browser.page.evaluate(focusedField)).toBe('text');
+	await browser.typeSecret('482913');
+	expect(await field.inputValue()).toBe('482913');
+	const read = await call('read_page', { filter: 'all' });
+	expect(read).not.toContain('482913');
+	expect(read).toContain('•••');
 	await context.close();
 });
 

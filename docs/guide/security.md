@@ -83,6 +83,9 @@ rights than the tests need.
   http or https address.
 - A run may have up to four tabs. A link that opens a new tab is followed there, and the
   same rule about hosts holds in every tab.
+- Service workers are not started in a run's browser. What one answers from its cache does
+  not pass the checks above, and a fault of a break attempt would not reach it. An app that
+  only works with its service worker cannot be tested as it is.
 - Native dialogs (alert, confirm) are dismissed, and the model is told.
 - **Uploads** exist only when the repository has a `.qa-gard/files` folder with files in it.
   The model is told the names of those files and can put them into a file field of the app.

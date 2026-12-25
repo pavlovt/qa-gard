@@ -137,8 +137,8 @@ export class InviteController {
 
 	@Delete(':id', byId)
 	@HttpCode(204)
-	revoke({ params }: Input<typeof byId>) {
-		this.people.revoke(params.id);
+	revoke({ params }: Input<typeof byId>, c: Context) {
+		this.people.revoke(params.id, CurrentUser.get(c));
 	}
 }
 

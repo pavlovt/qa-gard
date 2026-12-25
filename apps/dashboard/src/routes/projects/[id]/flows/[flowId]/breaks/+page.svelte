@@ -44,35 +44,39 @@
 		return poll(() => invalidateAll());
 	});
 
-	async function act(work: () => Promise<unknown>) {
+	// One thing at a time: a second press while the first is on its way would start a second
+	// job, and each job costs money.
+	let busy = $state(false);
+	async function once(work: () => Promise<unknown>) {
+		if (busy) return;
+		busy = true;
 		error = '';
 		try {
 			await work();
-			await invalidateAll();
 		} catch (e) {
 			error = explain(e);
+		} finally {
+			busy = false;
 		}
 	}
 
-	async function generate() {
-		error = '';
-		try {
+	const act = (work: () => Promise<unknown>) =>
+		once(async () => {
+			await work();
+			await invalidateAll();
+		});
+
+	const generate = () =>
+		once(async () => {
 			const job = await api().projects.writeBreaks(data.project.id, data.flow.id);
 			await goto(resolve('/jobs/[id]', { id: job.id }));
-		} catch (e) {
-			error = explain(e);
-		}
-	}
+		});
 
-	async function hunt() {
-		error = '';
-		try {
+	const hunt = () =>
+		once(async () => {
 			const job = await api().projects.hunt(data.project.id, data.flow.id, turns);
 			await goto(resolve('/jobs/[id]', { id: job.id }));
-		} catch (e) {
-			error = explain(e);
-		}
-	}
+		});
 
 	function remove(variantId: string, title: string) {
 		if (!confirm(m.delete_variant_confirm({ title }))) return;
@@ -95,10 +99,10 @@
 		}
 		div class="flex gap-2" {
 			if mayRun {
-				Button variant=outline disabled={demo} onclick={generate} '{variants.length ? m.write_more_variants() : m.write_variants()}'
+				Button variant=outline disabled={demo || busy} onclick={generate} '{variants.length ? m.write_more_variants() : m.write_variants()}'
 			}
 			if mayRun {
-				Button disabled={variants.length == 0 || !allowed || running} onclick={() => act(() => api().projects.runBreaks(data.project.id, data.flow.id))} '{m.run_all_variants()}'
+				Button disabled={variants.length == 0 || !allowed || running || busy} onclick={() => act(() => api().projects.runBreaks(data.project.id, data.flow.id))} '{m.run_all_variants()}'
 			}
 		}
 	}
@@ -200,7 +204,7 @@
 								span class="text-sm text-muted-foreground" '{m.cell_untried()}'
 							}
 							if mayRun {
-								Button size=sm disabled={!allowed} onclick={() => act(() => api().projects.runVariant(data.project.id, data.flow.id, variant.id))} '{m.run()}'
+								Button size=sm disabled={!allowed || busy} onclick={() => act(() => api().projects.runVariant(data.project.id, data.flow.id, variant.id))} '{m.run()}'
 							}
 							if mayEdit {
 								Button size=sm variant=outline onclick={() => remove(variant.id, variant.title)} '{m.remove_line()}'
@@ -262,7 +266,7 @@
 			option value={80} '{m.hunt_turns({ turns: 80 })}'
 		}
 		if mayRun {
-			Button variant=outline disabled={demo || !allowed} onclick={hunt} '{m.hunt_start()}'
+			Button variant=outline disabled={demo || !allowed || busy} onclick={hunt} '{m.hunt_start()}'
 		}
 	}
 </template>

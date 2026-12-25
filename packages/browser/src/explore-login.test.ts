@@ -364,6 +364,8 @@ test('a hunt around the flow of a role is logged in first, and writes none of it
 					found: `The page says "You typed ${staff.password}".`,
 					strategy: 'sequence-deep-link',
 					step: 'open',
+					// the hunt saw it as staff: the model does not get it run again as the chief
+					role: 'chief',
 					steps: [{ id: 'open', do: 'Open /' }],
 					checks: [{ id: 'hidden', expect: `The page does not show ${staff.password}` }],
 				},
@@ -401,6 +403,7 @@ test('a hunt around the flow of a role is logged in first, and writes none of it
 	expect(systems[3]).toContain('You are logged in as the "staff" test account');
 	expect(seen[3]).toContain('The browser is logged in as "staff".');
 	expect(result?.findings[0]?.found).toBe('The page says "You typed •••".');
+	expect(result?.findings[0]?.role).toBe('staff');
 	expect(result?.findings[0]?.checks[0]?.expect).toBe('The page does not show •••');
 	expect(JSON.stringify([events, result])).not.toContain(staff.password);
 	expect(totp(staff.totp)).toMatch(/^\d{6}$/);

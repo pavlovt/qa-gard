@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.20.2
+
+The rest of what the second review found.
+
+**Security**
+
+- A finding of a hunt is run again as the role the hunt was logged in as. The model could name
+  another role, so words of a page could have had an attempt saved that later ran as an admin.
+- Service workers are not started in a run's browser: what one answers passes neither the
+  rule about hosts nor the faults of a break attempt, nor is it what the app serves now.
+- Who manages people with a lesser role cannot take back an invite, or a link for a new
+  password, of someone who may do more than they.
+- The MCP server leaves a name and a password in `QA_GARD_URL` out of what it says to the
+  model, and shows no screenshot larger than 5 MB.
+
+**Fixed**
+
+- A login form inside a frame of the app's own pages can be logged in to: the password and
+  the one-time code are typed there, and are read back as dots like anywhere else.
+- A request that was waiting when a run's browser closed no longer leaves an unhandled error.
+- The dashboard: a second press on Hunt, Write variants, Run, Pause, Resume or a rewording
+  starts nothing twice; saving the account of one role keeps what is typed for the others;
+  a sign-out that did not happen is said; new words for a step are not put back to the old
+  ones while a job goes on; two review notes on one flow no longer break the project page;
+  the role of a new invite starts at one its maker can give.
+
 ## 0.20.1
 
 A second review of the whole code base: what it found, fixed.

@@ -53,6 +53,11 @@
 	// people: an invite or a new password is a link, shown once to the owner who made it
 	let email = $state('');
 	let role = $state('member');
+	// someone whose own role is below that one cannot give it: the list starts at what they can
+	$effect(() => {
+		const first = givable[0]?.name;
+		if (first && !givable.some((one) => one.name === role)) role = first;
+	});
 	let link = $state<InviteLink | null>(null);
 	let copied = $state(false);
 	let peopleError = $state('');

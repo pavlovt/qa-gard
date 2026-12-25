@@ -2,6 +2,7 @@
 	import type { JobEvent, JobStatus } from '@qa-gard/core';
 	import { isFinal } from '@qa-gard/core/job';
 	import { totalCost } from '@qa-gard/core/prices';
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, can, follow } from '#lib/api.js';
 	import InfoTip from '#lib/components/InfoTip.svelte';
@@ -53,7 +54,10 @@
 	);
 	let newWords = $state('');
 	$effect(() => {
-		newWords = steps.find((step) => step.id === waitingOn)?.do ?? '';
+		// Only when the step that waits changes: every event of the job makes `steps` anew, and
+		// would put the old words back over what is being typed.
+		const step = waitingOn;
+		newWords = untrack(() => steps.find((other) => other.id === step)?.do ?? '');
 	});
 
 	/** The latest state of each step of the flow; a step with no event has not started. */
@@ -144,19 +148,27 @@
 		return say(event.message);
 	}
 
-	async function reword(stepId: string) {
+	// one at a time: a second press while the first is on its way would send it twice
+	let busy = $state(false);
+	async function once(work: () => Promise<unknown>) {
+		if (busy) return;
+		busy = true;
 		error = '';
 		try {
-			await api().jobs.reword(data.job.id, stepId, newWords);
+			await work();
 		} catch (e) {
 			error = explain(e);
+		} finally {
+			busy = false;
 		}
 	}
-
-	async function control(action: 'pause' | 'resume' | 'stop') {
+	const reword = (stepId: string) => once(() => api().jobs.reword(data.job.id, stepId, newWords));
+	const control = (action: 'pause' | 'resume') => once(() => api().jobs[action](data.job.id));
+	/** A stop is never held back by something else that is on its way, and twice is as good as once. */
+	async function stop() {
 		error = '';
 		try {
-			await api().jobs[action](data.job.id);
+			await api().jobs.stop(data.job.id);
 		} catch (e) {
 			error = explain(e);
 		}
@@ -187,19 +199,19 @@
 			div class="flex gap-2" {
 				if waitingOn {
 					if mayRun {
-						Button variant=outline onclick={() => control('resume')} '{m.try_step_again()}'
+						Button variant=outline disabled={busy} onclick={() => control('resume')} '{m.try_step_again()}'
 					}
 				} else if status == 'paused' {
 					if mayRun {
-						Button onclick={() => control('resume')} '{m.resume()}'
+						Button disabled={busy} onclick={() => control('resume')} '{m.resume()}'
 					}
 				} else if data.job.kind != 'prepare' {
 					if mayRun {
-						Button variant=outline onclick={() => control('pause')} '{m.pause()}'
+						Button variant=outline disabled={busy} onclick={() => control('pause')} '{m.pause()}'
 					}
 				}
 				if mayRun {
-					Button variant=destructive onclick={() => control('stop')} '{m.stop()}'
+					Button variant=destructive onclick={stop} '{m.stop()}'
 				}
 			}
 		}
@@ -256,7 +268,7 @@
 								textarea id=new-words bind:value={newWords} rows=2 required class="rounded-md border bg-background px-3 py-2 text-sm"
 								div {
 									if mayRun {
-										Button type=submit size=sm '{m.reword_go()}'
+										Button type=submit size=sm disabled={busy} '{m.reword_go()}'
 									}
 								}
 							}

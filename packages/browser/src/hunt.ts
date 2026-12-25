@@ -164,7 +164,6 @@ const tools: OwnTool[] = [
 				},
 				strategy: { type: 'string', enum: strategies.map((strategy) => strategy.id) },
 				step: { type: 'string', description: 'The id of the step of the flow this is closest to.' },
-				role: { type: 'string' },
 				steps: stepsProperty,
 				checks: checksProperty,
 			},
@@ -310,7 +309,11 @@ ${options.existing.map((variant) => `- ${variant.title} (${variant.strategy})`).
 					isError: true,
 				};
 			}
-			const variant = Variant.safeParse(input);
+			// A finding is run again as the hunt was logged in: that is who saw it. The model does
+			// not choose the role, or words of a page could have an attempt saved that later runs
+			// as an account with more rights than the hunt had.
+			const { role: _asked, ...said } = input;
+			const variant = Variant.safeParse({ ...said, ...(options.login ? { role: options.login.role } : {}) });
 			if (!variant.success) {
 				return { content: `Not recorded. Correct this and try again:\n${problems(variant.error)}`, isError: true };
 			}

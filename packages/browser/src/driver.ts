@@ -53,6 +53,9 @@ export const contextOf = (device: Device = 'desktop', settings?: Partial<Browser
 	return {
 		viewport: { width, height },
 		deviceScaleFactor: 1,
+		// What a service worker answers is not asked of the routes of a run: a fault would not
+		// reach it, and an old copy from its cache would be tested in place of the app.
+		serviceWorkers: 'block' as const,
 		...(settings?.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),
 		...(touch ? { isMobile: true, hasTouch: true } : {}),
 		...(userAgent ? { userAgent } : {}),
@@ -231,14 +234,16 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 		const browser = new PlaywrightBrowser(context, options);
 		// a click or a form must not take a tab outside the tested app either. A redirect is not
 		// seen here: the browser follows it without asking again, so `#adopt` watches where a tab lands.
-		await context.route('**/*', (route) => {
+		await context.route('**/*', async (route) => {
 			const request = route.request();
 			const leaving = request.isNavigationRequest() && topLevel(request);
-			if (leaving && !isAllowedUrl(request.url(), options.allowedHosts)) {
-				browser.#changes.push({ type: 'navigation_refused' });
-				return route.abort('blockedbyclient');
+			const refused = leaving && !isAllowedUrl(request.url(), options.allowedHosts);
+			if (refused) browser.#changes.push({ type: 'navigation_refused' });
+			try {
+				await (refused ? route.abort('blockedbyclient') : route.continue());
+			} catch {
+				// the page or the browser closed while the request waited: nobody is left to answer
 			}
-			return route.continue();
 		});
 		// a link or a script of the app that opens a tab: the user is looking at that tab then
 		context.on('page', (opened) => {

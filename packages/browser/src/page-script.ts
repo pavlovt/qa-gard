@@ -244,14 +244,25 @@ export function elementOf(ref: string): Element | null {
 	return element?.isConnected && element.ownerDocument === document ? element : null;
 }
 
-/** Notes what is in every field, before a secret is typed. Each function here is sent to the page alone, so each finds the fields itself. */
+/**
+ * Notes what is in every field, before a secret is typed. Each function here is sent to the page
+ * alone, so each finds the fields itself: those of components and of the app's own frames too,
+ * as `snapshot` reads them. A field of a frame is no `HTMLInputElement` of this window, so a
+ * field is known by its tag.
+ */
 export function rememberFields(): void {
 	const fields: (HTMLInputElement | HTMLTextAreaElement)[] = [];
 	const collect = (root: Document | ShadowRoot) => {
 		for (const element of root.querySelectorAll('*')) {
-			if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) fields.push(element);
-			// a field of a component is a field too: `snapshot` reads those as well
+			if (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA') fields.push(element as HTMLInputElement);
 			if (element.shadowRoot) collect(element.shadowRoot);
+			if (element.tagName === 'IFRAME') {
+				let inner: Document | null = null;
+				try {
+					inner = (element as HTMLIFrameElement).contentDocument;
+				} catch {}
+				if (inner) collect(inner);
+			}
 		}
 	};
 	collect(document);
@@ -270,14 +281,44 @@ export function hideChangedFields(): void {
 	const hidden = holder.__qaGardHidden;
 	const look = (root: Document | ShadowRoot) => {
 		for (const element of root.querySelectorAll('*')) {
-			if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-				if (element.value !== (holder.__qaGardBefore?.get(element) ?? '')) hidden.set(element, element.value);
+			if (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA') {
+				const field = element as HTMLInputElement;
+				if (field.value !== (holder.__qaGardBefore?.get(field) ?? '')) hidden.set(field, field.value);
 			}
 			if (element.shadowRoot) look(element.shadowRoot);
+			if (element.tagName === 'IFRAME') {
+				let inner: Document | null = null;
+				try {
+					inner = (element as HTMLIFrameElement).contentDocument;
+				} catch {}
+				if (inner) look(inner);
+			}
 		}
 	};
 	look(document);
 	delete holder.__qaGardBefore;
+}
+
+/**
+ * The type of the field that has the focus (`text`, `password`, `textarea`…), or null when
+ * no field has it. Looked for inside a component and inside a frame of the app's own pages:
+ * the document only knows that the component or the frame has the focus.
+ */
+export function focusedField(): string | null {
+	let element = document.activeElement;
+	for (;;) {
+		let inner: Element | null | undefined = element?.shadowRoot?.activeElement;
+		if (!inner && element?.tagName === 'IFRAME') {
+			try {
+				inner = (element as HTMLIFrameElement).contentDocument?.activeElement;
+			} catch {}
+		}
+		if (!inner) break;
+		element = inner;
+	}
+	// by its tag: a field of a frame is no `HTMLInputElement` of this window
+	const field = element?.tagName === 'INPUT' || element?.tagName === 'TEXTAREA';
+	return field ? (element as HTMLInputElement).type : null;
 }
 
 /** The visible text of the page: the main content when there is one, else the whole body. */
