@@ -4,6 +4,7 @@ import { Device, Notify, Schedule } from '@qa-gard/core';
 import { z } from 'zod';
 import { AccountService } from './accounts.service.js';
 import { CurrentUser } from './auth.js';
+import { Database } from './db.js';
 import { GroupService } from './groups.service.js';
 import { AutomationService } from './automation.service.js';
 import { JobService } from './jobs.service.js';
@@ -78,6 +79,7 @@ const tryOn = { ...draft, ...onDevice };
 
 @Controller('projects')
 export class ProjectController {
+	private db = inject(Database);
 	private projects = inject(ProjectService);
 	private jobs = inject(JobService);
 	private automation = inject(AutomationService);
@@ -128,10 +130,13 @@ export class ProjectController {
 		if (body.limit === null && body.schedule !== null && this.automation.of(params.id).schedule) {
 			throw badRequest('schedule_needs_limit', 'The schedule of this project needs the spending limit');
 		}
-		if (body.limit !== undefined) this.projects.setLimit(params.id, body.limit);
-		if (body.description !== undefined) this.projects.setDescription(params.id, body.description);
-		if (body.schedule !== undefined) this.automation.setSchedule(params.id, body.schedule);
-		if (body.notify !== undefined) this.automation.setNotify(params.id, body.notify);
+		// all of it or none: a schedule that is refused must not leave the new limit behind
+		this.db.transaction(() => {
+			if (body.limit !== undefined) this.projects.setLimit(params.id, body.limit);
+			if (body.description !== undefined) this.projects.setDescription(params.id, body.description);
+			if (body.schedule !== undefined) this.automation.setSchedule(params.id, body.schedule);
+			if (body.notify !== undefined) this.automation.setNotify(params.id, body.notify);
+		});
 		return this.withLimit(params.id);
 	}
 

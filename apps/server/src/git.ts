@@ -28,6 +28,8 @@ const windows = process.platform === 'win32';
 /** For what talks to the server or writes a whole checkout, and for what only reads. */
 const LONG = 600_000;
 const SHORT = 60_000;
+/** The most of what git prints that is kept: the list of a large repository's branches is far below it. */
+const MAX_OUTPUT = 16 * 1024 * 1024;
 
 const settings = [
 	// a path under a file: there can never be a hook there
@@ -323,8 +325,11 @@ export class GitService {
 		let stdout = '';
 		let stderr = '';
 		let failed = '';
+		let overflow = false;
 		child.stdout.setEncoding('utf8').on('data', (text: string) => {
-			stdout += text;
+			// a repository can make git say more than fits in memory: what is asked of it never needs this much
+			if (stdout.length < MAX_OUTPUT) stdout += text;
+			else overflow = true;
 		});
 		child.stderr.setEncoding('utf8').on('data', (text: string) => {
 			stderr = (stderr + text).slice(-8000);
@@ -354,6 +359,7 @@ export class GitService {
 		stop.removeEventListener('abort', end);
 		await ending;
 		signal?.throwIfAborted();
+		if (overflow) failed ||= 'git said more than qa-gard reads';
 		const said = ending ? `timed out after ${timeoutMs / 1000} s\n${stderr}` : failed || stderr;
 		return { code: ending || failed ? null : child.exitCode, stdout, detail: mask(said).trim().slice(-2000) };
 	}

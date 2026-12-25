@@ -1,9 +1,12 @@
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
-import { Check, type Flow, Step } from './flow.js';
+import { Check, type Flow, Step, TEXT } from './flow.js';
 import type { ProjectConfig } from './project.js';
 
-const Id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lower-case letters, digits and hyphens');
+const Id = z
+	.string()
+	.max(100)
+	.regex(/^[a-z0-9][a-z0-9-]*$/, 'use lower-case letters, digits and hyphens');
 
 /**
  * The ways a flow is attacked. Not every break can be listed, but the strategies can, and
@@ -70,7 +73,7 @@ export const Fault = z.discriminatedUnion('kind', [
 	z.object({
 		kind: z.literal('fail'),
 		/** A part of the address of the requests that fail, such as `/api/orders`. All requests but pages when left out. */
-		url: z.string().min(1).optional(),
+		url: z.string().min(1).max(TEXT).optional(),
 		from: Id.optional(),
 	}),
 	z.object({ kind: z.literal('offline'), from: Id.optional() }),
@@ -85,26 +88,29 @@ export type Fault = z.infer<typeof Fault>;
  */
 export const Variant = z.object({
 	id: Id,
-	title: z.string().min(1),
+	title: z.string().min(1).max(300),
 	strategy: StrategyIdSchema,
 	/** The step of the flow that is attacked. */
 	step: Id,
-	role: z.string().min(1).optional(),
-	steps: z.array(Step).min(1),
+	role: z.string().min(1).max(300).optional(),
+	steps: z.array(Step).min(1).max(200),
 	/** What holding up looks like here: "the form refuses with a message". The flow's `never` rules are checked as well. */
-	checks: z.array(Check).min(1),
-	faults: z.array(Fault).default([]),
+	checks: z.array(Check).min(1).max(100),
+	faults: z.array(Fault).max(20).default([]),
 	/** For an attempt that free exploration wrote: what it saw the app do. */
-	found: z.string().min(1).optional(),
+	found: z.string().min(1).max(TEXT).optional(),
 });
 export type Variant = z.infer<typeof Variant>;
 
 /** `.qa-gard/flows/<id>.breaks.yml`: the variants of one flow, and the cells nothing can be tried in. */
 export const Breaks = z.object({
 	flow: Id,
-	variants: z.array(Variant).default([]),
+	variants: z.array(Variant).max(500).default([]),
 	/** A strategy that does not apply to a step: "there is no field to leave empty". */
-	skipped: z.array(z.object({ strategy: StrategyIdSchema, step: Id, why: z.string().min(1) })).default([]),
+	skipped: z
+		.array(z.object({ strategy: StrategyIdSchema, step: Id, why: z.string().min(1).max(TEXT) }))
+		.max(2000)
+		.default([]),
 });
 export type Breaks = z.infer<typeof Breaks>;
 

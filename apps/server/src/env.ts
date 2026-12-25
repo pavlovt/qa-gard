@@ -22,7 +22,20 @@ export const envSchema = z.object({
 	 * The address people open the dashboard at, such as `https://qa.example.com`, when a proxy
 	 * in front changes the `Host` header. Requests from its pages are then not taken for another site's.
 	 */
-	QA_GARD_ORIGIN: z.url().optional(),
+	QA_GARD_ORIGIN: z
+		.url({ protocol: /^https?$/ })
+		// only scheme, host and port: a slash at the end would never match what a browser sends
+		.transform((url) => new URL(url).origin)
+		.optional(),
+	/**
+	 * `true` when a proxy you run stands in front: the address of a request, for the limits on
+	 * sign-in and for the audit log, is then the last one in `X-Forwarded-For`. Never without
+	 * such a proxy: the header would be the client's own word.
+	 */
+	QA_GARD_TRUST_PROXY: z
+		.enum(['true', 'false', '1', '0'])
+		.default('false')
+		.transform((value) => value === 'true' || value === '1'),
 	/**
 	 * More names the server answers to, separated by commas: the one a proxy puts in the
 	 * `Host` header, such as `qa-gard` between containers. Without the port.

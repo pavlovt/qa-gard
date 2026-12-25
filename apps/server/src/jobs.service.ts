@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import {
 	coverage,
 	costOf,
@@ -51,7 +52,7 @@ import { HttpException, Injectable, inject, type OnApplicationBootstrap, type On
 import { AutomationService, Clock } from './automation.service.js';
 import { Database } from './db.js';
 import { AccountService } from './accounts.service.js';
-import { Agents, Executors } from './executors.js';
+import { Agents, Artifacts, Executors } from './executors.js';
 import { GroupService } from './groups.service.js';
 import { badRequest, conflict, notFound } from './problems.js';
 import { ProjectService } from './projects.service.js';
@@ -151,8 +152,10 @@ const reasonOf = (error: unknown): Text => {
  */
 @Injectable()
 export class JobService implements OnApplicationBootstrap, OnApplicationShutdown {
-	private sql = inject(Database).sql;
+	private db = inject(Database);
+	private sql = this.db.sql;
 	private projects = inject(ProjectService);
+	private artifacts = inject(Artifacts);
 	private executors = inject(Executors);
 	private agents = inject(Agents);
 	private accounts = inject(AccountService);
@@ -198,7 +201,15 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 */
 	runSchedules(now = this.clock.now()) {
 		if (this.closing) return;
-		for (const { id, schedule } of this.automation.due(now)) {
+		let due: ReturnType<AutomationService['due']>;
+		try {
+			due = this.automation.due(now);
+		} catch (error) {
+			// thrown from a timer, it would end the server: the next look tries again
+			console.error(`qa-gard: the schedules could not be read: ${error instanceof Error ? error.message : error}`);
+			return;
+		}
+		for (const { id, schedule } of due) {
 			try {
 				this.startSuite(id, undefined, schedule.devices, true);
 				this.automation.started(id, now, { ok: true });
@@ -965,18 +976,27 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			// a job that went on would write into a history that is gone
 			await this.stopProject(projectId);
 			await this.groups.removeFiles(project);
-			// what a group spent was spent: it stays with its project when the group's history goes
-			if (project.parentId !== undefined) {
-				this.sql
-					.prepare(
-						`insert into model_calls (project_id, at, data)
-						select ?, e.at, e.data from job_events e join jobs j on j.id = e.job_id
-						where j.project_id = ? and json_extract(e.data, '$.type') = 'usage'
-						union all select ?, at, data from model_calls where project_id = ?`,
-					)
-					.run(project.parentId, projectId, project.parentId, projectId);
+			const jobs = this.sql.prepare('select id from jobs where project_id = ?').all(projectId) as { id: string }[];
+			// the spending moves and the history goes together, or neither: it is never counted twice
+			this.db.transaction(() => {
+				// what a group spent was spent: it stays with its project when the group's history goes
+				if (project.parentId !== undefined) {
+					this.sql
+						.prepare(
+							`insert into model_calls (project_id, at, data)
+							select ?, e.at, e.data from job_events e join jobs j on j.id = e.job_id
+							where j.project_id = ? and json_extract(e.data, '$.type') = 'usage'
+							union all select ?, at, data from model_calls where project_id = ?`,
+						)
+						.run(project.parentId, projectId, project.parentId, projectId);
+				}
+				this.projects.remove(projectId);
+			});
+			// the screenshots of its runs show the app, and nothing leads to them any more
+			for (const { id } of jobs) {
+				const dir = this.artifacts.dir(id);
+				if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
 			}
-			this.projects.remove(projectId);
 		} finally {
 			this.groups.removing.delete(projectId);
 		}
@@ -1014,15 +1034,17 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	/** Stores a new set, and forgets the oldest of its project. */
 	private remember(run: SuiteRun) {
-		this.sql
-			.prepare('insert into suites (id, project_id, created_at, finished, data) values (?, ?, ?, ?, ?)')
-			.run(run.id, run.projectId, run.createdAt, run.finished ? 1 : 0, JSON.stringify(run));
-		this.sql
-			.prepare(
-				`delete from suites where project_id = ? and rowid not in
-				(select rowid from suites where project_id = ? order by rowid desc limit ${keptSuites})`,
-			)
-			.run(run.projectId, run.projectId);
+		this.db.transaction(() => {
+			this.sql
+				.prepare('insert into suites (id, project_id, created_at, finished, data) values (?, ?, ?, ?, ?)')
+				.run(run.id, run.projectId, run.createdAt, run.finished ? 1 : 0, JSON.stringify(run));
+			this.sql
+				.prepare(
+					`delete from suites where project_id = ? and rowid not in
+					(select rowid from suites where project_id = ? order by rowid desc limit ${keptSuites})`,
+				)
+				.run(run.projectId, run.projectId);
+		});
 	}
 
 	private save(run: SuiteRun) {
@@ -1339,10 +1361,23 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			);
 
 		this.live.set(job.id, live);
-		live.done = (needs ? this.withNeeds(needs, control, emit, () => work(control)) : work(control)).finally(() => {
-			this.live.delete(job.id);
-			for (const wake of live.listeners) wake();
-		});
+		live.done = (needs ? this.withNeeds(needs, control, emit, () => work(control)) : work(control))
+			.catch((error: unknown) => {
+				// Work that throws has told nobody how it ended. Nothing waits for this promise
+				// but the shutdown, so without this the job would stay "running" for good.
+				console.error(
+					`qa-gard: job ${job.id} failed: ${error instanceof Error ? (error.stack ?? error.message) : error}`,
+				);
+				try {
+					if (!isFinal(this.get(job.id).status)) emit({ type: 'status', status: 'error' });
+				} catch {
+					// its project is gone, or the database is closed
+				}
+			})
+			.finally(() => {
+				this.live.delete(job.id);
+				for (const wake of live.listeners) wake();
+			});
 		return job;
 	}
 
@@ -1457,13 +1492,16 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 
 	private record(jobId: string, seq: number, event: JobEventData) {
 		const at = new Date().toISOString();
-		this.sql
-			.prepare('insert into job_events (job_id, seq, at, data) values (?, ?, ?, ?)')
-			.run(jobId, seq, at, JSON.stringify(event));
-		if (event.type === 'status') {
+		// the event and the status it tells are one fact: a job never ends in its events alone
+		this.db.transaction(() => {
 			this.sql
-				.prepare('update jobs set status = ?, finished_at = ? where id = ?')
-				.run(event.status, isFinal(event.status) ? at : null, jobId);
-		}
+				.prepare('insert into job_events (job_id, seq, at, data) values (?, ?, ?, ?)')
+				.run(jobId, seq, at, JSON.stringify(event));
+			if (event.type === 'status') {
+				this.sql
+					.prepare('update jobs set status = ?, finished_at = ? where id = ?')
+					.run(event.status, isFinal(event.status) ? at : null, jobId);
+			}
+		});
 	}
 }

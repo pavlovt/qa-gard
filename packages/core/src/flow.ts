@@ -2,12 +2,18 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { Device } from './device.js';
 
-const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lower-case letters, digits and hyphens');
+const id = z
+	.string()
+	.max(100)
+	.regex(/^[a-z0-9][a-z0-9-]*$/, 'use lower-case letters, digits and hyphens');
+
+/** The longest a text of a flow may be. A flow is read by a model at every step: one that is larger is a mistake or an attack. */
+export const TEXT = 4000;
 
 /** One action, in plain words: "add the first product to the cart". */
 export const Step = z.object({
 	id,
-	do: z.string().min(1),
+	do: z.string().min(1).max(TEXT),
 	/**
 	 * In a break attempt: the app may refuse this step, and that is a correct outcome. The
 	 * steps after it are then left out, and the checks decide. Without it a step that cannot
@@ -20,9 +26,9 @@ export type Step = z.infer<typeof Step>;
 /** One thing that must be true at the end: "the order page shows an order number". */
 export const Check = z.object({
 	id,
-	expect: z.string().min(1),
+	expect: z.string().min(1).max(TEXT),
 	/** In a draft: where the expectation comes from, such as `file:docs/orders.md` or `answer:refund-rule`. */
-	source: z.string().min(1).optional(),
+	source: z.string().min(1).max(300).optional(),
 	/**
 	 * In a draft: only the implementation stands behind this check, so it may be describing a
 	 * bug as the rule. A person confirms or rewords it before the flow is accepted.
@@ -32,7 +38,7 @@ export const Check = z.object({
 export type Check = z.infer<typeof Check>;
 
 /** A state the app must never reach, whatever a user does: "an order exists without a payment". */
-export const Never = z.object({ id, expect: z.string().min(1) });
+export const Never = z.object({ id, expect: z.string().min(1).max(TEXT) });
 export type Never = z.infer<typeof Never>;
 
 /**
@@ -41,21 +47,21 @@ export type Never = z.infer<typeof Never>;
  */
 export const Flow = z.object({
 	id,
-	title: z.string().min(1),
+	title: z.string().min(1).max(300),
 	/** What the user is trying to do, in one sentence. */
-	goal: z.string().min(1),
+	goal: z.string().min(1).max(TEXT),
 	/** The role to run as, a name from the app knowledge; none means a visitor. */
-	role: z.string().min(1).optional(),
+	role: z.string().min(1).max(300).optional(),
 	/** Data that must exist before the run: "a delivered order". */
-	needs: z.array(z.string().min(1)).default([]),
-	steps: z.array(Step).min(1),
-	checks: z.array(Check).min(1),
+	needs: z.array(z.string().min(1).max(300)).max(50).default([]),
+	steps: z.array(Step).min(1).max(200),
+	checks: z.array(Check).min(1).max(100),
 	/** What must never be true at the end, in a run of the flow or of any break attempt on it. */
-	never: z.array(Never).default([]),
+	never: z.array(Never).max(100).default([]),
 	/** The screens the flow is for: `[desktop]` keeps it out of the runs on a phone. Every screen when left out. */
 	devices: z.array(Device).min(1).optional(),
 	/** In a draft a model proposed: why this flow is worth having. */
-	why: z.string().min(1).optional(),
+	why: z.string().min(1).max(TEXT).optional(),
 });
 export type Flow = z.infer<typeof Flow>;
 

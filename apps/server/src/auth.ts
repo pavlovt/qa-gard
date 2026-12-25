@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createTables } from 'brace-auth';
 import { cookieSession, createAuth } from 'brace-auth/hono';
 import { braceAuthToken, userKey } from 'hinojs/brace-auth';
+import type { AuditLog } from './audit.js';
 import type { Env } from './env.js';
 import { ADMIN, builtInRoles, MEMBER, type Permission, permissions } from './permissions.js';
 import { createRoles } from './roles.js';
@@ -25,7 +26,11 @@ export const invitedRole = (data: Record<string, unknown>) =>
  * The session is an `HttpOnly` cookie, because the dashboard calls the API from the browser,
  * and its event streams and screenshots cannot send a header.
  */
-export function makeAuth(db: DatabaseSync, env: Pick<Env, 'QA_GARD_AUTH' | 'QA_GARD_ORIGIN'>) {
+export function makeAuth(
+	db: DatabaseSync,
+	env: Pick<Env, 'QA_GARD_AUTH' | 'QA_GARD_ORIGIN'>,
+	audit?: Pick<AuditLog, 'record' | 'addressOf'>,
+) {
 	createTables(db);
 	const columns = (db.prepare('pragma table_info(users)').all() as { name: string }[]).map((column) => column.name);
 	if (!columns.includes('role')) db.exec("alter table users add column role text not null default 'member'");
@@ -45,6 +50,22 @@ export function makeAuth(db: DatabaseSync, env: Pick<Env, 'QA_GARD_AUTH' | 'QA_G
 			return { role: roles.has(role) ? role : 'viewer' };
 		},
 		me: () => ({}),
+		// the limits on sign-in count by address too, and every sign-in and refusal is written down
+		...(audit
+			? {
+					addressOf: (c) => audit.addressOf(c),
+					onEvent: (c, event) =>
+						audit.record(
+							{
+								action: event.action,
+								actor: event.actor ?? '',
+								...(event.subjectId ? { subject: event.subjectId } : {}),
+								...(event.details ? { details: event.details } : {}),
+							},
+							c,
+						),
+				}
+			: {}),
 		session: cookieSession({
 			name: 'qa_gard_session',
 			path: '/api',

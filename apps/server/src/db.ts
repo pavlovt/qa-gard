@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Injectable, inject, type OnApplicationShutdown } from 'hinojs';
@@ -65,9 +65,12 @@ export class Database implements OnApplicationShutdown {
 
 	constructor() {
 		const dir = inject(Env).QA_GARD_DATA;
-		if (dir !== ':memory:') mkdirSync(dir, { recursive: true });
+		// the folder holds test passwords and what runs found: for this account alone, where the system has such rights
+		if (dir !== ':memory:') mkdirSync(dir, { recursive: true, mode: 0o700 });
 		this.sql = new DatabaseSync(dir === ':memory:' ? dir : join(dir, 'qa-gard.db'));
-		this.sql.exec('pragma foreign_keys = on; pragma journal_mode = wal;');
+		// `pnpm mcp-token` and `pnpm reset-password` write to the same file: wait for them, do not fail
+		this.sql.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000;');
+		if (dir !== ':memory:') ownerOnly(dir);
 		this.sql.exec(schema);
 		const columnsOf = (table: 'projects' | 'jobs' | 'accounts') =>
 			(this.sql.prepare(`pragma table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
@@ -110,9 +113,46 @@ export class Database implements OnApplicationShutdown {
 		this.sql.exec(
 			'create unique index if not exists group_name on projects(parent_id, name) where parent_id is not null',
 		);
+		// what is read by project on every page of the dashboard
+		this.sql.exec(`
+			create index if not exists suites_project on suites(project_id, created_at);
+			create index if not exists model_calls_project on model_calls(project_id, at);
+			create index if not exists projects_parent on projects(parent_id);
+		`);
+	}
+
+	/**
+	 * Runs `work` so that all of what it writes is kept, or none of it. `work` must not wait
+	 * for anything: the database is one connection, and whatever else ran meanwhile would be
+	 * part of the same transaction. A call inside another is part of the outer one.
+	 */
+	transaction<T>(work: () => T): T {
+		if (this.sql.isTransaction) return work();
+		this.sql.exec('begin immediate');
+		try {
+			const result = work();
+			this.sql.exec('commit');
+			return result;
+		} catch (error) {
+			this.sql.exec('rollback');
+			throw error;
+		}
 	}
 
 	onApplicationShutdown() {
 		this.sql.close();
+	}
+}
+
+/** Takes the data folder and the database away from the other accounts of the machine. Windows keeps its own rights. */
+export function ownerOnly(dir: string) {
+	if (process.platform === 'win32') return;
+	try {
+		chmodSync(dir, 0o700);
+		for (const name of ['qa-gard.db', 'qa-gard.db-wal', 'qa-gard.db-shm', 'audit.log']) {
+			if (existsSync(join(dir, name))) chmodSync(join(dir, name), 0o600);
+		}
+	} catch {
+		// a folder of another owner, or a file system without rights: the server still runs
 	}
 }

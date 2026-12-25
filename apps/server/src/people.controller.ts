@@ -2,6 +2,7 @@ import { Controller, Delete, Get, HttpCode, type Input, inject, Patch, Post, Pub
 import { Auth } from 'hinojs/auth';
 import type { Context } from 'hono';
 import { z } from 'zod';
+import { AuditLog } from './audit.js';
 import { CurrentUser } from './auth.js';
 import { Env } from './env.js';
 import { PeopleService } from './people.service.js';
@@ -20,6 +21,7 @@ const setRole = { ...byId, body: z.object({ role }) };
 const permissions = z.array(z.string().min(1).max(100)).max(100);
 const newRole = { body: z.object({ name: z.string().trim().toLowerCase().min(1).max(40), permissions }) };
 const byName = { params: z.object({ name: role }) };
+const latest = { query: z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) }) };
 const changeRole = { ...byName, body: z.object({ permissions }) };
 
 /** What the dashboard asks first: whether it has to sign in, and who is signed in. */
@@ -123,5 +125,17 @@ export class RoleController {
 	@HttpCode(204)
 	remove({ params }: Input<typeof byName>, c: Context) {
 		this.people.removeRole(params.name, CurrentUser.get(c));
+	}
+}
+
+/** Who signed in and who changed what, the newest first: for who manages people. */
+@Controller('audit')
+export class AuditController {
+	private log = inject(AuditLog);
+
+	@Can('people.manage')
+	@Get('', latest)
+	list({ query }: Input<typeof latest>) {
+		return { entries: this.log.latest(query.limit) };
 	}
 }

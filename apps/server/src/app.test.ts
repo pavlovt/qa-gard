@@ -1865,3 +1865,66 @@ test('a hunt of the whole app saves what it finds as drafts, as a visitor or as 
 	});
 	await api.close();
 });
+
+test('every answer forbids frames and referrers, and a body larger than any route takes is refused', async () => {
+	const api = await app();
+	for (const path of ['/api/session', '/api/nothing-here', '/api/projects']) {
+		const response = await api.request(path);
+		expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+		expect(response.headers.get('x-frame-options')).toBe('DENY');
+		expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+	}
+	// a refusal before any route has them too
+	const stranger = await api.request('http://evil.example/api/session');
+	expect(stranger.status).toBe(403);
+	expect(stranger.headers.get('x-frame-options')).toBe('DENY');
+
+	const large = await api.request('/api/projects', post({ path: 'x'.repeat(600 * 1024) }));
+	expect(large.status).toBe(413);
+	await api.close();
+});
+
+test('with sign-in off there are no sign-in routes, so no page can make the first account', async () => {
+	const api = await app();
+	const setup = await api.request('/api/auth/setup', post({ email: 'first@example.com', password: 'long enough 123' }));
+	expect(await json(setup)).toMatchObject({ status: 404, code: 'sign_in_off' });
+	expect(setup.headers.get('x-frame-options')).toBe('DENY');
+	expect((await api.request('/api/auth/status')).status).toBe(404);
+	await api.close();
+});
+
+test('settings are changed all together or not at all', async () => {
+	const api = await app();
+	const project = await json(await api.request('/api/projects', post({ path: repository() })));
+	const patch = (body: unknown) =>
+		api.request(`/api/projects/${project.id}`, {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+	const schedule = { at: '06:30', days: [1], devices: ['desktop'] };
+	// the schedule is refused without a limit: the description of the same request is not kept
+	const refused = await patch({ description: 'New words', limit: null, schedule });
+	expect(await json(refused)).toMatchObject({ status: 400, code: 'schedule_needs_limit' });
+	expect((await json(await api.request(`/api/projects/${project.id}`))).project.description).toBeUndefined();
+	await api.close();
+});
+
+test('the audit log says who signed in, who failed to, and who changed what', async () => {
+	const { api, admin, join, as } = await withPeople();
+	const member = await join('mem@example.com', 'member');
+	await api.request('/api/auth/login', post({ email: 'mem@example.com', password: 'not the password' }));
+	expect((await as(admin, 'POST', '/roles', { name: 'reader', permissions: [] })).status).toBe(201);
+
+	// not for everyone: the log names people and what they did
+	expect((await as(member.cookie, 'GET', '/audit')).status).toBe(403);
+	const { entries } = await json(await as(admin, 'GET', '/audit'));
+	const actions = entries.map((entry: { action: string }) => entry.action);
+	expect(actions).toContain('auth.setup');
+	expect(actions).toContain('auth.login_failed');
+	expect(entries[0]).toMatchObject({ action: 'POST /roles', actor: ana.email, details: { status: 201 } });
+	// what was sent is never part of it
+	expect(JSON.stringify(entries)).not.toContain('not the password');
+	await api.close();
+});

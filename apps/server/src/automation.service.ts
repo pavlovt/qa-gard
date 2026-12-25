@@ -39,6 +39,14 @@ type Started = Outcome & { day: string | null };
 
 const read = <T>(text: string | null): T | null => (text ? (JSON.parse(text) as T) : null);
 
+/** The kind of a failed request, such as `ECONNREFUSED`: a short code and nothing the other side said. */
+function failure(error: unknown) {
+	if (error instanceof Error && error.name === 'TimeoutError') return 'timed out';
+	const cause = error instanceof Error ? (error.cause ?? error) : undefined;
+	const code = (cause as { code?: unknown } | undefined)?.code;
+	return typeof code === 'string' && /^[A-Z0-9_]{1,40}$/.test(code) ? code : 'request failed';
+}
+
 /** How long a notification may take. */
 const NOTIFY_TIMEOUT = 10_000;
 
@@ -83,6 +91,13 @@ export class AutomationService {
 	 */
 	setSchedule(id: string, schedule: Schedule | null) {
 		this.row(id);
+		// a git project has no folder of its own to run in: its flow groups have the schedules
+		if (schedule && this.projects.get(id).url !== undefined) {
+			throw badRequest(
+				'schedule_not_for_git',
+				'A git project has no runs of its own: give the schedule to a flow group',
+			);
+		}
 		if (schedule && this.projects.limit(id) === null) {
 			throw badRequest('schedule_needs_limit', 'A schedule needs a spending limit for a set of runs');
 		}
@@ -203,10 +218,9 @@ export class AutomationService {
 				await response.body?.cancel().catch(() => {});
 				outcome = response.ok ? { at, ok: true } : { at, ok: false, detail: `HTTP ${response.status}` };
 			} catch (error) {
-				const cause =
-					error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
-				// never the address: it may hold a secret
-				outcome = { at, ok: false, detail: cause.replaceAll(notify.url, 'the address').slice(0, 200) };
+				// Never the words of the error: they hold the address, which may be a secret, and
+				// what answered at an address inside the network. Only the kind of failure.
+				outcome = { at, ok: false, detail: failure(error) };
 			}
 			this.sql.prepare('update projects set notify_last = ? where id = ?').run(JSON.stringify(outcome), project.id);
 		} catch {

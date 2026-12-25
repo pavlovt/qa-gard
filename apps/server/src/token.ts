@@ -25,7 +25,8 @@ if (!email || !Number.isInteger(days) || days < 1 || days > 365) {
 const env = parseConfig(envSchema);
 mkdirSync(env.QA_GARD_DATA, { recursive: true });
 const db = new DatabaseSync(join(env.QA_GARD_DATA, 'qa-gard.db'));
-db.exec('pragma foreign_keys = on');
+// the server may be writing to the same file: wait for it
+db.exec('pragma foreign_keys = on; pragma busy_timeout = 5000');
 createTables(db);
 const user = db.prepare('select id from users where email = ?').get(email) as { id: string } | undefined;
 if (!user) {

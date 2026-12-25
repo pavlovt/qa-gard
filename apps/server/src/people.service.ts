@@ -39,6 +39,8 @@ export class PeopleService {
 	private sql = inject(Database).sql;
 	private accounts = inject(Accounts);
 	private invites = createInvites(this.sql);
+	// a link that gives an account away is good for a day, not for the week of an invite
+	private resets = createInvites(this.sql, { days: 1 });
 	private known = this.accounts.roles;
 
 	/** Whether the first account is still to be made. */
@@ -142,11 +144,7 @@ export class PeopleService {
 	reset(id: string, by: Caller) {
 		const user = this.get(id);
 		this.within(by, this.known.permissionsOf(user.role));
-		const { invite, token } = this.invites.issue(
-			user.email,
-			{ role: user.role },
-			{ userId: user.id, createdBy: by.id },
-		);
+		const { invite, token } = this.resets.issue(user.email, { role: user.role }, { userId: user.id, createdBy: by.id });
 		return { id: invite.id, email: user.email, expiresAt: invite.expiresAt, token };
 	}
 
