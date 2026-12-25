@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.5
+
+**Changed**
+
+- The sign-in is brace-auth 0.6.0 (from 0.5.0), vendored. Its table of API keys, which qa-gard
+  does not use, is called `auth_api_keys`; a database that 0.20.4 started on gets the new name
+  by itself at the next start.
+
 ## 0.20.4
 
 **Changed**

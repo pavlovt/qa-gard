@@ -99,8 +99,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/scan
       brace-auth:
-        specifier: file:../../vendor/brace-auth-0.5.0.tgz
-        version: file:vendor/brace-auth-0.5.0.tgz(hono@5.0.5)(typescript@6.0.3)
+        specifier: file:../../vendor/brace-auth-0.6.0.tgz
+        version: file:vendor/brace-auth-0.6.0.tgz(hono@5.0.5)(typescript@6.0.3)
       hinojs:
         specifier: file:../../vendor/hinojs-0.29.0.tgz
         version: file:vendor/hinojs-0.29.0.tgz(@braceml/html@0.8.1)(@hono/node-server@2.1.13(hono@5.0.5))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(esbuild@0.28.2)(hono@5.0.5)(zod@4.6.7)
@@ -1279,9 +1279,9 @@ packages:
     resolution: {integrity: sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==}
     engines: {node: '>=18'}
 
-  brace-auth@file:vendor/brace-auth-0.5.0.tgz:
-    resolution: {integrity: sha512-P/A6W3SsmsqsgihJjt5zw2XcnpSI97vLFn8kZtNL9uwr89w6WEaXw3il4qsx1Bh4OJoFcJ6Mah1aQMaCQqiDfg==, tarball: file:vendor/brace-auth-0.5.0.tgz}
-    version: 0.5.0
+  brace-auth@file:vendor/brace-auth-0.6.0.tgz:
+    resolution: {integrity: sha512-TOi0Z3Oi5Z1hP0lkPfzaewHl5jZ4C+LCJH8JKHfTi2vd1KBYh7tH7B+Fo5FChFSdapro3eJUq2+hbio3m6XTEA==, tarball: file:vendor/brace-auth-0.6.0.tgz}
+    version: 0.6.0
     engines: {node: '>=20'}
     peerDependencies:
       '@simplewebauthn/server': ^13.0.0
@@ -2963,7 +2963,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  brace-auth@file:vendor/brace-auth-0.5.0.tgz(hono@5.0.5)(typescript@6.0.3):
+  brace-auth@file:vendor/brace-auth-0.6.0.tgz(hono@5.0.5)(typescript@6.0.3):
     dependencies:
       hono: 5.0.5
       valibot: 1.6.0(typescript@6.0.3)

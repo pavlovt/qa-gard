@@ -1,6 +1,6 @@
 {
 	"name": "@qa-gard/dashboard",
-	"version": "0.20.4",
+	"version": "0.20.5",
 	"private": true,
 	"type": "module",
 	"imports": {
