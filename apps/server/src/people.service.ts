@@ -1,4 +1,4 @@
-import { createInvites } from 'brace-auth';
+import { createInvites, hashToken } from 'brace-auth';
 import { Injectable, inject } from 'hinojs';
 import { Accounts, type Caller, invitedRole, type Role, type User } from './auth.js';
 import { Database } from './db.js';
@@ -34,6 +34,10 @@ function refusal(error: unknown): unknown {
  * only a role whose permissions are all among their own. So someone who was let manage people
  * cannot make themself, or a friend, an admin.
  */
+/** How much of a session's hash names it. */
+const SESSION_ID = 16;
+export type SessionInfo = { id: string; expiresAt: string; current: boolean };
+
 @Injectable()
 export class PeopleService {
 	private sql = inject(Database).sql;
@@ -141,6 +145,44 @@ export class PeopleService {
 	 * it is used. Whoever holds the link gets the account, so it is made only for an account
 	 * that may do no more than its maker.
 	 */
+	sessionsOf(id: string, by: Caller, token?: string) {
+		const user = this.get(id);
+		if (user.id !== by.id) this.within(by, this.known.permissionsOf(user.role));
+		return this.sessions(user.id, token);
+	}
+
+	/**
+	 * Where an account is signed in: every browser, and every token of `pnpm mcp-token`. A
+	 * session is known by the start of its hash, which lets nobody in; the token is never kept.
+	 */
+	sessions(userId: string, token?: string): SessionInfo[] {
+		const current = token ? hashToken(token) : null;
+		const rows = this.sql
+			.prepare('select token_hash, expires_at from sessions where user_id = ? and expires_at > ? order by expires_at')
+			.all(userId, new Date().toISOString()) as { token_hash: string; expires_at: string }[];
+		return rows.map((row) => ({
+			id: row.token_hash.slice(0, SESSION_ID),
+			expiresAt: row.expires_at,
+			current: row.token_hash === current,
+		}));
+	}
+
+	/** Ends one session of an account, or with no `sessionId` all of them: whoever holds it is signed out at once. */
+	endSessions(id: string, by: Caller, sessionId?: string) {
+		const user = by.id === id ? by : this.get(id);
+		// signing someone out is no more than removing them: only within what the caller may do
+		if (user.id !== by.id) this.within(by, this.known.permissionsOf(user.role));
+		const ended =
+			sessionId === undefined
+				? this.sql.prepare('delete from sessions where user_id = ?').run(user.id)
+				: this.sql
+						.prepare('delete from sessions where user_id = ? and substr(token_hash, 1, ?) = ?')
+						.run(user.id, SESSION_ID, sessionId);
+		if (sessionId !== undefined && !ended.changes) {
+			throw notFound('session_not_found', `There is no session ${sessionId}`);
+		}
+	}
+
 	reset(id: string, by: Caller) {
 		const user = this.get(id);
 		this.within(by, this.known.permissionsOf(user.role));

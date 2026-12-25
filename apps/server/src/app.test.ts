@@ -1995,3 +1995,36 @@ test('a job older than the days to keep is forgotten, and what it cost stays cou
 	expect((await json(await api.request(`/api/projects/${project.id}/spend`))).total).toBe(spentBefore);
 	await api.close();
 });
+
+test('an account sees where it is signed in and ends a session; who manages people signs someone out', async () => {
+	const { api, admin, join, as } = await withPeople();
+	const bo = await join('bo@example.com');
+	// a second sign-in of the same account, as another browser would be
+	const second = cookieOf(
+		await api.request('/api/auth/login', post({ email: 'bo@example.com', password: 'a long enough one' })),
+	);
+	const mine = await json(await as(bo.cookie, 'GET', '/sessions'));
+	expect(mine).toHaveLength(2);
+	expect(mine.filter((session: { current: boolean }) => session.current)).toHaveLength(1);
+	// nothing of it lets anyone in: an id of sixteen characters and a date
+	expect(Object.keys(mine[0]).sort()).toEqual(['current', 'expiresAt', 'id']);
+
+	const other = mine.find((session: { current: boolean }) => !session.current);
+	expect((await as(bo.cookie, 'DELETE', `/sessions/${other.id}`)).status).toBe(204);
+	expect((await as(second, 'GET', '/projects')).status).toBe(401);
+	expect((await as(bo.cookie, 'GET', '/projects')).status).toBe(200);
+	expect(await json(await as(bo.cookie, 'DELETE', `/sessions/${other.id}`))).toMatchObject({
+		status: 404,
+		code: 'session_not_found',
+	});
+
+	// a member does not look at, or end, the sessions of others
+	const people = await json(await as(admin, 'GET', '/users'));
+	const ana = people.find((person: { id: string }) => person.id !== bo.id);
+	expect((await as(bo.cookie, 'GET', `/users/${ana.id}/sessions`)).status).toBe(403);
+	expect((await as(bo.cookie, 'DELETE', `/users/${ana.id}/sessions`)).status).toBe(403);
+	expect(await json(await as(admin, 'GET', `/users/${bo.id}/sessions`))).toHaveLength(1);
+	expect((await as(admin, 'DELETE', `/users/${bo.id}/sessions`)).status).toBe(204);
+	expect((await as(bo.cookie, 'GET', '/projects')).status).toBe(401);
+	await api.close();
+});

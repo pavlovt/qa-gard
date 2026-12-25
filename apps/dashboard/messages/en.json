@@ -609,6 +609,7 @@
 	"link_reset": "new password",
 	"link_until": "until {day}",
 	"revoke": "Take back",
+	"msg_session_not_found": "This session has ended already.",
 	"msg_user_not_found": "This person has no account any more.",
 	"msg_user_exists": "{email} has an account already.",
 	"msg_invite_not_found": "This link was used or taken back already.",

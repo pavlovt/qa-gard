@@ -3,7 +3,7 @@ import { Auth } from 'hinojs/auth';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { AuditLog } from './audit.js';
-import { CurrentUser } from './auth.js';
+import { Accounts, CurrentUser } from './auth.js';
 import { Env } from './env.js';
 import { PeopleService } from './people.service.js';
 import { Can, MEMBER } from './permissions.js';
@@ -18,6 +18,9 @@ const invite = {
 	}),
 };
 const setRole = { ...byId, body: z.object({ role }) };
+const sessionId = z.string().regex(/^[0-9a-f]{16}$/);
+const ownSession = { params: z.object({ sessionId }) };
+const session = { params: z.object({ id: z.uuid(), sessionId }) };
 const permissions = z.array(z.string().min(1).max(100)).max(100);
 const newRole = { body: z.object({ name: z.string().trim().toLowerCase().min(1).max(40), permissions }) };
 const byName = { params: z.object({ name: role }) };
@@ -45,6 +48,25 @@ export class SessionController {
 	}
 }
 
+/** Where the caller is signed in: every browser, and every token of `pnpm mcp-token`. Anyone may end their own. */
+@Controller('sessions')
+export class OwnSessionController {
+	private people = inject(PeopleService);
+	private accounts = inject(Accounts);
+
+	@Get('')
+	list(_input: Input, c: Context) {
+		return this.people.sessions(CurrentUser.get(c).id, this.accounts.tokenOf(c));
+	}
+
+	@Delete(':sessionId', ownSession)
+	@HttpCode(204)
+	end({ params }: Input<typeof ownSession>, c: Context) {
+		const me = CurrentUser.get(c);
+		this.people.endSessions(me.id, me, params.sessionId);
+	}
+}
+
 /** The people who sign in to qa-gard. Everyone sees who they are; who manages people invites, removes and gives roles. */
 @Controller('users')
 export class UserController {
@@ -66,6 +88,28 @@ export class UserController {
 	@HttpCode(204)
 	remove({ params }: Input<typeof byId>, c: Context) {
 		this.people.remove(params.id, CurrentUser.get(c));
+	}
+
+	/** Where someone is signed in: browsers and tokens. */
+	@Can('people.manage')
+	@Get(':id/sessions', byId)
+	sessions({ params }: Input<typeof byId>, c: Context) {
+		return this.people.sessionsOf(params.id, CurrentUser.get(c));
+	}
+
+	/** Signs someone out everywhere: every browser and every token. */
+	@Can('people.manage')
+	@Delete(':id/sessions', byId)
+	@HttpCode(204)
+	endSessions({ params }: Input<typeof byId>, c: Context) {
+		this.people.endSessions(params.id, CurrentUser.get(c));
+	}
+
+	@Can('people.manage')
+	@Delete(':id/sessions/:sessionId', session)
+	@HttpCode(204)
+	endSession({ params }: Input<typeof session>, c: Context) {
+		this.people.endSessions(params.id, CurrentUser.get(c), params.sessionId);
 	}
 
 	/** A link that lets someone set a new password. */

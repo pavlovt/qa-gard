@@ -12,6 +12,7 @@ import {
 	AuditController,
 	InviteController,
 	RoleController,
+	OwnSessionController,
 	SessionController,
 	UserController,
 } from './people.controller.js';
@@ -28,6 +29,7 @@ export const options = {
 		JobController,
 		StatusController,
 		SessionController,
+		OwnSessionController,
 		UserController,
 		InviteController,
 		RoleController,
