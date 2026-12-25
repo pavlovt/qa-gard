@@ -118,14 +118,15 @@ export const writeQuestions = (questions: Questions) =>
 	stringify(questions, { lineWidth: 100 });
 
 /**
- * A new scan replaces what the last scan found and keeps what people said: facts from an
- * answer stay, and so does a question that was answered, with its answer.
+ * A new scan replaces what the last scan found, and keeps what people said and what was
+ * seen in the running app: facts from an answer or from the browser stay, and so does a
+ * question that was answered, with its answer.
  */
 export function mergeScan(
 	old: { facts: Fact[]; questions: Question[] },
 	scanned: { facts: Fact[]; questions: Question[] },
 ): { facts: Fact[]; questions: Question[] } {
-	const kept = old.facts.filter((fact) => fact.source.startsWith('answer:'));
+	const kept = old.facts.filter((fact) => fact.source.startsWith('answer:') || fact.source.startsWith('browser:'));
 	const keptIds = new Set(kept.map((fact) => fact.id));
 	const answered = old.questions.filter((question) => question.answer);
 	const answeredIds = new Set(answered.map((question) => question.id));

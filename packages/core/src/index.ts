@@ -19,6 +19,7 @@ export {
 export {
 	type Automation,
 	dayOf,
+	dueDay,
 	isDue,
 	type Notice,
 	Notify,

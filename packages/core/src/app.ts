@@ -483,6 +483,12 @@ export async function killTree(child: ChildProcess): Promise<boolean> {
 	const { pid } = child;
 	if (!pid) return false;
 	const exited = gone(child) ? Promise.resolve() : new Promise<void>((done) => child.once('exit', () => done()));
+	// a process that was not started here has no record of its pipes: they are watched from now
+	const shut = (pipe: typeof child.stdout) => !pipe || pipe.destroyed || pipe.readableEnded;
+	const closedHere =
+		gone(child) && shut(child.stdout) && shut(child.stderr)
+			? Promise.resolve()
+			: new Promise<void>((done) => child.once('close', () => done()));
 	if (windows) {
 		await new Promise<void>((done) => {
 			execFile(...killer(child, pid), { windowsHide: true, timeout: 15_000 }, () => done());
@@ -498,7 +504,7 @@ export async function killTree(child: ChildProcess): Promise<boolean> {
 	}
 	await Promise.race([exited, sleep(5000, undefined, { ref: false })]);
 	// what still holds the pipes was started by the command, and was not found
-	const ended = lives.get(child)?.closed.then(() => true);
+	const ended = (lives.get(child)?.closed ?? closedHere).then(() => true);
 	const left = !(await Promise.race([ended, sleep(1000, false, { ref: false })]));
 	child.stdout?.destroy();
 	child.stderr?.destroy();

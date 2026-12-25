@@ -46,12 +46,27 @@ export const scheduleWindow = 60;
 export const dayOf = (now: Date) =>
 	`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-/** Whether a schedule asks for a start now, given the day it last started on. */
-export function isDue(schedule: Schedule, now: Date, lastDay: string | null): boolean {
-	if (!schedule.days.includes(now.getDay()) || lastDay === dayOf(now)) return false;
+/**
+ * The day whose start a schedule asks for now, or null. The time is looked for on today's
+ * date and on yesterday's: a start at 23:45 is still due at 00:10. On the day the clock
+ * skips an hour, a time inside it is the moment the clock goes on.
+ */
+export function dueDay(schedule: Schedule, now: Date): string | null {
 	const [hours, minutes] = schedule.at.split(':').map(Number) as [number, number];
-	const late = now.getHours() * 60 + now.getMinutes() - (hours * 60 + minutes);
-	return late >= 0 && late < scheduleWindow;
+	for (const back of [0, 1]) {
+		const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, hours, minutes);
+		const late = (now.getTime() - start.getTime()) / 60_000;
+		// the day is the one the time was set for, whatever the clock made of the moment
+		const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+		if (late >= 0 && late < scheduleWindow && schedule.days.includes(day.getDay())) return dayOf(day);
+	}
+	return null;
+}
+
+/** Whether a schedule asks for a start now, given the day it last started for. */
+export function isDue(schedule: Schedule, now: Date, lastDay: string | null): boolean {
+	const day = dueDay(schedule, now);
+	return day !== null && day !== lastDay;
 }
 
 /** What a notification says about a set of runs that ended. */

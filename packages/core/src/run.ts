@@ -89,7 +89,8 @@ export type RunOptions = {
  * Runs a flow: every step in order, then every check. Returns how it ended, which is also
  * the last `status` event.
  *
- * - A step that cannot be done ends the run as `failed`, and no check is evaluated.
+ * - A step that cannot be done ends the run as `failed`, and no check is evaluated; what
+ *   the generic oracles saw go wrong until then is still said.
  * - Otherwise all checks are evaluated, then the flow's `never` rules and the generic
  *   oracles, and the run passes only if every one does.
  * - A step marked `mayRefuse` that the app refuses ends the steps without failing the run.
@@ -137,6 +138,7 @@ export async function runFlow({
 
 	try {
 		emit({ type: 'status', status: 'running' });
+		await pausable();
 		await unlessStopped(
 			executor.open({
 				baseUrl,
@@ -163,7 +165,14 @@ export async function runFlow({
 				if (ok) break;
 				if (allowed) break steps;
 				const again = retry ? await unlessStopped(retry(step, result)) : null;
-				if (!again) return end('failed', message('step_not_done', { step: step.id }));
+				if (!again) {
+					// What went wrong behind the page is often why the step could not be done:
+					// a server error or a crash is said, though no check is judged.
+					const seen = executor.oracles ? await unlessStopped(executor.oracles()).catch(() => []) : [];
+					// as a line of the log, not as a check: a run that failed on a step has no verdict
+					for (const result of seen) if (!result.passed) emit({ type: 'log', message: result.evidence });
+					return end('failed', message('step_not_done', { step: step.id }));
+				}
 				step = again;
 			}
 		}

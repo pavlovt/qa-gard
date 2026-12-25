@@ -56,7 +56,10 @@ test('a variant runs as a flow under the never rules of the flow it attacks', ()
 		never: [{ id: 'no-unpaid-order', expect: 'An order exists without a payment' }],
 	});
 	expect(variantFlow(flow, twice).role).toBeUndefined();
-	expect(variantFlow(flow, visitor).role).toBe('visitor');
+	// an attempt as a visitor is logged in as nobody, whatever role the flow or the attempt names
+	expect(variantFlow(flow, visitor).role).toBeUndefined();
+	expect(variantFlow({ ...flow, role: 'admin' }, visitor).role).toBeUndefined();
+	expect(variantFlow({ ...flow, role: 'admin' }, twice).role).toBe('admin');
 	// what is written is read back the same
 	expect(parseBreaks(writeBreaks(breaks))).toEqual(breaks);
 });

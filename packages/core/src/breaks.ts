@@ -135,7 +135,8 @@ export const writeBreaks = (breaks: Breaks) =>
 
 /** A variant as the flow the runner runs: its own steps and checks, under the `never` rules of the flow it attacks. */
 export function variantFlow(flow: Flow, variant: Variant): Flow {
-	const role = variant.role ?? flow.role;
+	// an attempt as a visitor has no role, whatever the flow has: nothing else can say "nobody"
+	const role = variant.strategy === 'role-visitor' ? undefined : (variant.role ?? flow.role);
 	return {
 		id: flow.id,
 		title: variant.title,

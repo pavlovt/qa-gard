@@ -95,7 +95,7 @@ export type Login = {
 	/** The test inbox and the address the app sends this account's mail to, when the config has one. */
 	inbox?: { port: number; address: string };
 	/** The secret to type now. For `totp` it is the code of this moment. */
-	secret: (name: SecretName) => Promise<string>;
+	secret: (name: SecretName, signal?: AbortSignal) => Promise<string>;
 	/** Takes the password and the TOTP secret out of a text, for everything a model reads or writes while logged in. */
 	redact: (text: string) => string;
 };
@@ -156,10 +156,27 @@ export function accountProblem(
  * The login of a run with this role, or null when the role is not one the config logs in
  * for (a visitor, or a role qa-gard only tells the model about), or its account cannot log in.
  */
+/** Waits, unless the signal ends the wait first: then it throws the signal's reason. */
+const wait = (ms: number, signal?: AbortSignal) =>
+	new Promise<void>((resolve, reject) => {
+		if (signal?.aborted) return reject(signal.reason);
+		const stop = () => {
+			clearTimeout(timer);
+			reject(signal?.reason);
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener('abort', stop);
+			resolve();
+		}, ms);
+		signal?.addEventListener('abort', stop, { once: true });
+	});
+
 export function loginFor(config: ProjectConfig, role: string | undefined, account: Account | null): Login | null {
 	if (!role || !account || !config.login?.roles.includes(role) || accountProblem(config, role, account)) return null;
 	const { url, hint, inbox } = config.login;
 	const address = addressOf(account);
+	/** The one-time code that was given out last. */
+	let lastCode: string | undefined;
 	return {
 		role,
 		url,
@@ -168,16 +185,20 @@ export function loginFor(config: ProjectConfig, role: string | undefined, accoun
 		hasPassword: Boolean(account.password),
 		hasTotp: Boolean(account.totp),
 		...(inbox && address ? { inbox: { port: inbox.port, address } } : {}),
-		secret: async (name) => {
+		secret: async (name, signal) => {
 			if (name === 'password') {
 				if (!account.password) throw new Error('This account has no password');
 				return account.password;
 			}
 			if (!account.totp) throw new Error('This account has no TOTP secret');
-			// a code about to expire could be refused by the time it is submitted: wait for the next one
+			// A code about to expire could be refused by the time it is submitted, and one that
+			// was typed already is refused the second time: wait for the next one.
 			const left = totpRemaining();
-			if (left < 4000) await new Promise((resolve) => setTimeout(resolve, left + 200));
-			return totp(account.totp);
+			if (left < 4000 || totp(account.totp) === lastCode) {
+				await wait(left + 200, signal);
+			}
+			lastCode = totp(account.totp);
+			return lastCode;
 		},
 		redact: redactor(account),
 	};

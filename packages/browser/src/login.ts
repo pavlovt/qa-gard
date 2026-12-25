@@ -211,7 +211,7 @@ export async function logIn({ login, browser, ...options }: LogInOptions): Promi
 					};
 				}
 				if (what === 'totp' && !takesCode(field)) return notForCode;
-				const secret = await login.secret(what);
+				const secret = await login.secret(what, options.signal);
 				// the account knows its password and its TOTP secret, but not which codes were typed
 				if (what === 'totp') codes.push(secret);
 				await browser.typeSecret(secret);

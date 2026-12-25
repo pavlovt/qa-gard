@@ -1,6 +1,7 @@
 import {
 	type Automation,
 	dayOf,
+	dueDay,
 	isDue,
 	type Job,
 	type Notice,
@@ -130,11 +131,13 @@ export class AutomationService {
 
 	/** Keeps how a scheduled start went. `again`: it is tried again while its hour lasts. */
 	started(id: string, now: Date, outcome: { ok: true } | { ok: false; detail: string; again: boolean }) {
+		const schedule = read<Schedule>(this.row(id).schedule);
 		const kept: Started = {
 			at: now.toISOString(),
 			ok: outcome.ok,
 			...(outcome.ok ? {} : { detail: outcome.detail }),
-			day: !outcome.ok && outcome.again ? null : dayOf(now),
+			// the day the start was for: after midnight that is the day before
+			day: !outcome.ok && outcome.again ? null : ((schedule && dueDay(schedule, now)) ?? dayOf(now)),
 		};
 		this.sql.prepare('update projects set schedule_last = ? where id = ?').run(JSON.stringify(kept), id);
 	}
