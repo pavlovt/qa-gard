@@ -259,10 +259,8 @@ export class GitService {
 		const mine = new Promise<void>((end) => {
 			done = end;
 		});
-		this.#turns.set(
-			key,
-			before.then(() => mine),
-		);
+		const turn = before.then(() => mine);
+		this.#turns.set(key, turn);
 		try {
 			// a stop ends the waiting for the turn too
 			await new Promise<void>((go, stop) => {
@@ -277,6 +275,8 @@ export class GitService {
 			return await work();
 		} finally {
 			done();
+			// nobody waits behind this one: the repository is not remembered for ever
+			if (this.#turns.get(key) === turn) this.#turns.delete(key);
 		}
 	}
 

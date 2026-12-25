@@ -222,3 +222,10 @@ test('the secrets of a link are its tokens and every form of the whole of it', (
 	expect(linkSecrets('https://app.test/verify/482913')).toContain('482913');
 	expect(linkSecrets('not a link')).toEqual([]);
 });
+
+test('a long token of letters of one case is a secret like any other', () => {
+	const token = 'qwrtzplkjhgfdsxcvbnmqwrtzplkjhgf';
+	expect(linkSecrets(`https://app.test/confirm/${token}`)).toContain(token);
+	// ... and words stay words
+	expect(linkSecrets('https://app.test/blog/internationalization-explained')).toEqual([]);
+});

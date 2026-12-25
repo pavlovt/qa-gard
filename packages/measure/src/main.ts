@@ -13,15 +13,23 @@ import { loadSuite } from '@qa-gard/ci/suite';
 import { accountFromEnv, factLines, layout, outcome, parseMeasure, summarize } from '@qa-gard/core';
 import { measureSuite, missingAccounts, type Result } from './measure.js';
 
-const { values, positionals } = parseArgs({
-	allowPositionals: true,
-	options: {
-		steps: { type: 'string' },
-		checks: { type: 'string' },
-		repeat: { type: 'string', default: '1' },
-		out: { type: 'string' },
-	},
-});
+const { values, positionals } = (() => {
+	try {
+		return parseArgs({
+			allowPositionals: true,
+			options: {
+				steps: { type: 'string' },
+				checks: { type: 'string' },
+				repeat: { type: 'string', default: '1' },
+				out: { type: 'string' },
+			},
+		});
+	} catch (error) {
+		// an option that is not known measured nothing
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exit(2);
+	}
+})();
 // pnpm runs a script in its package's folder; INIT_CWD is where the command was typed
 const from = process.env.INIT_CWD ?? process.cwd();
 const root = resolve(from, positionals[0] ?? '.');
@@ -59,7 +67,9 @@ console.log(
 );
 
 const out = values.out ? resolve(from, values.out) : null;
-const file = out ? join(out, `measure-${models.steps}-${models.checks}.json`) : null;
+// a model's name is typed by whoever runs this: in a file's name it stays letters, digits, dots and hyphens
+const named = (model: string) => model.replace(/[^\w.-]+/g, '_');
+const file = out ? join(out, `measure-${named(models.steps)}-${named(models.checks)}.json`) : null;
 const written = { steps: models.steps, checks: models.checks };
 /** Written after every run: a measurement that breaks off has still cost its money. */
 const save = (runs: Result[]) => {
@@ -77,7 +87,14 @@ const runs = await measureSuite({
 	account,
 	signal: stopping.signal,
 	executor: (onUsage) =>
-		new ClaudeExecutor({ models, language: suite.config.language, knowledge: factLines(suite.facts), onUsage }),
+		new ClaudeExecutor({
+			models,
+			language: suite.config.language,
+			knowledge: factLines(suite.facts),
+			// as a run of the suite has them: a flow that attaches a file would fail here for no reason of the app
+			uploads: join(suite.root, layout.files),
+			onUsage,
+		}),
 	onRun: (result, all) => {
 		save(all);
 		console.log(

@@ -86,7 +86,8 @@ export async function measureSuite(options: MeasureOptions): Promise<Result[]> {
 							...(signal ? { signal } : {}),
 						},
 					);
-					if (!done) return runs; // stopped before it began
+					// stopped before it began, or in the middle: a run that was cut short measured nothing
+					if (!done || (signal?.aborted && done.status === 'stopped')) return runs;
 					const sum = (pick: (usage: Usage) => number) => usages.reduce((total, usage) => total + pick(usage), 0);
 					const result: Result = {
 						flow: item.flow.id,

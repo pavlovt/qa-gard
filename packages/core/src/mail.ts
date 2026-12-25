@@ -287,7 +287,12 @@ const plain = /^[!-?A-~]+$/;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Words, a year or a number, perhaps run together: `ten-tips-2026`, `WelcomeMail`, `spring24`. */
 const readable = (text: string) =>
-	text.split(/[-_.,;:|]/).every((part) => /^(?:[A-Z]+|[A-Za-z]?[a-z]*(?:[A-Z][a-z]{2,})*)\d{0,4}$|^\d+$/.test(part));
+	text.split(/[-_.,;:|]/).every(
+		(part) =>
+			/^(?:[A-Z]+|[A-Za-z]?[a-z]*(?:[A-Z][a-z]{2,})*)\d{0,4}$|^\d+$/.test(part) &&
+			// no word is this long: letters of one case without an end are a token written in letters only
+			!/^(?:[a-z]{25,}|[A-Z]{25,})\d{0,4}$/.test(part),
+	);
 
 /** Whether a part of an address was made by a machine to be hard to guess, and not named by a person. */
 const random = (part: string) =>
