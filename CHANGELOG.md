@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.21.0
+
+**Added**
+
+- `pnpm measure --limit <usd>`: what all the runs may spend together, as `pnpm suite` has it.
+- The seeded-bug measurement of kvesto, in `docs/measurements/kvesto`: 0 false passes of 5, 0
+  false fails of 25.
+
+**Fixed**
+
+- `pnpm measure` keeps what each failed check saw and the step a run stopped at, in the file of
+  `--out`, and prints them for a false fail. Before, only the ids of the checks were left, and a
+  run that ended at a step gave no reason at all.
+
 ## 0.20.5
 
 **Changed**

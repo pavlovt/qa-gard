@@ -333,8 +333,7 @@ of the project it is measured on.
    Done for the sample app: `pnpm measure`, `docs/measurements`, `apps/site`. (Bulgarian was added here and removed in 0.9.0; the
    language switch stays.)
    Done for brace-cms too: `docs/measurements/brace-cms`.
-   Not done: the same measurement on kvesto, which needs its bugs behind
-   switches and a way to log in.
+   Done for kvesto as well: `docs/measurements/kvesto`.
 4. App model: scan, questions, browser verification. Done: `packages/scan`, `exploreApp` in
    `packages/browser`, the project page, `docs/guide/app-model.md`. Not done: starting the
    app from `start` before exploring.

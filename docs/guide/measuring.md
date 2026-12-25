@@ -55,6 +55,7 @@ pnpm measure <repository>
 pnpm measure <repository> --steps claude-haiku-5-5        # another model for the steps
 pnpm measure <repository> --checks claude-haiku-5-5       # another model for the checks
 pnpm measure <repository> --repeat 3 --out docs/measurements
+pnpm measure <repository> --limit 5                       # US dollars, for all the runs together
 ```
 
 It needs `ANTHROPIC_API_KEY`, and nothing may be listening at `baseUrl`. It spends real
@@ -67,7 +68,11 @@ the environment, and a config with `login.inbox` has the test inbox listening. A
 that is missing stops the measurement before the first run. See [Logging in](login.md).
 
 With `--out` the file is written after every run, so a measurement that breaks off keeps
-what it has paid for.
+what it has paid for. For each failed check it has what the model saw (`evidence`), and for a
+run that ended at a step it could not do, that step and why (`stopped`).
+
+With `--limit` the run that reaches the limit is cut short and not counted, no next one
+starts, and the exit code is 2. A last answer that is on its way can go slightly over it.
 
 ## Reading the numbers
 
@@ -105,5 +110,8 @@ On a real app, brace-cms, with five flows of a few steps each, five real bugs pu
 both jobs on claude-sonnet-5-6: 0 false passes of 5, 0 false fails of 25, 30 seconds and
 $0.087 per run. The flows were written knowing the bugs, and two of them failed falsely on
 the clean app until their steps were reworded: see `docs/measurements/brace-cms`.
+
+On a second one, kvesto, measured the same way: 0 false passes of 5, 0 false fails of 25, 28
+seconds and $0.094 per run. See `docs/measurements/kvesto`.
 
 The full results are in `docs/measurements`. See also [Cost](cost.md).

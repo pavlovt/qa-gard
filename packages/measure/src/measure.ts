@@ -13,7 +13,14 @@ import {
 	type Usage,
 } from '@qa-gard/core';
 
-export type Result = MeasuredRun & { failedChecks: string[]; reason?: string };
+export type Result = MeasuredRun & {
+	failedChecks: string[];
+	/** What was seen for each failed check: without it nobody can tell a false fail from a real one. */
+	evidence?: { check: string; saw: string }[];
+	/** The step that could not be done, and why, when that is what failed the run. */
+	stopped?: { step: string; note: string };
+	reason?: string;
+};
 
 export type MeasureOptions = {
 	/** What `loadSuite` read. Its app is started with `measure.start`. */
@@ -26,6 +33,10 @@ export type MeasureOptions = {
 	/** Told after each run, with all the runs so far. */
 	onRun?: (result: Result, runs: Result[]) => void;
 	signal?: AbortSignal;
+	/** What all the runs may spend together, in US dollars. The run that reaches it is cut short and not counted. */
+	limit?: number;
+	/** Told what was spent when the limit ended the measurement before its last run. */
+	onLimit?: (spent: number) => void;
 };
 
 /** Why the measurement cannot start: a flow that logs in has no account to log in with. */
@@ -62,11 +73,17 @@ export async function measureSuite(options: MeasureOptions): Promise<Result[]> {
 	};
 
 	const runs: Result[] = [];
+	let spent = 0;
 	try {
 		for (const bug of [null, ...measure.bugs]) {
 			for (const item of suite.items) {
 				for (let n = 0; n < repeat; n++) {
 					if (signal?.aborted) return runs;
+					// sums of fractions fall a hair short of what they add up to
+					if (options.limit !== undefined && spent >= options.limit - 1e-9) {
+						options.onLimit?.(spent);
+						return runs;
+					}
 					// an app that answers already would be used as it is, with whatever bug it has
 					if (await answers(address)) {
 						throw new Error(`Something already answers at ${address}. End it first: every run starts the app itself.`);
@@ -84,10 +101,16 @@ export async function measureSuite(options: MeasureOptions): Promise<Result[]> {
 									onUsage(usage);
 								}),
 							...(signal ? { signal } : {}),
+							...(options.limit === undefined ? {} : { limit: options.limit - spent }),
 						},
 					);
+					spent += totalCost(usages) ?? 0;
 					// stopped before it began, or in the middle: a run that was cut short measured nothing
 					if (!done || (signal?.aborted && done.status === 'stopped')) return runs;
+					if (options.limit !== undefined && done.status === 'stopped') {
+						options.onLimit?.(spent);
+						return runs;
+					}
 					const sum = (pick: (usage: Usage) => number) => usages.reduce((total, usage) => total + pick(usage), 0);
 					const result: Result = {
 						flow: item.flow.id,
@@ -98,6 +121,10 @@ export async function measureSuite(options: MeasureOptions): Promise<Result[]> {
 						outputTokens: sum((u) => u.outputTokens),
 						cost: totalCost(usages),
 						failedChecks: done.failed.map((check) => check.id),
+						...(done.failed.length
+							? { evidence: done.failed.map((check) => ({ check: check.id, saw: check.evidence })) }
+							: {}),
+						...(done.stopped ? { stopped: done.stopped } : {}),
 						...(done.reason ? { reason: done.reason } : {}),
 					};
 					runs.push(result);

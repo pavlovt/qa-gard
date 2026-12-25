@@ -1,7 +1,7 @@
 // Measures whether the flows of a project are worth anything: every flow is run against
 // the app with no bug in it, and again with each seeded bug of .qa-gard/measure.yml.
 //
-//   pnpm measure <repository> [--steps <model>] [--checks <model>] [--repeat <n>] [--out <folder>]
+//   pnpm measure <repository> [--steps <model>] [--checks <model>] [--repeat <n>] [--limit <usd>] [--out <folder>]
 //
 // It needs ANTHROPIC_API_KEY, and it spends real tokens: flows × (bugs + 1) × repeat runs.
 // Test accounts come from the environment, as for `pnpm suite`.
@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ClaudeExecutor } from '@qa-gard/browser';
-import { loadSuite } from '@qa-gard/ci/suite';
+import { limitProblem, loadSuite } from '@qa-gard/ci/suite';
 import { accountFromEnv, factLines, layout, outcome, parseMeasure, summarize } from '@qa-gard/core';
 import { measureSuite, missingAccounts, type Result } from './measure.js';
 
@@ -21,6 +21,7 @@ const { values, positionals } = (() => {
 				steps: { type: 'string' },
 				checks: { type: 'string' },
 				repeat: { type: 'string', default: '1' },
+				limit: { type: 'string' },
 				out: { type: 'string' },
 			},
 		});
@@ -60,6 +61,11 @@ const models = {
 };
 const repeat = Number(values.repeat);
 if (!Number.isInteger(repeat) || repeat < 1) fail('--repeat takes a whole number of runs, 1 or more');
+const limit = values.limit === undefined ? undefined : Number(values.limit);
+// written so that a value that is no number fails too
+if (limit !== undefined && !(limit > 0)) fail('--limit takes a number of US dollars above 0');
+const unpriced = limit === undefined ? null : limitProblem({ ...suite.config, models });
+if (unpriced) fail(unpriced);
 const account = (role: string) => accountFromEnv(role, process.env);
 
 if (!process.env.ANTHROPIC_API_KEY) fail('ANTHROPIC_API_KEY is not set, in the environment or in apps/server/.env.');
@@ -90,12 +96,17 @@ const save = (runs: Result[]) => {
 };
 
 const dollars = (cost: number | null, digits: number) => (cost === null ? 'cost unknown' : `$${cost.toFixed(digits)}`);
+let limitSpent: number | null = null;
 const runs = await measureSuite({
 	suite,
 	measure,
 	repeat,
 	account,
 	signal: stopping.signal,
+	...(limit === undefined ? {} : { limit }),
+	onLimit: (spent) => {
+		limitSpent = spent;
+	},
 	executor: (onUsage) =>
 		new ClaudeExecutor({
 			models,
@@ -108,22 +119,30 @@ const runs = await measureSuite({
 		}),
 	onRun: (result, all) => {
 		save(all);
+		const verdict = outcome(result, measure);
 		console.log(
 			[
 				`${String(all.length).padStart(3)}/${total}`,
 				(result.bug ?? '(no bug)').padEnd(28),
 				result.flow.padEnd(16),
 				result.status.padEnd(7),
-				outcome(result, measure).padEnd(11),
+				verdict.padEnd(11),
 				`${result.seconds.toFixed(0).padStart(3)}s`,
 				dollars(result.cost, 4),
 				result.failedChecks.length ? ` failed: ${result.failedChecks.join(', ')}` : '',
 				result.status === 'error' && result.reason ? ` ${result.reason}` : '',
 			].join(' '),
 		);
+		// a false fail is judged by what the model saw, and a step that could not be done fails no check
+		if (verdict === 'false-fail')
+			for (const { check, saw } of result.evidence ?? []) console.log(`        ${check}: ${saw}`);
+		if (result.stopped) console.log(`        stopped at the step ${result.stopped.step}: ${result.stopped.note}`);
 	},
 }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
 if (stopping.signal.aborted) fail(`Stopped after ${runs.length} of ${total} runs.`);
+if (limitSpent !== null) {
+	fail(`The limit was reached after ${runs.length} of ${total} runs: ${dollars(limitSpent, 2)} spent.`);
+}
 
 const summary = summarize(runs, measure);
 const percent = (rate: number | null) => (rate === null ? 'n/a' : `${(rate * 100).toFixed(0)}%`);

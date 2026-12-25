@@ -1,6 +1,6 @@
 {
 	"name": "qa-gard-monorepo",
-	"version": "0.20.5",
+	"version": "0.21.0",
 	"private": true,
 	"type": "module",
 	"packageManager": "pnpm@10.28.0",

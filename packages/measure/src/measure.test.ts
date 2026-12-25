@@ -91,12 +91,60 @@ test('each run starts the app with its bug only, logged in, and without the API 
 			[null, 'passed', []],
 			['lost', 'failed', ['listed']],
 		]);
+		// what the check saw is kept: a failed check says nothing without it
+		expect(runs.map((run) => run.evidence)).toEqual([undefined, [{ check: 'listed', saw: 'saw it' }]]);
 		expect(process.env.TEST_BUG).toBe('left-over');
 	} finally {
 		delete process.env.TEST_BUG;
 		delete process.env.ANTHROPIC_API_KEY;
 		rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 	}
+}, 30_000);
+
+/** Runs the measurement with an executor whose one step does `act`, and says what the limit reported. */
+async function measured(act: () => ReturnType<Executor['act']>, options: { cost?: number; limit?: number } = {}) {
+	const dir = repository(await freePort());
+	let spent: number | null = null;
+	try {
+		const runs = await measureSuite({
+			suite: loadSuite(dir),
+			measure,
+			repeat: 1,
+			account: admin,
+			...(options.limit === undefined ? {} : { limit: options.limit }),
+			onLimit: (sum) => {
+				spent = sum;
+			},
+			executor: (onUsage) => ({
+				name: 'table',
+				open: async () => {},
+				act: async () => {
+					// a hundred thousand tokens out of this model cost 1 dollar
+					if (options.cost)
+						onUsage({ model: 'claude-sonnet-5-6', inputTokens: 0, outputTokens: options.cost * 100_000 });
+					return act();
+				},
+				check: async () => ({ passed: true, evidence: 'saw it' }),
+				close: async () => {},
+			}),
+		});
+		return { runs, spent };
+	} finally {
+		rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+	}
+}
+
+test('a run that failed at a step says which one and why', async () => {
+	const { runs } = await measured(async () => ({ ok: false, note: 'There is no such button' }));
+	expect(runs[0]).toMatchObject({ status: 'failed', stopped: { step: 'add', note: 'There is no such button' } });
+}, 30_000);
+
+test('the limit holds for all runs together, and the run it cuts short is not counted', async () => {
+	const ok = async () => ({ ok: true });
+	const { runs, spent } = await measured(ok, { cost: 1, limit: 1.5 });
+	expect(runs.map((run) => run.bug)).toEqual([null]);
+	expect(spent).toBeCloseTo(2);
+	expect((await measured(ok, { cost: 1, limit: 5 })).runs).toHaveLength(2);
 }, 30_000);
 
 test('nothing starts without the account a flow logs in with', async () => {
