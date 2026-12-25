@@ -220,14 +220,10 @@ test('the server speaks SMTP: logins, a dot at the start of a line, commands sen
 		socket.write(piece);
 		await sleep(20);
 	}
-	expect((await reply()).split('\r\n').map((line) => line.slice(0, 3))).toEqual([
-		'250',
-		'250',
-		'250',
-		'354',
-		'250',
-		'250',
-	]);
+	// the answers come one by one: the last may be on its way still when the first are read
+	let answers = '';
+	while (answers.split('\r\n').length < 6) answers += `${answers ? '\r\n' : ''}${await reply()}`;
+	expect(answers.split('\r\n').map((line) => line.slice(0, 3))).toEqual(['250', '250', '250', '354', '250', '250']);
 	expect(await box.code(quick)).toMatchObject({ value: '482913' });
 	expect(await say('QUIT')).toMatch(/^221/);
 	await box.close();
