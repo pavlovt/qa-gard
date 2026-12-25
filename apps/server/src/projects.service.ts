@@ -69,8 +69,10 @@ const read = (project: Project, file: string): unknown => {
 	return existsSync(path) ? fromYaml(readFileSync(path, 'utf8')) : undefined;
 };
 
-function write(project: Project, file: string, content: string) {
-	const path = join(project.home, file);
+const write = (project: Project, file: string, content: string) => writeWhole(join(project.home, file), content);
+
+/** Writes a file of a project, given by its full path. */
+export function writeWhole(path: string, content: string) {
 	mkdirSync(dirname(path), { recursive: true });
 	// whole or not at all: a server that ends in the middle leaves the file as it was
 	const partial = `${path}.${process.pid}.tmp`;
@@ -467,8 +469,7 @@ export class ProjectService {
 			throw conflict('flow_exists', `${project.name} already has a flow '${flow.id}'`, { flow: flow.id });
 		}
 		const file = this.flowFile(project, layout.drafts, flow.id) ?? join(project.home, layout.drafts, `${flow.id}.yml`);
-		mkdirSync(dirname(file), { recursive: true });
-		writeFileSync(file, writeFlow(flow));
+		writeWhole(file, writeFlow(flow));
 		this.cover(project, goalId, flow.id);
 		return flow;
 	}
@@ -508,11 +509,17 @@ export class ProjectService {
 		const draftFile = draft ? this.flowFile(project, layout.drafts, draft) : null;
 		if (draft && !draftFile)
 			throw notFound('draft_not_found', `${project.name} has no draft '${draft}'`, { flow: draft });
+		// A new flow that takes the id of a draft it does not come from would leave two flows
+		// with one id: the draft could then never be accepted, and its tries and the flow's
+		// runs would be told apart by nobody.
+		const sameId = existing ? null : this.flowFile(project, layout.drafts, flow.id);
+		if (sameId && sameId !== draftFile) {
+			throw conflict('draft_exists', `${project.name} already has a draft '${flow.id}'`, { flow: flow.id });
+		}
 		// the reason a model gave for proposing it has done its work
 		const { why: _why, ...kept } = flow;
 		const file = existing ?? join(project.home, layout.flows, `${flow.id}.yml`);
-		mkdirSync(dirname(file), { recursive: true });
-		writeFileSync(file, writeFlow(kept));
+		writeWhole(file, writeFlow(kept));
 		if (draftFile) unlinkSync(draftFile);
 		return kept;
 	}
@@ -567,8 +574,7 @@ export class ProjectService {
 
 	saveBreaks(project: Project, breaks: Breaks) {
 		const file = this.breaksFile(project, breaks.flow);
-		mkdirSync(dirname(file), { recursive: true });
-		writeFileSync(file, writeBreaks(breaks));
+		writeWhole(file, writeBreaks(breaks));
 	}
 
 	/** Prunes one break attempt. */

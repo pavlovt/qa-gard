@@ -1,15 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-	copyFileSync,
-	existsSync,
-	lstatSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { lstat, opendir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -28,7 +18,7 @@ import { Injectable, inject } from 'hinojs';
 import { Database } from './db.js';
 import { GitError, GitService } from './git.js';
 import { badRequest, conflict } from './problems.js';
-import { ProjectService } from './projects.service.js';
+import { ProjectService, writeWhole } from './projects.service.js';
 
 const removal = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 } as const;
 
@@ -283,8 +273,7 @@ export class GroupService {
 			throw badRequest('config_invalid', detail, { detail });
 		}
 		const file = join(group.home, layout.config);
-		mkdirSync(dirname(file), { recursive: true });
-		writeFileSync(file, text);
+		writeWhole(file, text);
 	}
 
 	/**

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.3
+
+**Fixed**
+
+- A set of runs does not start on an app while a run, a hunt or an exploration of its own is
+  still working there: the set would reset the data under it. It is refused, as a job of its
+  own already was while a set runs.
+- A new flow cannot take the id of a draft it does not come from. There were then two flows
+  with one id, and the draft could never be accepted.
+- The files of flows, drafts and break attempts, and the config of a flow group, are written
+  whole or not at all: a server that ends in the middle leaves the file as it was.
+- A set of runs whose end cannot be saved, or whose jobs cannot be read when it ends, still
+  lets go of the app, and no longer fails the shutdown that waits for it.
+
 ## 0.20.2
 
 The rest of what the second review found.

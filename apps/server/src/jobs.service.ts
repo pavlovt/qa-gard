@@ -106,6 +106,8 @@ const fromRow = (row: Row): Job => ({
 	device: row.device ?? 'desktop',
 });
 
+const reasonText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 /** A job that is running in this process. */
 type Live = {
 	projectId: string;
@@ -117,6 +119,8 @@ type Live = {
 	listeners: Set<() => void>;
 	done: Promise<unknown>;
 	emit: (event: JobEventData) => void;
+	/** The app a job of its own works on: no set of runs starts there meanwhile. A job of a set has none. */
+	app?: string;
 	/** A try of a draft whose step could not be done, waiting to be told what to try in its place. */
 	waiting?: { step: Step; go: (next: Step) => void };
 };
@@ -304,7 +308,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
-		this.apart(config, watch);
+		const app = this.apart(config, watch);
 		const flow = this.flow(project, files, flowId);
 
 		const login = this.accounts.login(project, config, flow.role);
@@ -324,7 +328,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, login, device, session }),
 			};
 		};
-		return this.start('run', projectId, { flow, device }, begin, watch);
+		return this.start('run', projectId, { flow, device, app }, begin, watch);
 	}
 
 	/**
@@ -336,12 +340,12 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
-		this.apart(config);
+		const app = this.apart(config);
 		const flow = files.drafts.find((f) => f.id === draftId);
 		if (!flow) throw notFound('draft_not_found', `${project.name} has no draft '${draftId}'`, { flow: draftId });
 
 		const login = this.accounts.login(project, config, flow.role);
-		return this.start('run', projectId, { flow, draft: true, device }, (id, emit, live) => {
+		return this.start('run', projectId, { flow, draft: true, device, app }, (id, emit, live) => {
 			const executor = this.executors.create({
 				jobId: id,
 				config,
@@ -451,12 +455,12 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
-		this.apart(config);
+		const app = this.apart(config);
 		const flow = this.flow(project, files, flowId);
 		this.testEnvironment(config);
 		this.needModel();
 		const login = this.accounts.login(project, config, flow.role);
-		return this.start('hunt', projectId, { flow }, (_id, emit) => ({
+		return this.start('hunt', projectId, { flow, app }, (_id, emit) => ({
 			executor: config.models.steps,
 			needs: this.needsOf(config, project),
 			work: (control) =>
@@ -498,11 +502,11 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
-		this.apart(config);
+		const app = this.apart(config);
 		this.testEnvironment(config);
 		this.needModel();
 		const login = this.accounts.login(project, config, role);
-		return this.start('hunt', projectId, {}, (_id, emit) => ({
+		return this.start('hunt', projectId, { app }, (_id, emit) => ({
 			executor: config.models.steps,
 			needs: this.needsOf(config, project),
 			work: (control) =>
@@ -538,7 +542,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
-		this.apart(config, watch);
+		const app = this.apart(config, watch);
 		const base = this.flow(project, files, flowId);
 		const variant = this.projects.breaks(project, flowId)?.variants.find((v) => v.id === variantId);
 		if (!variant) {
@@ -564,7 +568,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 					runFlow({ flow, executor, baseUrl: config.baseUrl, control, emit, faults: variant.faults, login, device }),
 			};
 		};
-		return this.start('run', projectId, { flow, variantId, device }, begin, watch);
+		return this.start('run', projectId, { flow, variantId, device, app }, begin, watch);
 	}
 
 	/**
@@ -730,6 +734,10 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				url: config.baseUrl,
 			});
 		}
+		// the other way round as well: a set resets the data, under a job that is in the middle of its steps
+		if ([...this.live.values()].some((job) => job.app === app)) {
+			throw conflict('job_running', `A job is still working on ${config.baseUrl}`, { url: config.baseUrl });
+		}
 		// the demo executor calls no model, so it needs no price
 		if (this.projects.limit(project.id) !== null && this.executors.kind !== 'demo') {
 			const model = unpricedModel([config.models.steps, config.models.checks]);
@@ -846,14 +854,25 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 				run.ended ??= 'done';
 				run.paused = false;
 				run.finished = true;
-				this.save(run);
-				if (app) this.busy.delete(app);
-				this.sets.delete(run.id);
+				// Nothing here may throw: this promise is waited for by the shutdown and by whoever
+				// stops the set, and a set that could not be saved must still let go of the app.
+				try {
+					this.save(run);
+				} catch (error) {
+					console.error(`qa-gard: the set of runs ${run.id} could not be saved: ${reasonText(error)}`);
+				} finally {
+					if (app) this.busy.delete(app);
+					this.sets.delete(run.id);
+				}
 				// a server that is closing tells nobody: nothing ended by itself. Neither does a
 				// project that is being deleted: its set was stopped to make way.
 				if (!this.closing && !this.groups.removing.has(project.id)) {
-					const jobs = Object.values(run.jobs).map((id) => this.get(id));
-					void this.automation.notify(project, run, jobs);
+					try {
+						const jobs = Object.values(run.jobs).map((id) => this.get(id));
+						void this.automation.notify(project, run, jobs);
+					} catch (error) {
+						console.error(`qa-gard: nobody was told how the set of runs ${run.id} ended: ${reasonText(error)}`);
+					}
 				}
 			}
 		})();
@@ -1299,13 +1318,13 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 		const project = this.ready(projectId);
 		const files = this.projects.files(project);
 		const config = this.config(project, files);
-		this.apart(config);
+		const app = this.apart(config);
 		this.needModel();
 		this.projects.readable(project, files);
 		const { logins, missing } = this.accounts.logins(project, config);
 		const safe = isTestEnvironment(config);
 		const roles = loginRoles(config);
-		return this.start('explore', projectId, {}, (_id, emit) => ({
+		return this.start('explore', projectId, { app }, (_id, emit) => ({
 			executor: config.models.steps,
 			needs: this.needsOf(config, project),
 			work: (control) =>
@@ -1350,10 +1369,13 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	 * A job of its own does not work on an app while a set of runs does: they share the app
 	 * and its data, and a reset in the middle of a set would take the ground from under it.
 	 */
-	private apart(config: ProjectConfig, watch?: Watch) {
-		if (!watch && this.busy.has(appKey(config.baseUrl))) {
+	private apart(config: ProjectConfig, watch?: Watch): string | undefined {
+		if (watch) return undefined;
+		const app = appKey(config.baseUrl);
+		if (this.busy.has(app)) {
 			throw conflict('suite_running', `A set of runs is working on ${config.baseUrl}`, { url: config.baseUrl });
 		}
+		return app;
 	}
 
 	private needsOf(config: ProjectConfig, project: Project): Needs {
@@ -1412,7 +1434,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 	private start(
 		kind: Job['kind'],
 		projectId: string,
-		of: { flow?: Flow; draft?: boolean; variantId?: string; device?: Device },
+		of: { flow?: Flow; draft?: boolean; variantId?: string; device?: Device; app?: string },
 		begin: (
 			id: string,
 			emit: (event: JobEventData) => void,
@@ -1440,6 +1462,7 @@ export class JobService implements OnApplicationBootstrap, OnApplicationShutdown
 			for (const wake of live.listeners) wake();
 		};
 		const live: Live = { projectId, kind, control, seq: 0, listeners: new Set(), done: Promise.resolve(), emit };
+		if (of.app) live.app = of.app;
 		const { executor, needs, work } = begin(id, emit, live);
 		const job: Job = {
 			id,

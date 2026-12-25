@@ -367,6 +367,8 @@ test('a draft is tried, a step that fails is reworded, and it joins the suite on
 	expect((await json(await api.request(`${url}/drafts/log-out/accept`, post()))).code).toBe('checks_unconfirmed');
 	const draft = (await json(await api.request(url))).files.drafts[0];
 	const confirmed = { ...draft, checks: draft.checks.map(({ guess: _guess, ...check }: { guess?: boolean }) => check) };
+	// a new flow cannot take the id of a draft it does not come from: there would be two with one id
+	expect((await json(await api.request(`${url}/flows`, post({ flow: confirmed })))).code).toBe('draft_exists');
 	const saved = await api.request(`${url}/flows`, post({ flow: confirmed, draft: 'log-out' }));
 	expect(saved.status).toBe(201);
 	let files = (await json(await api.request(url))).files;
@@ -1941,6 +1943,24 @@ test('the audit log says who signed in, who failed to, and who changed what', as
 	expect(entries[0]).toMatchObject({ action: 'POST /roles', actor: ana.email, details: { status: 201 } });
 	// what was sent is never part of it
 	expect(JSON.stringify(entries)).not.toContain('not the password');
+	await api.close();
+});
+
+test('a set of runs waits for a run of its own on the same app', async () => {
+	const { executor, release } = heldExecutor();
+	const api = await app(executor);
+	const project = await json(await api.request('/api/projects', post({ path: repository() })));
+	const alone = await json(await api.request(`/api/projects/${project.id}/flows/login/runs`, post()));
+	// the set would reset the data under the run
+	const set = await api.request(`/api/projects/${project.id}/suites`, post({}));
+	expect(await json(set)).toMatchObject({ status: 409, code: 'job_running' });
+	await api.request(`/api/jobs/${alone.id}/stop`, post());
+	release();
+	await ended_(api, alone.id);
+	// once the run has ended, the app is free again
+	const after = await api.request(`/api/projects/${project.id}/suites`, post({}));
+	expect(after.status).toBe(201);
+	await api.request(`/api/projects/${project.id}/suites/${(await json(after)).id}/stop`, post());
 	await api.close();
 });
 

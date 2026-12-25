@@ -133,6 +133,8 @@ export const messageCodes = [
 	'not_test_environment',
 	'not_a_git_repository',
 	'flow_exists',
+	'draft_exists',
+	'job_running',
 	'no_api_key',
 	// the people who sign in to qa-gard
 	'user_not_found',
