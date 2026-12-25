@@ -596,10 +596,14 @@ export class PlaywrightBrowser extends BetaAbstractBrowserToolset20260801 {
 	}
 
 	async #element(page: Page, ref: string): Promise<ElementHandle<Element>> {
-		const handle = await page.evaluateHandle(elementOf, ref);
-		const element = handle.asElement();
-		if (!element) throw new ToolError(`The reference ${ref} is no longer on the page. Read the page again.`);
-		return element as ElementHandle<Element>;
+		// an element of a frame is acted on through its frame: the page's own is asked first
+		for (const frame of page.frames()) {
+			const handle = await frame.evaluateHandle(elementOf, ref).catch(() => null);
+			const element = handle?.asElement();
+			if (element) return element as ElementHandle<Element>;
+			await handle?.dispose().catch(() => {});
+		}
+		throw new ToolError(`The reference ${ref} is no longer on the page. Read the page again.`);
 	}
 
 	/** After an action: gives a navigation or a request it started a moment to finish, without waiting for long. */

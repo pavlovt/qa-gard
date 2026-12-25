@@ -30,6 +30,12 @@ export function snapshot(options: SnapshotOptions): string {
 			store.byElement.set(element, ref);
 			store.byRef.set(ref, new WeakRef(element));
 		}
+		// an element of a frame is also known in its frame, where it is acted on
+		const view = element.ownerDocument.defaultView as (Window & { __qaGard?: Store }) | null;
+		if (view && view !== window) {
+			view.__qaGard ??= { next: 1, byRef: new Map(), byElement: new WeakMap() };
+			view.__qaGard.byRef.set(ref, new WeakRef(element));
+		}
 		return ref;
 	};
 
@@ -132,8 +138,13 @@ export function snapshot(options: SnapshotOptions): string {
 		return clean(element.getAttribute('title'));
 	};
 
+	/** Where the frame that is being read stands in the page: what is in it is measured from its own corner. */
+	let frameAt = { x: 0, y: 0 };
 	const inViewport = (rect: DOMRect) =>
-		rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+		rect.bottom + frameAt.y > 0 &&
+		rect.right + frameAt.x > 0 &&
+		rect.top + frameAt.y < window.innerHeight &&
+		rect.left + frameAt.x < window.innerWidth;
 
 	const shown = (element: Element) => {
 		const style = getComputedStyle(element);
@@ -197,6 +208,26 @@ export function snapshot(options: SnapshotOptions): string {
 			return;
 		for (const child of element.children) walk(child, childLevel);
 		if (element.shadowRoot) for (const child of element.shadowRoot.children) walk(child, childLevel);
+		if (element.tagName === 'IFRAME' && visible) {
+			// A frame of the app's own pages is part of what the user sees. One of another site
+			// gives no document here: the browser keeps it apart, and it is said to be there.
+			let inner: Document | null = null;
+			try {
+				inner = (element as HTMLIFrameElement).contentDocument;
+			} catch {}
+			if (!inner?.body) {
+				if (options.filter !== 'interactive')
+					lines.push(`${'  '.repeat(childLevel)}frame of another site: not readable`);
+				return;
+			}
+			const outer = frameAt;
+			frameAt = { x: outer.x + rect.left, y: outer.y + rect.top };
+			try {
+				walk(inner.body, childLevel);
+			} finally {
+				frameAt = outer;
+			}
+		}
 	};
 
 	const root = options.ref ? store.byRef.get(options.ref)?.deref() : document.body;
@@ -209,7 +240,8 @@ export function snapshot(options: SnapshotOptions): string {
 export function elementOf(ref: string): Element | null {
 	const store = (window as unknown as { __qaGard?: { byRef: Map<string, WeakRef<Element>> } }).__qaGard;
 	const element = store?.byRef.get(ref)?.deref();
-	return element?.isConnected ? element : null;
+	// one that lives in a frame is given by its frame, not by the page around it
+	return element?.isConnected && element.ownerDocument === document ? element : null;
 }
 
 /** Notes what is in every field, before a secret is typed. Each function here is sent to the page alone, so each finds the fields itself. */

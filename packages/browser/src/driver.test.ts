@@ -15,6 +15,10 @@ const pages: Record<string, string> = {
 		'<title>Upload</title><label for="file">Invoice</label><input type="file" id="file" style="display:none" onchange="out.textContent = this.files[0].name + \' \' + this.files[0].size"></label><button>Choose</button><p id="out"></p>',
 	'/ask':
 		"<title>Ask</title><h1>Ask</h1><button onclick=\"out.textContent = confirm('Delete it?') ? 'deleted' : 'kept'\">Delete</button><p id=\"out\"></p>",
+	'/framed':
+		'<title>Framed</title><h1>Framed</h1><iframe src="/inner" width="400" height="200"></iframe><p id="out"></p>',
+	'/inner':
+		"<title>Inner</title><button onclick=\"parent.document.getElementById('out').textContent = 'paid'\">Pay now</button>",
 	'/account':
 		'<title>Account</title><h1>Account</h1><button onclick="save()">Save</button><p id="out"></p><script>window.save = () => fetch("/api/me").then(r => r.text()).then(t => out.textContent = t)</script>',
 };
@@ -179,4 +183,14 @@ test('a dialog of the browser is cancelled, or said OK to when the project says 
 		expect(await browser.page.locator('#out').textContent()).toBe(outcome);
 		await context.close();
 	}
+});
+
+test('what is in a frame of the app is read and pressed like the rest of the page', async () => {
+	const { browser, call, refOf, context } = await open();
+	await call('navigate', { url: `${baseUrl}/framed` });
+	await browser.page.frameLocator('iframe').getByRole('button').waitFor();
+	expect(await call('read_page', {})).toContain('Pay now');
+	await call('left_click', { target: { type: 'ref', ref: await refOf('Pay now') } });
+	expect(await browser.page.locator('#out').textContent()).toBe('paid');
+	await context.close();
 });
