@@ -78,12 +78,17 @@ const attribute = (value: string) =>
  * Markdown as HTML, without its title, and its table of contents. A link to another guide,
  * `flows.md#writing-checks`, becomes a link to that page of the site. Any other relative
  * link points into the repository, which the site does not serve, so only its text is kept.
+ * `highlight` renders a code block; without it the code is plain.
  */
-export function render(source: string, guidesAt = '../') {
+export function render(source: string, guidesAt = '../', highlight?: (code: string, lang?: string) => string) {
 	const toc: { id: string; text: string; depth: number }[] = [];
 	const idOf = unique();
 	const marked = new Marked({
 		renderer: {
+			code({ text, lang }) {
+				// false leaves the block to marked. The info of a fence may go on after the language: `yaml flow`
+				return highlight ? highlight(text, lang?.split(/\s+/)[0] || undefined) : false;
+			},
 			heading({ tokens, depth, text }) {
 				if (depth === 1) return '';
 				const id = idOf(headingId(text));

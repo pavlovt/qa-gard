@@ -35,6 +35,7 @@
 		"mode-watcher": "^1.1.0",
 		"playwright": "1.65.2",
 		"shadcn-svelte": "^1.8.2",
+		"shiki": "^4.8.2",
 		"svelte": "^5.57.3",
 		"svelte-check": "^4.7.8",
 		"tailwind-variants": "^3.3.0",

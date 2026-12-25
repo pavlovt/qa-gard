@@ -4,8 +4,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
-	// the flow the screenshots show, as it is in the repository
-	import flow from '../../../../../examples/sample/.qa-gard/flows/add-item.yml?raw';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
 
 	const shots = [
 		{ title: m.tour_2_title, text: m.tour_2_text, name: 'project' as const, alt: m.tour_2_alt },
@@ -24,7 +25,9 @@
 		section class="mt-12" {
 			h2 class="text-xl font-semibold" '{m.tour_1_title()}'
 			p class="mt-2 max-w-2xl text-muted-foreground text-pretty" '{m.tour_1_text()}'
-			pre class="mt-5 overflow-x-auto rounded-lg border bg-muted p-4 text-sm" lang=en > code '{flow}'
+			div lang=en {
+				@html data.flow
+			}
 		}
 
 		each shots as shot (shot.name) {

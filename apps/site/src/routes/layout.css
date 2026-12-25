@@ -128,3 +128,11 @@
 		@apply font-sans;
 	}
 }
+
+/* code coloured at build time by Shiki: each token carries a colour for each theme */
+.shiki span {
+	color: var(--shiki-light);
+}
+.dark .shiki span {
+	color: var(--shiki-dark);
+}
