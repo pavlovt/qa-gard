@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.20.0
+
+A review of the whole code base (`docs/audit.md`): its bugs fixed, and what it found missing added.
+
+**Changes that need your attention**
+
+- **Roles.** `owner` is now `admin`. A `member` no longer adds a project by its folder and no
+  longer saves or removes test accounts; a new `viewer` only reads. Roles of your own can be
+  made on **Account**, each a set of permissions. See [Signing in](docs/guide/sign-in.md#roles).
+- **The spending limit of a project holds for single jobs too**: a run, a scan, an
+  exploration, a proposal, a hunt. It used to hold only for sets of runs.
+- **A schedule on a git project itself is refused**: its flow groups have the schedules.
+- **A link that sets a new password is good for one day**, not seven.
+
+**New**
+
+- **Audit log**: every change and sign-in, with who and from where, in `audit.log` of the data
+  folder and on **Account** (`GET /api/audit`). `QA_GARD_TRUST_PROXY` for the addresses behind a proxy.
+- **Sessions**: **Account** lists where you are signed in, tokens included, and ends one; who
+  manages people signs someone out everywhere.
+- **`browser` in `config.yml`**: `allowedHosts` (more hosts a run may open, also in explorations
+  and hunts), `ignoreHTTPSErrors`, and `dialogs: accept`. Frames of the app's own pages are read
+  and used like the rest of the page.
+- **An authenticator can be given as its `otpauth://` link**, with its digits, period and algorithm.
+- **`QA_GARD_KEEP_DAYS`** removes the events and screenshots of old jobs; what they cost stays counted.
+- **`QA_GARD_START_LIMIT`**: no more than 60 starts a minute per person, by default.
+- **MCP**: `pause_job`, `resume_job`, `update_group`, `get_spend`; every tool says whether it is
+  destructive or idempotent; a call to a server that says nothing ends after a minute.
+- **Dashboard**: an error page that says what the server said; controls someone may not use are
+  not shown; the address of a notification stays when only its tick changes; the docs site lists
+  its guides on a narrow screen.
+- A CI workflow (`.github/workflows/ci.yml`), and the checksums of the vendored tarballs.
+
+**Security**
+
+- A scan no longer follows a link out of the repository, and the address of a git project,
+  a base URL and a notification are checked as web addresses. A run opens only the exact host
+  and port it was allowed.
+- Security headers on every answer, a limit on the size of a request, no sign-in routes when
+  sign-in is off, the data folder closed to other accounts of the machine.
+- What a page says is kept inert in the CI report, and marked as a record wherever it is
+  given to the model. More spellings of a secret are masked in logs and command output.
+- The test inbox closes connections that say nothing and takes no more than it can hold.
+
+**Fixed**
+
+- A report the model sent together with an action that failed is not taken; an answer cut off
+  at its length limit is not acted on; refusals of the Claude API are said as what they are.
+- A CI suite that was stopped never passes, and an unknown option or an empty `--flows` ends
+  with 2. A measurement that was cut short counts nothing.
+- A stopped job is over only when its work is. Nothing starts for a project being deleted.
+  A run of its own waits for a set that works on the same app.
+- A start set for late in the evening is still made after midnight. A break attempt as a
+  visitor logs in as nobody. A scan keeps the facts an exploration found.
+- A one-time code is not typed twice. A session lost by a fault loses the page's storage too.
+- Long prompts of Haiku 5.5 are priced at their own rate.
+- An app model that cannot be read is no longer written over; project files are written whole.
+- The dashboard no longer shows one project's panels on another's page, sends a form twice,
+  or loses events of a job; the docs search survives guides with the same headings.
+- Many smaller ones across the packages: see the commits since 0.19.2.
+
+Vendored: hinojs 0.28.0 and brace-auth 0.3.0, unchanged.
+
 ## 0.19.2
 
 - **Flow groups: a git project's page says what its groups spent**, in all and by day

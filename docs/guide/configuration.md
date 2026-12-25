@@ -29,8 +29,36 @@ language: en
 | `login` | no | `url`, `roles` and `hint`: which roles start a run logged in. `keep: true`: a role logs in once in a [set of runs](login.md#keeping-a-login-for-a-set-of-runs). `inbox.port`: where qa-gard takes the mail of the app, for [codes and links by e-mail](login.md#codes-and-links-by-e-mail). The accounts are not in this file. See [Logging in](login.md). |
 | `start` | no | `command` and `readyUrl`, for qa-gard to start the app itself. See [Starting the app](#starting-the-app). |
 | `reset` | no | `command`, to put the app's test data back before every run. See [Resetting the test data](#resetting-the-test-data). |
+| `browser` | no | What is particular about the browser of this project's runs. See [The browser](#the-browser). |
 
 There are no secrets in this file: it is committed.
+
+## The browser
+
+```yaml
+browser:
+  # More hosts a run may open pages on, each as host or host:port.
+  allowedHosts: [auth.example.test, pay.example.test:8443]
+  # Open pages whose certificate is not trusted.
+  ignoreHTTPSErrors: true
+  # What is answered to a confirm(), prompt() or alert() of the page: dismiss (the default) or accept.
+  dialogs: accept
+```
+
+- **`allowedHosts`**: a run opens pages only on the host and port of `baseUrl`. Name here
+  the other hosts the app's own pages live on, such as its sign-in or a payment sandbox.
+  Explorations and hunts keep to the same list.
+- **`ignoreHTTPSErrors`**: for a test environment with a certificate of its own. Never for
+  a real site: it switches off what tells the browser that it talks to the right server.
+- **`dialogs`**: a run cannot see or press a dialog of the browser itself, so every one is
+  answered at once and the model is told what it said. With `dismiss` a "Delete this?"
+  is cancelled, so a step that deletes fails; with `accept` it goes through, and a prompt is
+  answered with what it suggests. Choose `accept` only where a run saying OK to everything
+  is safe, which a test environment should be.
+
+The content of a frame is read and used like the rest of the page when the frame shows a
+page of the app itself. A frame of another site (a card field of a payment provider) is
+kept apart by the browser: the model is told it is there, and cannot read or fill it.
 
 ## Starting the app
 
@@ -146,5 +174,8 @@ Set these in the environment, or in `apps/server/.env` (see `.env.example` besid
 | `QA_GARD_HOST` | `127.0.0.1` | The address the server listens on. Another one needs `QA_GARD_AUTH=on`. |
 | `QA_GARD_ORIGIN` | none | The address people open the dashboard at. Needed when that is a name of your own, or a proxy changes the `Host` header. |
 | `QA_GARD_ALLOWED_HOSTS` | none | More names the server answers to, separated by commas and without ports: the one a proxy or another container puts in the `Host` header. |
+| `QA_GARD_TRUST_PROXY` | `false` | `true` when the server is behind a proxy of yours: the audit log then takes a request's address from `X-Forwarded-For`. Left off, that header is ignored, as anyone can send it. |
+| `QA_GARD_KEEP_DAYS` | none | How many days a job's events and screenshots are kept after it ended. Older ones are removed once an hour; what they cost stays counted. Unset: everything is kept. |
+| `QA_GARD_START_LIMIT` | `60` | How many jobs, sets of runs and drafts one person may start in a minute. More is refused with 429. `0`: no bound. |
 | `PORT` | `4310` | The server's port. The dashboard's development server expects this one. |
 | `QA_GARD_DEMO_DELAY` | `1500` | How long the demo executor waits per step, in milliseconds. |

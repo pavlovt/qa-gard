@@ -7,6 +7,21 @@ only unless you set `QA_GARD_HOST`. Anyone who is signed in can read every resul
 [role](sign-in.md#roles): starting runs, which spend your API key and act in the apps you
 test, is one permission among them. Give a role only to people you would give that to.
 
+Every answer tells the browser not to show qa-gard in a frame of another page, not to pass
+its addresses on to a site a link leads to, and to take a file for what its type says. A
+request body over 512 KB is refused. Starting jobs is bounded per person and minute
+(`QA_GARD_START_LIMIT`), so a script that went wrong or a token that got out cannot spend
+without end; a [spending limit](cost.md#a-spending-limit) bounds each job besides.
+
+### The audit log
+
+Every change made through the API is written down with who made it, when, and from which
+address: a line per request in `audit.log` of the data folder, and the sign-ins, failed
+ones included. Passwords, tokens and what a request carried are never in it. The file is
+turned over at 5 MB, keeping one older file. Whoever manages people reads the latest lines
+on **Account**, under **What was changed** (`GET /api/audit`). Behind a proxy, set
+`QA_GARD_TRUST_PROXY=true` for the addresses to be those of the people and not the proxy's.
+
 With `QA_GARD_AUTH=off` there is no login: anyone who can reach the server is you. The
 server refuses to start that way on any address but this machine's.
 

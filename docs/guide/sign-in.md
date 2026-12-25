@@ -67,7 +67,7 @@ app. They are shown only then, so keep them.
 ## A lost password
 
 Whoever manages people opens **Account** and presses **New password link** next to the person. The link
-sets a new password and signs that person out everywhere.
+sets a new password and signs that person out everywhere. It is good for one day.
 
 An admin who is locked out, with no other admin to ask, runs this on the machine that has
 the data folder:
@@ -87,6 +87,11 @@ is sent only to `/api`, and never with a request that another site starts
 that changes something when the browser says another site started it.
 
 After 5 wrong passwords or codes for one email, signing in is blocked for 15 minutes.
+
+**Account** lists **Where you are signed in**: every browser, and every token. Each says
+until when it is good; nothing more is kept about a session. **End it** signs that one out
+at once. Whoever manages people can **Sign out everywhere** for someone else, which ends
+that person's tokens too (`GET` and `DELETE /api/sessions`, `/api/users/<id>/sessions`).
 
 A program that is not a browser, such as the [MCP server](mcp.md), sends a session's token in
 an `Authorization: Bearer` header instead. `pnpm mcp-token <email>` on the server's machine

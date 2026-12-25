@@ -48,7 +48,8 @@ nothing more, as before. Use that for `visitor`.
 On the project's page, **Test accounts** has a form per role: user name, password and,
 when the account logs in with a one-time code, its **TOTP secret**. That is the base32
 text behind the QR code you scan into an authenticator app, usually shown as "enter this
-key by hand".
+key by hand". The whole `otpauth://totp/...` link of the QR code works too, and is needed
+when the app does not use the usual six digits, thirty seconds and SHA-1: the link says so.
 
 Accounts are kept in the server's data folder (`QA_GARD_DATA`), beside the run history. A
 saved password or secret is never sent back to the dashboard: the form shows only that
@@ -198,6 +199,8 @@ login:
 ## What it does not do yet
 
 - A login that ends in the middle of a walk or a run is not renewed.
+- A one-time code is never typed twice: when a second code is asked for within the same
+  thirty seconds, the run waits for the next one.
 - Without [`keep`](#keeping-a-login-for-a-set-of-runs) every run logs in again. An app that
   limits how many mails it sends to one address (brace-cms: 5 links an hour) refuses the runs
   after that: set `keep`, raise the limit in the test copy, or use a password where there is

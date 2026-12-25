@@ -39,9 +39,9 @@ drafting of flows.
 
 ## A spending limit
 
-A project can have a limit for a set of runs: **Run all**, **Run 3 times**, all break attempts
-on a flow, or a start by the [schedule](automation.md). That is what runs while you are not
-looking. A schedule is refused without one. Set it on the project page, in US dollars at list
+A project can have a spending limit. It holds for a set of runs (**Run all**, **Run 3 times**,
+all break attempts on a flow, a start by the [schedule](automation.md)) and, each on its own,
+for every other job: a single run, a scan, an exploration, a proposal, a hunt. A schedule is refused without one. Set it on the project page, in US dollars at list
 prices (it takes the permission to change project settings); empty means no limit. A set keeps the limit it started with.
 
 The cost is counted after every call to a model. When the set has spent the limit, the run
@@ -50,8 +50,8 @@ over the limit: by the call that crossed it. A call that was cut off may be bill
 counted.
 
 A limit cannot be kept for a model whose price is not in the table above, so such a set is
-refused, or stopped at that model's first call. Single runs, scans, explorations, hunts and
-drafts are not capped. In CI, give [`pnpm suite --limit`](ci.md#options).
+refused, or stopped at that model's first call. A draft written from a goal is one call and
+is not capped. Before 0.20.0 only sets were. In CI, give [`pnpm suite --limit`](ci.md#options).
 
 ## What an exploration costs
 

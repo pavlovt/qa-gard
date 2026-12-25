@@ -70,6 +70,9 @@ password is changed.
 | `pause_suite`, `resume_suite`, `stop_suite` | Hold such a run after the current step, let it go on, or end it |
 | `list_groups` | The [flow groups](flow-groups.md) of git projects, with their branch, state and latest run |
 | `get_job`, `wait_for_job`, `stop_job`, `get_screenshot` | Follow a job, stop it, and look at a screenshot it kept |
+| `pause_job`, `resume_job` | Hold one job after its current step, and let it go on |
+| `update_group` | Bring a [flow group](flow-groups.md) to the tip of its branch and run its setup, as a job |
+| `get_spend` | What a project's calls to a model cost: in all, today and by day |
 | `hunt_app` | [Look for bugs in the whole app](break-testing.md#looking-for-bugs-in-the-whole-app), with no flow to start from. Findings become drafts. Only against a test environment |
 | `get_breaks`, `write_breaks`, `run_break`, `run_breaks`, `hunt` | [Break testing](break-testing.md), only against a test environment. `run_breaks` reports the attempts like a suite, and `wait_for_suite` goes on waiting for them |
 
