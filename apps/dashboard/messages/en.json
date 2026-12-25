@@ -319,6 +319,7 @@
 	"msg_step_reworded": "Step {step} reworded: {text}",
 	"msg_limit_reached": "Stopped at the spending limit of ${limit}: ${spent} was spent.",
 	"msg_limit_price_unknown": "A spending limit cannot be kept, because the price of the model {model} is not known.",
+	"msg_stopped_not_run": "Not run: the suite was stopped before it.",
 	"msg_limit_not_run": "Not run: the spending limit was reached before it.",
 	"msg_git_url_invalid": "This is not an address qa-gard takes: use https://, ssh:// or user@host:path, without a password.",
 	"msg_git_failed": "git {command} failed: {detail}",

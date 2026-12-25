@@ -110,7 +110,7 @@ test('a report says what each kind of check found, in English, with the cost', (
 		events([
 			{ type: 'status', status: 'running' },
 			{ type: 'step', stepId: 'pay', state: 'done', screenshot: 'step-pay.jpg' },
-			{ type: 'usage', model: 'claude-haiku-5-5', inputTokens: 1_000_000, outputTokens: 0 },
+			{ type: 'usage', model: 'claude-sonnet-5-6', inputTokens: 50_000, outputTokens: 0 },
 			{ type: 'check', checkId: 'paid', passed: true, evidence: 'Order 12 says paid' },
 			{ type: 'check', checkId: 'twice', kind: 'never', passed: false, evidence: 'Two charges are listed' },
 			{

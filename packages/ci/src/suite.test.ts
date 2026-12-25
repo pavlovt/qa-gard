@@ -449,3 +449,23 @@ test('words from the page stay words in the report: no HTML, no Markdown, no men
 	expect(report.match(/^## /gm)).toHaveLength(1);
 	expect(report).toContain('&#64;octocat');
 });
+
+test('a suite that is stopped says what it did not run, and never ends with 0', async () => {
+	const suite = loadSuite(repository(), { breaks: true });
+	const stop = new AbortController();
+	const opened: string[] = [];
+	const inner = costly([], opened);
+	const results = await runSuite(suite, {
+		// stopped once the first run is over
+		executor: (item, usage) => {
+			const executor = inner(item, usage);
+			return { ...executor, close: async () => (await executor.close(), stop.abort()) };
+		},
+		account: () => null,
+		signal: stop.signal,
+	});
+	expect(results.map((result) => result.status)).toEqual(['passed', 'stopped', 'stopped', 'stopped']);
+	expect(results[1]?.reason).toBe('Not run: the suite was stopped before it.');
+	expect(exitCode(results)).toBe(2);
+	expect(markdown(results, { baseUrl: suite.config.baseUrl })).toContain('no verdict');
+});

@@ -258,10 +258,21 @@ async function runItems(
 	/** Set once the limit is reached, or can no longer be kept. */
 	let over: Message | undefined;
 	for (const item of suite.items) {
-		if (options.signal?.aborted) break;
 		const { flow } = item;
 		const name = item.variant ? `${entryOf(flow.id, item.device)} / ${item.variant}` : entryOf(flow.id, item.device);
 		const base = described(item);
+		// What a stop left undone is said, one by one: a suite that was cut short has not passed
+		if (options.signal?.aborted) {
+			results.push({
+				...base,
+				status: 'stopped',
+				failed: [],
+				reason: plain(message('stopped_not_run')),
+				cost: 0,
+				seconds: 0,
+			});
+			continue;
+		}
 		if (over) {
 			const reason = plain(message('limit_not_run'));
 			log(`${name}: ${reason}`);
@@ -288,7 +299,17 @@ async function runItems(
 		try {
 			after = await before();
 		} catch (error) {
-			if (options.signal?.aborted) break;
+			if (options.signal?.aborted) {
+				results.push({
+					...base,
+					status: 'stopped',
+					failed: [],
+					reason: plain(message('stopped_not_run')),
+					cost: 0,
+					seconds: 0,
+				});
+				continue;
+			}
 			// without its data in a known state, or its app, a run would say nothing
 			const reason =
 				error instanceof CodedError
@@ -307,33 +328,38 @@ async function runItems(
 		const control = new RunControl();
 		const stop = () => control.stop();
 		options.signal?.addEventListener('abort', stop, { once: true });
-		const status = await runFlow({
-			flow,
-			executor: options.executor(item, (usage) => {
-				usages.push(usage);
-				if (options.limit === undefined || over) return;
-				const cost = costOf(usage);
-				if (cost === null) {
-					over = message('limit_price_unknown', { model: usage.model });
-				} else {
-					spent += cost;
-					// sums of fractions fall a hair short of what they add up to
-					if (spent >= options.limit - 1e-9) {
-						over = message('limit_reached', { limit: options.limit.toFixed(2), spent: spent.toFixed(2) });
+		let status: Awaited<ReturnType<typeof runFlow>>;
+		try {
+			status = await runFlow({
+				flow,
+				executor: options.executor(item, (usage) => {
+					usages.push(usage);
+					if (options.limit === undefined || over) return;
+					const cost = costOf(usage);
+					if (cost === null) {
+						over = message('limit_price_unknown', { model: usage.model });
+					} else {
+						spent += cost;
+						// sums of fractions fall a hair short of what they add up to
+						if (spent >= options.limit - 1e-9) {
+							over = message('limit_reached', { limit: options.limit.toFixed(2), spent: spent.toFixed(2) });
+						}
 					}
-				}
-				if (over) control.stop(over);
-			}),
-			baseUrl: config.baseUrl,
-			control,
-			emit: (event) => events.push(event),
-			login,
-			...(login && config.login?.keep ? { session: sessions.of(login.role, item.device) } : {}),
-			...(item.faults?.length ? { faults: item.faults } : {}),
-			...(item.device ? { device: item.device } : {}),
-		});
-		options.signal?.removeEventListener('abort', stop);
-		await after();
+					if (over) control.stop(over);
+				}),
+				baseUrl: config.baseUrl,
+				control,
+				emit: (event) => events.push(event),
+				login,
+				...(login && config.login?.keep ? { session: sessions.of(login.role, item.device) } : {}),
+				...(item.faults?.length ? { faults: item.faults } : {}),
+				...(item.device ? { device: item.device } : {}),
+			});
+		} finally {
+			// the app that was started is ended whatever the run threw
+			options.signal?.removeEventListener('abort', stop);
+			await after();
+		}
 
 		const failed = events.flatMap((event) => {
 			if (event.type !== 'check' || event.passed) return [];

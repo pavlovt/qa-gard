@@ -117,6 +117,7 @@ export const messageCodes = [
 	'path_not_absolute',
 	'flow_file_invalid',
 	'host_not_allowed',
+	'stopped_not_run',
 	'sign_in_off',
 	'schedule_not_for_git',
 	'account_missing',

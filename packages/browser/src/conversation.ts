@@ -77,6 +77,7 @@ function actionLine(name: string, input: unknown, redact?: (text: string) => str
 }
 
 const NOT_EXECUTED = 'Not executed: an earlier action in this turn failed.';
+const NOT_REPORTED = 'Not taken: an earlier action in this turn failed. Look at what happened, then report again.';
 
 /**
  * One conversation in which the model uses the browser until one of the caller's tools
@@ -142,7 +143,14 @@ export async function converse<T>(options: Conversation<T>): Promise<T | null> {
 				}
 			} else if (options.tools.some((tool) => tool.name === call.name)) {
 				const answer = await options.onTool(call.name, (call.input ?? {}) as Record<string, unknown>);
-				if ('done' in answer) return answer.done;
+				if ('done' in answer) {
+					if (!failed) return answer.done;
+					// A report sent along with an action is written before the action's result is
+					// known: after a failure it would say that went well which did not. It is
+					// asked for again, now that the model can see what happened.
+					results.push({ type: 'tool_result', tool_use_id: call.id, content: NOT_REPORTED, is_error: true });
+					continue;
+				}
 				results.push({
 					type: 'tool_result',
 					tool_use_id: call.id,
