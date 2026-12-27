@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Docs**
+
+- The documentation on the website has the layout that the documentation of every project has: the navigation with a search (and advanced search) on the left, the theme button at the top right.
+
 ## 0.21.0
 
 **Added**

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import Docs from '#lib/components/Docs.svelte';
 	import Shot from '#lib/components/Shot.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -18,8 +19,8 @@
 <template lang="braceml">
 	svelte:head > title '{m.nav_tour()} · qa-gard'
 
-	div class="mx-auto w-full max-w-4xl px-4 py-12" {
-		h1 class="text-3xl font-semibold tracking-tight" '{m.tour_title()}'
+	Docs {
+		h1 '{m.tour_title()}'
 		p class="mt-2 text-muted-foreground" '{m.tour_intro()}'
 
 		section class="mt-12" {

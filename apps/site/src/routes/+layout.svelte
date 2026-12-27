@@ -24,6 +24,8 @@
 	// a guide describes itself with its intro
 	let description = $derived((page.data as { guide?: { intro?: string } | null }).guide?.intro || m.site_description());
 	const isCurrent = (href: string) => current === href || current.startsWith(href.replace(/\/?$/, '/'));
+	// the documentation has the layout that the documentation of every project has, its own header too
+	let documentation = $derived(nav.some((item) => isCurrent(item.href)));
 </script>
 
 <template lang="braceml">
@@ -37,6 +39,9 @@
 
 	ModeWatcher
 
+	if documentation {
+		@render children()
+	} else {
 	div class="flex min-h-dvh flex-col bg-background text-foreground" {
 		header class="border-b" {
 			nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3" aria-label={m.nav_main()} {
@@ -76,5 +81,6 @@
 		footer class="border-t" {
 			p class="mx-auto max-w-6xl px-4 py-6 text-sm text-muted-foreground" '{m.footer_note()}'
 		}
+	}
 	}
 </template>
