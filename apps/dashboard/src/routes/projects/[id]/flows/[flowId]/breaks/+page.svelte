@@ -1,19 +1,34 @@
 <script lang="ts">
-	import { poll } from '#lib/poll.js';
 	import { type CellState, isTestEnvironment, type StrategyGroup, strategies } from '@qa-gard/core/breaks';
 	import { isFinal } from '@qa-gard/core/job';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api, can } from '#lib/api.js';
+	import { api, at, type BreakTable, can, http, refused } from '#lib/api.js';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { explain } from '#lib/say.js';
 	import { groupName, strategyName } from '#lib/strategies.js';
+	import { untrack } from 'svelte';
+	import { query } from 'torioki/svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data: loaded }: PageProps = $props();
+	// while a break attempt runs, the table follows it
+	const table = query<BreakTable>(
+		http,
+		() => at`/projects/${loaded.project.id}/flows/${loaded.flow.id}/breaks`,
+		{
+			staleTime: 1000,
+			refetchInterval: (now) => (now && Object.values(now.last).some((run) => !isFinal(run.status)) ? 2000 : false),
+		},
+	);
+	let data = $derived({ ...loaded, ...table.current });
+	$effect(() => {
+		const problem = refused(table.error);
+		if (problem) untrack(() => (error = explain(problem)));
+	});
 	// a viewer reads: what starts a job or changes a flow is not shown to someone who may not do it
 	let mayRun = $derived(can(data.session, 'runs.start'));
 	let mayEdit = $derived(can(data.session, 'flows.edit'));
@@ -37,12 +52,7 @@
 		(Object.keys(marks) as CellState[]).map((state) => ({ state, count: data.cells.filter((c) => c.state === state).length })),
 	);
 
-	// while a break attempt runs, the table follows it
 	let running = $derived(Object.values(data.last).some((run) => !isFinal(run.status)));
-	$effect(() => {
-		if (!running) return;
-		return poll(() => invalidateAll());
-	});
 
 	// One thing at a time: a second press while the first is on its way would start a second
 	// job, and each job costs money.

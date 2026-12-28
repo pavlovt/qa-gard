@@ -4,7 +4,7 @@
 	import type { Topic } from '@qa-gard/core/model';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api, can } from '#lib/api.js';
+	import { api, at, can, http, type ProjectDetails, refused } from '#lib/api.js';
 	import Accounts from '#lib/components/Accounts.svelte';
 	import Automation from '#lib/components/Automation.svelte';
 	import GitProject from '#lib/components/GitProject.svelte';
@@ -21,12 +21,36 @@
 		TableRow,
 	} from '#lib/components/ui/table/index.js';
 	import { removeGroup } from '#lib/groups.js';
-	import { poll } from '#lib/poll.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { dateTime, explain, say, money, status } from '#lib/say.js';
+	import { ApiError, dateTime, explain, say, money, status } from '#lib/say.js';
+	import type { Spend } from '@qa-gard/core';
+	import { untrack } from 'svelte';
+	import { query } from 'torioki/svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data: loaded }: PageProps = $props();
+
+	/** Something is going: the page follows it, and a second set would run beside it in the same app. */
+	const goes = (details: Pick<ProjectDetails, 'jobs' | 'suite'>) =>
+		details.jobs.some((job) => job.status === 'queued' || job.status === 'running') ||
+		(details.suite !== null && !details.suite.finished);
+	// The load brings the page; what a set of runs changes is then followed by these two.
+	const details = query<ProjectDetails>(http, () => at`/projects/${loaded.project.id}`, {
+		staleTime: 1000,
+		refetchInterval: (now) => (now && goes(now) ? 2000 : false),
+	});
+	const spend = query<Spend>(http, () => at`/projects/${loaded.project.id}/spend`, {
+		staleTime: 1000,
+		refetchInterval: () => (following ? 2000 : false),
+	});
+	let data = $derived({ ...loaded, ...details.current, spend: spend.current ?? loaded.spend });
+	$effect(() => {
+		const problem = refused(details.error);
+		if (!problem) return;
+		// deleted elsewhere: the load says so on the error page
+		if (problem instanceof ApiError && problem.status === 404) void invalidateAll();
+		else untrack(() => (error = explain(problem)));
+	});
 
 	let error = $state('');
 	let acting = false;
@@ -64,14 +88,19 @@
 
 	// The set of runs that started last. It comes from the server, so a page opened later sees it.
 	let suite = $derived(data.suite);
-	/** Something is going: the page follows it, and a second set would run beside it in the same app. */
 	// the latest preparing of a group, when it failed: why the group is not ready
 	let failedPrepare = $derived.by(() => {
 		const last = data.jobs.find((job) => job.kind === 'prepare');
 		return last && (last.status === 'error' || last.status === 'failed') ? last : undefined;
 	});
 	let busy = $derived(data.jobs.some((job) => job.status === 'queued' || job.status === 'running'));
-	let following = $derived(busy || (suite !== null && !suite.finished));
+	let following = $derived(goes(data));
+	// what was spent changes where a set starts and where it ends
+	let followed: boolean | undefined;
+	$effect(() => {
+		if (followed !== undefined && followed !== following) untrack(() => void spend.refetch());
+		followed = following;
+	});
 	let suiteJobs = $derived(
 		suite ? Object.values(suite.jobs).flatMap((id) => data.jobs.find((job) => job.id === id) ?? []) : [],
 	);
@@ -118,11 +147,6 @@
 		event.preventDefault();
 		return change(async () => void (await api().projects.setLimit(data.project.id, limit)));
 	};
-
-	$effect(() => {
-		if (!following) return;
-		return poll(() => invalidateAll());
-	});
 
 	const topicNames: Record<Topic, () => string> = {
 		start: m.topic_start,

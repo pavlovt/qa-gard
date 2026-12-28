@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Changed**
+
+- The dashboard calls the server through [torioki](https://pavlovt.github.io/projects/torioki/). While runs
+  go, a project's page and the break-testing page ask only for what changes, and no longer load everything
+  again every two seconds. A request that fails in between shows on the page, which keeps what it had.
+
 **Docs**
 
 - The documentation on the website has the layout that the documentation of every project has: the navigation with a search (and advanced search) on the left, the theme button at the top right.

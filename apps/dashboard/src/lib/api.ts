@@ -1,13 +1,12 @@
-import type { Device } from '@qa-gard/core/device';
 import type {
-	Automation,
-	FlowHistory,
 	AccountInfo,
+	AttemptOutcome,
+	Automation,
 	Breaks,
 	Cell,
 	Flow,
+	FlowHistory,
 	Group,
-	AttemptOutcome,
 	Job,
 	JobEvent,
 	JobStatus,
@@ -16,25 +15,44 @@ import type {
 	Spend,
 	SuiteRun,
 } from '@qa-gard/core';
-
-import { resolve } from '$app/paths';
+import type { Device } from '@qa-gard/core/device';
+import { type ClientOptions, createClient, ToriokiError } from 'torioki';
 import { ApiError } from '#lib/say.js';
+import { resolve } from '$app/paths';
 
 type Fetch = typeof fetch;
 
-/** Calls the server. An error answer is thrown as an `ApiError`, said in the reader's language. */
-async function call<T>(fetcher: Fetch, path: string, init?: RequestInit): Promise<T> {
-	const response = await fetcher(`/api${path}`, init);
-	if (!response.ok) {
-		// the session ended while a page was open: back to the login, which is the only way on
-		if (response.status === 401 && !path.startsWith('/auth/') && typeof location !== 'undefined') {
+/** The client of the dashboard: every call of the server goes through it. */
+export const http = createClient({
+	baseURL: '/api',
+	// A write changes more than its own path says: a job that starts shows in its project and in the groups.
+	invalidates: ['/'],
+	// the session ended while a page was open: back to the login, which is the only way on
+	onUnauthorized: ({ request }) => {
+		if (typeof location !== 'undefined' && !new URL(request.url).pathname.startsWith('/api/auth/')) {
 			const login = resolve('/login');
 			if (location.pathname !== login) location.assign(login);
 		}
-		const problem = await response.json().catch(() => null);
-		throw new ApiError(response.status, problem);
+		return false;
+	},
+});
+
+/**
+ * What the dashboard says of a failed call: a refusal of the server as an `ApiError`, in the
+ * reader's language. Anything else, such as no answer at all, is given as it is.
+ */
+export const refused = (error: unknown) =>
+	error instanceof ToriokiError && error.kind === 'http' && error.status !== undefined
+		? new ApiError(error.status, error.data as ConstructorParameters<typeof ApiError>[1])
+		: error;
+
+/** Calls the server. An error answer is thrown as an `ApiError`. */
+async function call<T>(fetcher: Fetch, path: string, init?: ClientOptions): Promise<T> {
+	try {
+		return await http<T>(path, { ...init, fetch: fetcher });
+	} catch (error) {
+		throw refused(error);
 	}
-	return response.status === 204 ? (undefined as T) : response.json();
 }
 
 /**
@@ -50,7 +68,7 @@ export const at = (parts: TemplateStringsArray, ...values: (string | number)[]) 
 		return `${path}${value.startsWith('?') || value === '' ? value : encodeURIComponent(value)}${part}`;
 	});
 
-const post = (body?: unknown): RequestInit => ({
+const post = (body?: unknown): ClientOptions => ({
 	method: 'POST',
 	...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
 });

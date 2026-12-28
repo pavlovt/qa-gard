@@ -71,6 +71,9 @@ importers:
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
+      torioki:
+        specifier: ^0.16.1
+        version: 0.16.1(react@19.3.1)(svelte@5.63.0)
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.5.0
@@ -2185,6 +2188,22 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
+  torioki@0.16.1:
+    resolution: {integrity: sha512-oM68aJtQqZVK8uLSc+86wfuLNwUSgS+m6It5lSew+TKY0nqyigLaFoaEL2SmKI5GENTyKu4XVp3FgLkoj3pGkA==}
+    engines: {node: '>=22.12'}
+    hasBin: true
+    peerDependencies:
+      next: '>=16'
+      react: '>=18'
+      svelte: '>=5.7'
+    peerDependenciesMeta:
+      next:
+        optional: true
+      react:
+        optional: true
+      svelte:
+        optional: true
+
   totalist@3.0.1:
     resolution: {integrity: sha512-sf4i37nQ2LBx4m3wB74y+ubopq6W/dIzXg0FDGjsYnZHVa1Da8FH853wlL2gtUhg+xJXjfk3kUZS3BRoQeoQBQ==}
     engines: {node: '>=6'}
@@ -3989,6 +4008,11 @@ snapshots:
       picomatch: 4.0.7
 
   toidentifier@1.0.1: {}
+
+  torioki@0.16.1(react@19.3.1)(svelte@5.63.0):
+    optionalDependencies:
+      react: 19.3.1
+      svelte: 5.63.0
 
   totalist@3.0.1: {}
 
