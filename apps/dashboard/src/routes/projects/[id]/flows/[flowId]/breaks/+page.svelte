@@ -3,14 +3,13 @@
 	import { isFinal } from '@qa-gard/core/job';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api, at, type BreakTable, can, http, refused } from '#lib/api.js';
+	import { api, at, type BreakTable, can, http } from '#lib/api.js';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { explain } from '#lib/say.js';
 	import { groupName, strategyName } from '#lib/strategies.js';
-	import { untrack } from 'svelte';
 	import { query } from 'torioki/svelte';
 	import type { PageProps } from './$types';
 
@@ -25,14 +24,12 @@
 		},
 	);
 	let data = $derived({ ...loaded, ...table.current });
-	$effect(() => {
-		const problem = refused(table.error);
-		if (problem) untrack(() => (error = explain(problem)));
-	});
+	// what the last look at the server met; it goes when a later one is answered
+	let lost = $derived(table.error ? explain(table.error) : '');
 	// a viewer reads: what starts a job or changes a flow is not shown to someone who may not do it
 	let mayRun = $derived(can(data.session, 'runs.start'));
 	let mayEdit = $derived(can(data.session, 'flows.edit'));
-	let error = $state('');
+	let error = $derived(lost);
 	let turns = $state(40);
 	let demo = $derived(data.server?.executor !== 'claude');
 	let variants = $derived(data.breaks?.variants ?? []);

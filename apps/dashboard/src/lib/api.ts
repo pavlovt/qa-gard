@@ -24,6 +24,8 @@ type Fetch = typeof fetch;
 
 /** The client of the dashboard: every call of the server goes through it. */
 export const http = createClient({
+	// a refusal is an `ApiError` to a call and to a query alike
+	mapError: (error) => refused(error),
 	baseURL: '/api',
 	// A write changes more than its own path says: a job that starts shows in its project and in the groups.
 	invalidates: ['/'],
@@ -41,19 +43,14 @@ export const http = createClient({
  * What the dashboard says of a failed call: a refusal of the server as an `ApiError`, in the
  * reader's language. Anything else, such as no answer at all, is given as it is.
  */
-export const refused = (error: unknown) =>
+const refused = (error: unknown) =>
 	error instanceof ToriokiError && error.kind === 'http' && error.status !== undefined
 		? new ApiError(error.status, error.data as ConstructorParameters<typeof ApiError>[1])
 		: error;
 
 /** Calls the server. An error answer is thrown as an `ApiError`. */
-async function call<T>(fetcher: Fetch, path: string, init?: ClientOptions): Promise<T> {
-	try {
-		return await http<T>(path, { ...init, fetch: fetcher });
-	} catch (error) {
-		throw refused(error);
-	}
-}
+const call = <T>(fetcher: Fetch, path: string, init?: ClientOptions): Promise<T> =>
+	http<T>(path, { ...init, fetch: fetcher });
 
 /**
  * A path of the API with every value in it made safe for a path: a name with a slash, a

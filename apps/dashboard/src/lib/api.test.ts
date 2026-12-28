@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, http, refused } from './api.js';
-import { ApiError } from './say.js';
+import { api, http } from './api.js';
+import { m } from './paraglide/messages.js';
+import { ApiError, explain } from './say.js';
 
 // The dashboard runs only in a browser, and the client looks for one where it is made: in the import above.
 vi.hoisted(() => {
@@ -62,12 +63,25 @@ describe('the calls of the dashboard', () => {
 		expect(asked).toEqual(['POST /api/auth/login', 'GET /api/projects']);
 	});
 
-	it('say the same of a refusal that a query met', async () => {
+	it('say the same of a refusal that a query meets', async () => {
 		const { fetch } = server({ '/api/projects': () => Response.json({ code: 'flow_not_found' }, { status: 404 }) });
+		// a query calls the client itself, not `call()`
 		const met = await http('/projects', { fetch }).catch((error: unknown) => error);
-		expect(refused(met)).toMatchObject({ status: 404, code: 'flow_not_found' });
-		const none = new TypeError('offline');
-		expect(refused(none)).toBe(none);
+		expect(met).toBeInstanceOf(ApiError);
+		expect(met).toMatchObject({ status: 404, code: 'flow_not_found' });
+	});
+
+	it('say in the dashboard’s words that the server does not answer', async () => {
+		const { fetch } = server({
+			'/api/projects': () => {
+				throw new TypeError('offline');
+			},
+		});
+		const met = await api(fetch)
+			.projects.list()
+			.catch((error: unknown) => error);
+		expect(explain(met)).toBe(m.server_down());
+		expect(explain(new ApiError(409, { detail: 'taken' }))).toBe('taken');
 	});
 
 	it('keep nothing that a write made old, whatever its path', async () => {

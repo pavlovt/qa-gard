@@ -6,7 +6,8 @@
 
 - The dashboard calls the server through [torioki](https://pavlovt.github.io/projects/torioki/). While runs
   go, a project's page and the break-testing page ask only for what changes, and no longer load everything
-  again every two seconds. A request that fails in between shows on the page, which keeps what it had.
+  again every two seconds. A request that fails in between shows on the page, which keeps what it had, and the message goes when one is
+  answered again. A server that does not answer is said in the dashboard's words, on a page and on a button.
 
 **Docs**
 

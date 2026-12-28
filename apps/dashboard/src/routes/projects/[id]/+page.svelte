@@ -4,7 +4,7 @@
 	import type { Topic } from '@qa-gard/core/model';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api, at, can, http, type ProjectDetails, refused } from '#lib/api.js';
+	import { api, at, can, http, type ProjectDetails } from '#lib/api.js';
 	import Accounts from '#lib/components/Accounts.svelte';
 	import Automation from '#lib/components/Automation.svelte';
 	import GitProject from '#lib/components/GitProject.svelte';
@@ -44,15 +44,15 @@
 		refetchInterval: () => (following ? 2000 : false),
 	});
 	let data = $derived({ ...loaded, ...details.current, spend: spend.current ?? loaded.spend });
+	// what the last look at the server met; it goes when a later one is answered
+	let lost = $derived(details.error ? explain(details.error) : '');
 	$effect(() => {
-		const problem = refused(details.error);
-		if (!problem) return;
+		const problem: unknown = details.error;
 		// deleted elsewhere: the load says so on the error page
 		if (problem instanceof ApiError && problem.status === 404) void invalidateAll();
-		else untrack(() => (error = explain(problem)));
 	});
 
-	let error = $state('');
+	let error = $derived(lost);
 	let acting = false;
 	const flowTitle = (id: string | null) => data.files.flows.find((flow) => flow.id === id)?.title ?? id ?? '';
 
