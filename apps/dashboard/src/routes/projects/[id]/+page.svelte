@@ -41,7 +41,7 @@
 	});
 	const spend = query<Spend>(http, () => at`/projects/${loaded.project.id}/spend`, {
 		staleTime: 1000,
-		refetchInterval: () => (following ? 2000 : false),
+		refetchInterval: (): number | false => (following ? 2000 : false),
 	});
 	let data = $derived({ ...loaded, ...details.current, spend: spend.current ?? loaded.spend });
 	// what the last look at the server met; it goes when a later one is answered
