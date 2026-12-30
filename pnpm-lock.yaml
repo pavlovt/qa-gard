@@ -72,8 +72,8 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
       torioki:
-        specifier: ^0.24.0
-        version: 0.24.0(react@19.3.1)(svelte@5.63.0)
+        specifier: ^0.30.0
+        version: 0.30.0(react@19.3.1)(svelte@5.63.0)
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.5.0
@@ -2188,15 +2188,15 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
-  torioki@0.24.0:
-    resolution: {integrity: sha512-Z0L3VQrEPde2l30ZW6T+BMntrwFxI1J53uZrdPjLaQf06vBRffdASP8d3kIGzz5+cQpz7Rqb/9jtcWDwfjcwwQ==}
+  torioki@0.30.0:
+    resolution: {integrity: sha512-XlBS+dkNmRZzl9S04irPrChQQiRVerkoIHoMno419PogSuufpoURe5Kzcgx2qaeMP8SAR9nW+pMAt5tlQvzZxA==}
     engines: {node: '>=22.12'}
     hasBin: true
     peerDependencies:
       '@angular/core': '>=22'
-      '@re-runes/angular': '>=0.14.0'
-      '@re-runes/react': '>=0.14.0'
-      '@re-runes/vue': '>=0.14.0'
+      '@re-runes/angular': '>=0.17.0'
+      '@re-runes/react': '>=0.17.0'
+      '@re-runes/vue': '>=0.17.0'
       next: '>=16'
       nuxt: '>=4'
       react: '>=18'
@@ -4027,7 +4027,7 @@ snapshots:
 
   toidentifier@1.0.1: {}
 
-  torioki@0.24.0(react@19.3.1)(svelte@5.63.0):
+  torioki@0.30.0(react@19.3.1)(svelte@5.63.0):
     optionalDependencies:
       react: 19.3.1
       svelte: 5.63.0
