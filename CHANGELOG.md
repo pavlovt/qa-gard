@@ -15,6 +15,7 @@
 **Docs**
 
 - The documentation on the website has the layout that the documentation of every project has: the navigation with a search (and advanced search) on the left, the theme button at the top right.
+- The home page of the website has a search button in the header (also Ctrl+K), which searches the documentation.
 
 ## 0.21.0
 

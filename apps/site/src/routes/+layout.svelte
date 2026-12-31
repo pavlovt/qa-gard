@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { ModeWatcher, setMode, userPrefersMode } from 'mode-watcher';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -26,6 +27,15 @@
 	const isCurrent = (href: string) => current === href || current.startsWith(href.replace(/\/?$/, '/'));
 	// the documentation has the layout that the documentation of every project has, its own header too
 	let documentation = $derived(nav.some((item) => isCurrent(item.href)));
+	// The search over the documentation is the one of pavlovt.github.io, as on the documentation's pages.
+	// It is added once the page is taken over, and opens on a click of the button marked data-site-search.
+	onMount(() => {
+		if (document.querySelector('script[data-docs-search]')) return;
+		const script = document.createElement('script');
+		script.src = 'https://pavlovt.github.io/search.js';
+		script.dataset.docsSearch = '';
+		document.head.append(script);
+	});
 </script>
 
 <template lang="braceml">
@@ -63,6 +73,18 @@
 								class="rounded px-2 py-1 text-muted-foreground hover:text-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
 								aria-current={locale === getLocale()}
 							) '{languageName(locale)}'
+						}
+					}
+					button(
+						type=button
+						data-site-search
+						aria-label={m.search()}
+						title={m.search()}
+						class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+					) {
+						svg viewBox="0 0 24 24" class="size-4" fill=none stroke=currentColor stroke-width=2 stroke-linecap=round aria-hidden=true {
+							circle cx=11 cy=11 r=7
+							path d="m20 20-4-4"
 						}
 					}
 					select aria-label={m.theme()} class="h-8 rounded-md border bg-background px-2 text-sm text-foreground" value={userPrefersMode.current} onchange={(event) => setMode(event.currentTarget.value as (typeof modes)[number])} {
