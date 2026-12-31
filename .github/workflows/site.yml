@@ -41,6 +41,7 @@ jobs:
         env:
           BASE_PATH: /qa-gard
           VITE_SITE_ORIGIN: https://pavlovt.github.io
+      - run: pnpm --filter @qa-gard/site test
       - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/site/build

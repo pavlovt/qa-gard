@@ -4,6 +4,9 @@
 
 **Changed**
 
+- The website's `llms.txt` links to a Markdown copy of each docs page (`/docs/<page>.md`), `llms-full.txt` has them
+  all in one file, and each docs page links to its copy and to `llms.txt`.
+
 - The dashboard calls the server through [torioki](https://pavlovt.github.io/projects/torioki/). While runs
   go, a project's page and the break-testing page ask only for what changes, and no longer load everything
   again every two seconds. A request that fails in between shows on the page, which keeps what it had, and the message goes when one is
