@@ -42,6 +42,9 @@ jobs:
           BASE_PATH: /qa-gard
           VITE_SITE_ORIGIN: https://pavlovt.github.io
       - run: pnpm --filter @qa-gard/site test
+      # The search index of this site, which the search over all projects on pavlovt.github.io reads
+      # together with the others (search.js there). What is searched on a page is its <main>.
+      - run: npx --yes pagefind@1.6.0 --site apps/site/build --root-selector main --exclude-selectors ".turns"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/site/build
