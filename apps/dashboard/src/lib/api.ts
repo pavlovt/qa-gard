@@ -16,7 +16,7 @@ import type {
 	SuiteRun,
 } from '@qa-gard/core';
 import type { Device } from '@qa-gard/core/device';
-import { type ClientOptions, createClient, ToriokiError } from 'torioki';
+import { type ClientOptions, createClient, GetbyError } from 'getby.js';
 import { ApiError } from '#lib/say.js';
 import { resolve } from '$app/paths';
 
@@ -44,7 +44,7 @@ export const http = createClient({
  * reader's language. Anything else, such as no answer at all, is given as it is.
  */
 const refused = (error: unknown) =>
-	error instanceof ToriokiError && error.kind === 'http' && error.status !== undefined
+	error instanceof GetbyError && error.kind === 'http' && error.status !== undefined
 		? new ApiError(error.status, error.data as ConstructorParameters<typeof ApiError>[1])
 		: error;
 

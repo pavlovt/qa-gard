@@ -41,7 +41,7 @@
 		['novel-review', 'novel-review'],
 		['Hino', 'hino'],
 		['qa-gard', 'qa-gard'],
-		['torioki', 'torioki'],
+		['getby', 'getby'],
 		['claude-plugins', 'claude-plugins'],
 	];
 

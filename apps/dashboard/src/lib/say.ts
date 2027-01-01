@@ -1,5 +1,5 @@
 import type { Text } from '@qa-gard/core/message';
-import { ToriokiError } from 'torioki';
+import { GetbyError } from 'getby.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -33,7 +33,7 @@ export class ApiError extends Error {
 
 export const explain = (error: unknown) => {
 	// no answer at all: said as the layout says it, not as the client that asked words it
-	if (error instanceof ToriokiError && (error.kind === 'network' || error.kind === 'timeout')) return m.server_down();
+	if (error instanceof GetbyError && (error.kind === 'network' || error.kind === 'timeout')) return m.server_down();
 	return error instanceof Error ? error.message : String(error);
 };
 

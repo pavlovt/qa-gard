@@ -10,7 +10,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { explain } from '#lib/say.js';
 	import { groupName, strategyName } from '#lib/strategies.js';
-	import { query } from 'torioki/svelte';
+	import { query } from 'getby.js/svelte';
 	import type { PageProps } from './$types';
 
 	let { data: loaded }: PageProps = $props();

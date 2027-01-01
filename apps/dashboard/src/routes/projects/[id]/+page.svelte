@@ -25,7 +25,7 @@
 	import { ApiError, dateTime, explain, say, money, status } from '#lib/say.js';
 	import type { Spend } from '@qa-gard/core';
 	import { untrack } from 'svelte';
-	import { query } from 'torioki/svelte';
+	import { query } from 'getby.js/svelte';
 	import type { PageProps } from './$types';
 
 	let { data: loaded }: PageProps = $props();
