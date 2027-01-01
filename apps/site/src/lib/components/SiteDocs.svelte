@@ -41,6 +41,8 @@
 		['novel-review', 'novel-review'],
 		['Hino', 'hino'],
 		['qa-gard', 'qa-gard'],
+		['torioki', 'torioki'],
+		['claude-plugins', 'claude-plugins'],
 	];
 
 	// the previous and the next page, among the groups that are pages to read in order
